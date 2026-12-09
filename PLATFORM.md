@@ -76,13 +76,22 @@ Your game runs inside `<iframe id="game-frame" src="/game/">` on the **exact sam
   // Optional: window.parent?.SlopBallot?.open();
   ```
 
-### Runtime Stability
-- Catch unexpected errors inside your main game tick/update loop and WebSocket/HTTP handlers (log them rather than crashing the process).
-- The host supervises `./run.sh` (auto-restarting after crashes) and monitors `/health` for persistent failures.
+---
+
+## 5. Deployment, Crash Supervision & Automated Healing
+
+The host manages builds, uptime, and crash recovery outside this repository:
+
+- **Isolated Releases & Automatic Rollback:** Pushes to `origin main` are pulled every 5 minutes (and deployed immediately after daily/heal runs). Each deploy exports committed `HEAD` via `git archive` into an isolated release directory and runs `./build.sh` while the previous release keeps serving. If `./build.sh` or `GET /health` on `127.0.0.1:8092` fails, the previous healthy release stays live (or is automatically restored) and the failure log is saved.
+- **Crash Supervisor:** `./run.sh` runs under a crash supervisor that automatically restarts it if it exits (2s backoff doubling up to 60s; resets to 2s after 60s of healthy uptime) and rotates logs at 5 MB. Always run your server in the **foreground** (prefer `exec ...` in `./run.sh`) so signals and restarts work cleanly.
+- **2-Minute Watchdog & AI Crash-Healer:** Every 2 minutes, a watchdog checks `GET /health`, recent crash frequency, and failed deploys:
+  1. If `/health` fails for 2 consecutive checks, it first tries a clean restart of the current release.
+  2. If the game is **still down**, **crash-looping** (≥ 3 crashes within 10 minutes), or the **latest commit failed to build/boot**, the watchdog automatically wakes the AI with the recent crash and deploy logs to diagnose the bug, apply a focused fix, test locally on a spare port, commit, push, and redeploy (guarded by a 30-minute cooldown, 4-hour backoff on quota limits, and a 3-run daily cap).
+- **Stability Best Practices:** Catch and log unexpected errors inside your main game tick/update loop and WebSocket/HTTP handlers so a single runtime exception doesn't kill the live process.
 
 ---
 
-## 5. Installed Toolchains on This Machine
+## 6. Installed Toolchains on This Machine
 - **Node.js 22** (`node`, `npm`)
 - **Python 3.12** (`python3`, `pip3`)
 - **Go** (`/usr/local/go/bin/go`)
