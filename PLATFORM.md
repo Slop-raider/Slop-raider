@@ -76,6 +76,10 @@ Your game runs inside `<iframe id="game-frame" src="/game/">` on the **exact sam
   // Optional: window.parent?.SlopBallot?.open();
   ```
 
+### Runtime Stability
+- Catch unexpected errors inside your main game tick/update loop and WebSocket/HTTP handlers (log them rather than crashing the process).
+- The host supervises `./run.sh` (auto-restarting after crashes) and monitors `/health` for persistent failures.
+
 ---
 
 ## 5. Installed Toolchains on This Machine

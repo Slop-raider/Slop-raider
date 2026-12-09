@@ -87,7 +87,11 @@ export class SlopRaiderGame {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (this.players.size > 0) {
-        this.step(dt);
+        try {
+          this.step(dt);
+        } catch (err) {
+          console.error('[Slop Raider] Tick error:', err);
+        }
       }
     }, Math.round(TICK_DT * 1000));
   }
@@ -969,8 +973,8 @@ export class SlopRaiderGame {
     this.enemyBullets = this.enemyBullets.filter((b) => distSq(b.x, b.y, p.x, p.y) > blastR * blastR);
 
     // Massive radial blast damage
-    for (let i = this.enemies.length - 1; i >= 0; i--) {
-      const e = this.enemies[i];
+    for (const e of [...this.enemies]) {
+      if (!e || e.hp <= 0) continue;
       if (distSq(e.x, e.y, p.x, p.y) <= (blastR + e.radius) ** 2) {
         this.damageEnemy(e, 145 * (1 + p.mods.caliber * 0.25), p, true);
       }
@@ -993,8 +997,8 @@ export class SlopRaiderGame {
     const r = 130 + p.mods.novadash * 35;
     const dmg = 38 * p.mods.novadash;
     this.enemyBullets = this.enemyBullets.filter((b) => distSq(b.x, b.y, p.x, p.y) > r * r);
-    for (let i = this.enemies.length - 1; i >= 0; i--) {
-      const e = this.enemies[i];
+    for (const e of [...this.enemies]) {
+      if (!e || e.hp <= 0) continue;
       if (distSq(e.x, e.y, p.x, p.y) <= (r + e.radius) ** 2) {
         this.damageEnemy(e, dmg, p, false);
       }
@@ -1496,10 +1500,9 @@ export class SlopRaiderGame {
         }
       }
 
-      // Hit Enemies
-      for (let j = this.enemies.length - 1; j >= 0; j--) {
-        const e = this.enemies[j];
-        if (b.hitIds.has(e.id)) continue;
+      // Hit Enemies (iterate snapshot: damageEnemy/chainLightning can splice or spawn multiple enemies)
+      for (const e of [...this.enemies]) {
+        if (!e || e.hp <= 0 || b.hitIds.has(e.id)) continue;
         const minD = e.radius + b.radius;
         if (distSq(b.x, b.y, e.x, e.y) <= minD * minD) {
           b.hitIds.add(e.id);
@@ -1519,7 +1522,8 @@ export class SlopRaiderGame {
           if (b.pierce > 0) {
             b.pierce -= 1;
           } else {
-            this.bullets.splice(i, 1);
+            const bIdx = this.bullets.indexOf(b);
+            if (bIdx !== -1) this.bullets.splice(bIdx, 1);
             break;
           }
         }
