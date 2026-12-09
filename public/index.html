@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SLOP RAIDER</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Top HUD -->
+  <div id="hud-top">
+    <div class="hud-left">
+      <div class="pill stage-pill">
+        <span class="dot pulse-cyan"></span>
+        <span id="stage-label">CONNECTING...</span>
+        <span id="remaining-badge" class="sub-badge"></span>
+      </div>
+      <div class="pill goal-pill">
+        <span class="goal-text">Wave 3 → <b>+1 Vote</b> · Boss → <b>+1 Idea</b></span>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <button id="ballot-pill" class="pill ballot-pill" title="Open Daily Ballot">
+        <span id="votes-count">Votes: 0</span>
+        <span class="sep">·</span>
+        <span id="ideas-count">Ideas: 0</span>
+      </button>
+      <button id="autofire-btn" class="icon-btn" title="Toggle Auto-Fire [F]">AUTO: OFF</button>
+      <button id="mute-btn" class="icon-btn" title="Toggle Audio [M]">SFX: ON</button>
+      <button id="rename-btn" class="icon-btn" title="Change Callsign">NAME</button>
+    </div>
+  </div>
+
+  <!-- Boss HP Bar -->
+  <div id="boss-bar-wrap" class="hidden">
+    <div class="boss-header">
+      <span id="boss-title">RANK 1 SLOP HYDRA</span>
+      <span id="boss-stage-tag">PHASE 1</span>
+      <span id="boss-hp-num">1350 / 1350</span>
+    </div>
+    <div class="boss-bar-track">
+      <div id="boss-bar-fill"></div>
+    </div>
+  </div>
+
+  <!-- Roster (Top-Right Below Controls) -->
+  <div id="roster-panel">
+    <div class="roster-title">
+      <span>RAIDERS</span>
+      <span id="online-count">0</span>
+    </div>
+    <div id="roster-list"></div>
+  </div>
+
+  <!-- Center Event Banner -->
+  <div id="center-banner" class="hidden">
+    <div id="banner-title">WAVE 1 / 3</div>
+    <div id="banner-sub">PROMPT SWARM</div>
+  </div>
+
+  <!-- Reward Toast (Vote / Idea Unlocked) -->
+  <div id="reward-toast" class="hidden">
+    <div class="reward-badge" id="reward-badge">+1 VOTE</div>
+    <div class="reward-copy">
+      <div id="reward-title">BALLOT REWARD UNLOCKED!</div>
+      <div id="reward-sub">Cleared Wave 3</div>
+    </div>
+    <button id="reward-open-btn">OPEN BALLOT</button>
+  </div>
+
+  <!-- Upgrade Cards Dock (Non-blocking!) -->
+  <div id="upgrade-dock" class="hidden">
+    <div class="upgrade-header">
+      <span>CHOOSE UPGRADE <small>(PRESS 1 · 2 · 3 OR CLICK)</small></span>
+      <span id="upgrade-queue"></span>
+    </div>
+    <div id="upgrade-cards"></div>
+  </div>
+
+  <!-- Bottom Player Status HUD -->
+  <div id="hud-bottom">
+    <div class="status-panel">
+      <div class="status-row">
+        <div class="stat-group">
+          <div class="stat-label">
+            <span>HULL INTEGRITY</span>
+            <span id="hp-text">100 / 100</span>
+          </div>
+          <div class="bar-track hp-track">
+            <div id="hp-fill"></div>
+          </div>
+        </div>
+
+        <div class="stat-group">
+          <div class="stat-label">
+            <span>OVERDRIVE <kbd>Q</kbd></span>
+            <span id="ult-text">35%</span>
+          </div>
+          <div class="bar-track ult-track">
+            <div id="ult-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="status-row compact">
+        <div class="xp-wrap">
+          <span id="lvl-badge">LV 1</span>
+          <div class="bar-track xp-track">
+            <div id="xp-fill"></div>
+          </div>
+        </div>
+        <div class="weapon-pill">
+          <span id="weapon-name">Pulse Carbine</span>
+          <span class="sep">·</span>
+          <span id="score-text">0 PTS</span>
+        </div>
+        <div class="dash-pill" id="dash-pill">
+          DASH <kbd>SPACE</kbd>
+        </div>
+      </div>
+
+      <div id="mods-strip"></div>
+    </div>
+  </div>
+
+  <!-- Quick Deploy / Title Overlay -->
+  <div id="start-overlay">
+    <div class="start-card">
+      <div class="logo-eyebrow">CO-OP CYBER-FOUNDRY ARENA</div>
+      <h1 class="game-logo">SLOP <span>RAIDER</span></h1>
+      <p class="start-desc">
+        Purge the algorithmic ooze solo or with live raiders. Clear <b>Wave 3</b> to earn a <b>Ballot Vote</b>, then shatter the persistent <b>Slop Overlord</b> to unlock an <b>Idea Proposal</b>.
+      </p>
+
+      <div class="controls-grid">
+        <div><kbd>W A S D</kbd> Move</div>
+        <div><kbd>MOUSE</kbd> Aim &amp; Fire</div>
+        <div><kbd>SPACE</kbd> Phase Dash</div>
+        <div><kbd>Q / E</kbd> Overdrive Nova</div>
+        <div><kbd>1 2 3</kbd> Quick Upgrade</div>
+        <div><kbd>F</kbd> Auto-Fire</div>
+      </div>
+
+      <div class="start-actions">
+        <input id="start-name-input" type="text" maxlength="20" placeholder="Callsign (optional)" autocomplete="off" />
+        <button id="deploy-btn">DEPLOY RAIDER</button>
+      </div>
+      <div id="start-boss-meta" class="start-meta">Connecting to arena...</div>
+    </div>
+  </div>
+
+  <!-- Rename Modal -->
+  <div id="rename-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>UPDATE CALLSIGN</h3>
+      <input id="rename-input" type="text" maxlength="20" placeholder="Enter callsign..." autocomplete="off" />
+      <div class="modal-actions">
+        <button id="rename-cancel" class="secondary-btn">Cancel</button>
+        <button id="rename-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Touch Controls -->
+  <div id="touch-controls" class="hidden">
+    <div id="stick-left" class="touch-stick"><div class="stick-knob"></div></div>
+    <div class="touch-buttons">
+      <button id="touch-dash" class="touch-btn">DASH</button>
+      <button id="touch-ult" class="touch-btn ult">NOVA</button>
+    </div>
+    <div id="stick-right" class="touch-stick"><div class="stick-knob"></div></div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
