@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Slop Raider</title>
+  <style>
+    * { box-sizing:border-box; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent }
+    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#0b1c2b }
+    body { display:grid; place-items:center }
+    main { position:relative }
+    canvas { display:block; image-rendering:pixelated; width:100%; height:100% }
+    button { position:absolute; border:0; padding:0; background:none; cursor:pointer }
+    button:focus-visible { outline:3px solid #fff9bc; outline-offset:2px }
+    #status { position:absolute; width:1px; height:1px; clip-path:inset(100%); overflow:hidden }
+  </style>
+</head>
+<body>
+  <main id="game" aria-label="Slop Raider">
+    <canvas aria-label="Slop Raider. Collect coins, reach the gates and defeat the Slop King. Move with A and D or arrow keys, hold Space to jump higher and press J to attack. Escape pauses the game."></canvas>
+    <div id="status" role="status"></div>
+  </main>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
