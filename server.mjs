@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { create, tick } from './public/world.mjs';
+import { create, tick, validInput } from './public/world.mjs';
 
 const host=process.env.HOST||'127.0.0.1', port=Number(process.env.PORT||8092);
 const url=process.env.SLOP_PLATFORM_URL||'http://127.0.0.1:8091';
@@ -9,7 +9,7 @@ const tokenFile=process.env.SLOP_INTERNAL_TOKEN_FILE||'/etc/slop-game/internal.t
 const goal='Clear Stage 1 → Vote · Defeat the Slop King → Idea';
 const sessions=new Map();
 const assets=new Map();
-for(const file of ['index.html','app.mjs','world.mjs','art.mjs','render.mjs']){
+for(const file of ['index.html','app.mjs','world.mjs','art.mjs','render.mjs','night.mjs']){
   assets.set('/'+file,await readFile(new URL('./public/'+file,import.meta.url)));
 }
 assets.set('/',assets.get('/index.html'));
@@ -74,7 +74,7 @@ async function request(req,res){
   req.setEncoding('utf8');
   for await (const chunk of req){
     raw+=chunk;
-    if(raw.length>16384) return send(res,413,{});
+    if(raw.length>24576) return send(res,413,{});
   }
   let body;
   try{body=JSON.parse(raw);}catch{return send(res,400,{});}
@@ -95,7 +95,7 @@ async function request(req,res){
   const {key,frame,inputs}=body;
   const s=sessions.get(key);
   if(!s) return send(res,401,{});
-  if(!Array.isArray(inputs)||inputs.length>3600||inputs.some(k=>!Number.isInteger(k)||k<0||k>15))
+  if(!Array.isArray(inputs)||inputs.length>3600||inputs.some(k=>!validInput(k)))
     return send(res,400,{});
   if(s.busy||s.frame!==frame||frame+inputs.length>(Date.now()-s.started)*.061+240) return send(res,409,{frame:s.frame});
   s.busy=true;

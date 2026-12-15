@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
+import {SELECT,CAST,BUY,ROLL,LUNGE,HEAVY} from '../public/world.mjs';
 
 test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, and restarts',async t=>{
   const buttons=new Map(),storage=new Map(),errors=[],sent=[],progress=[],auth=[];
@@ -54,6 +55,11 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   }
   draw();
   assert.ok(buttons.has('start'));
+  buttons.get('guide').onclick();
+  draw();
+  assert.equal(status.textContent,'How to play');
+  buttons.get('back').onclick();
+  draw();
   buttons.get('start').onclick();
   await setImmediate();
   assert.deepEqual(sent[0],{path:'./api/start',data:identity});
@@ -90,9 +96,34 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   assert.ok(draws>=138);
   await setImmediate();
 
+  for(const name of ['heavy','lunge','cast','roll','spell0','spell1','spell2','spell3','shop']){
+    assert.ok(buttons.has(name),name);
+  }
+  buttons.get('spell3').onclick();
+  buttons.get('cast').onpointerdown({pointerId:5,preventDefault(){}});
+  draw();
+  win.dispatchEvent(Object.assign(new Event('pointerup'),{pointerId:5}));
+  for(const code of ['KeyK','KeyL','ShiftLeft']){
+    key(code);key(code,true);draw();
+  }
+  key('Digit2');key('KeyE');key('KeyE',true);
+  draw();
+  key('KeyB');
+  draw();
+  assert.equal(status.textContent,'Spend Souls');
+  const batch=sent.at(-1).data.inputs;
+  for(const bit of [SELECT[3]|CAST,HEAVY,LUNGE,ROLL,SELECT[1]|CAST]){
+    assert.ok(batch.includes(bit));
+  }
+  await setImmediate();
+  key('Digit3');
+  key('Escape');
+  draw();
+  assert.equal(status.textContent,'Raiding');
   const warning=t.mock.method(console,'warn',()=>{});
   key('Escape');
   draw();
+  assert.equal(sent.at(-1).data.inputs[0],BUY[2]);
   buttons.get('menu').onclick();
   draw();
   offline=true;

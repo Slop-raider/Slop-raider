@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-14",
+  "round_number": 1,
+  "locked_at_utc": "2026-12-15T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "astra",
+    "id": "prop_d9063e1ed80e",
+    "title": "Add a Souls-like combat system",
+    "text": "Add a souls-like combat system which will include the following:\n - Stamina system\n - Magic system with 4 selectable spells including a heal, fireball, attack buff and invisibility\n - Dynamic difficulty system which makes the game harder and easier as the player dies more / loses HP. The more difficult the world gets the more enemies should spawn. Once maximum difficulty has been reach then all of the enemies should turn into 'red phantoms' which hunt down the player using magic spells.\n\nThe player should be given a combo attack with a mixture of light, heavy and lunging attacks. These can be combo'ed together. \n\nUpon defeating enemies the player should be rewarded with 'Souls' which they can then trade for points into their main statistics such as Health, Damage and Defence.",
+    "author_name": "Dot-B6FB"
+  },
+  "tally": {
+    "votes": 12,
+    "total_ballot_votes": 15,
+    "total_proposals": 4
+  },
+  "built_by": "astra"
+}

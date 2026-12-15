@@ -1,5 +1,5 @@
 import {Renderer} from './render.mjs';
-import {create,tick,LEFT,RIGHT,JUMP,HIT} from './world.mjs';
+import {create,tick,LEFT,RIGHT,JUMP,HIT,HEAVY,LUNGE,ROLL,CAST,SELECT,BUY,REVIVE,threats} from './world.mjs';
 
 const main=document.querySelector('main'),canvas=document.querySelector('canvas'),status=document.querySelector('#status');
 const ctx=canvas.getContext('2d',{alpha:false});
@@ -99,8 +99,28 @@ function tone(hz,to,len,delay=0,wave='square',vol=.045){
   osc.connect(gain);gain.connect(audio.destination);
   osc.start(start);osc.stop(start+len);
 }
-function effect(type,x,y){
+function effect(type,x,y,value){
   switch(type){
+    case 'heavy':tone(174,35,.27,0,'sawtooth');return;
+    case 'lunge':tone(750,95,.12,0,'sawtooth');return;
+    case 'roll':tone(180,46,.18,0,'triangle');return;
+    case 'fire':tone(570,65,.4,0,'sawtooth');break;
+    case 'hex':tone(230,52,.24,0,'sawtooth');break;
+    case 'fury':case 'vanish':tone(154,880,.4,0,'triangle',.15);break;
+    case 'upgrade':tone(440,880,.2);tone(880,1320,.22,.11);return;
+    case 'souls':
+      ui.particles.push({value,x,y,vx:0,vy:-.48,age:56});
+      tone(650,1280,.25,.07,'sine',.09);
+      return;
+    case 'threat':
+      if(ui.g.threat===3){
+        tone(148,52,.8,0,'sawtooth');
+        notify('RED PHANTOMS HUNT YOU');
+      }else if(ui.g.time>1)notify('DANGER - '+threats[ui.g.threat]);
+      return;
+    case 'empty':notify('NOT ENOUGH MP');return;
+    case 'full':notify('HEALTH FULL');return;
+    case 'tired':notify('REST TO REFILL STAMINA');return;
     case 'jump':tone(230,670,.18);break;
     case 'land':tone(110,62,.07,0,'triangle');break;
     case 'slash':tone(400,70,.115,0,'triangle');return;
@@ -109,17 +129,18 @@ function effect(type,x,y){
     case 'hit':case 'pop':tone(100,430,.13);ui.shake=2;break;
     case 'thump':tone(94,24,.24,0,'triangle',.17);ui.shake=4;break;
     case 'clear':[523,659,784,1047].forEach((n,i)=>tone(n,n,.32,i*.09));break;
-    case 'stage':ui.particles=[];return;
+    case 'stage':ui.particles=[];ui.toast='';renderer.camera=0;return;
     case 'fall':if(ui.g.hp&&ui.g.stage===0)notify('HOLD JUMP FOR HEIGHT');return;
   }
-  const c={hurt:'ff6646',hit:'fff5bf',pop:'9afd39',heal:'ff4264',coin:'ffdf34',clear:'ffed42'}[type]||'e3ffde';
+  const c={hex:'ff214e',fire:'ffa133',vanish:'c5a0ff',fury:'ffa442',hurt:'ff6646',hit:'fff5bf',pop:'9afd39',heal:'ff4264',coin:'ffdf34',clear:'ffed42'}[type]||'e3ffde';
   for(let i=0;i<(type==='clear'?44:10);i++)ui.particles.push({x,y,vx:Math.random()*4-2,vy:Math.random()*-2.6,
     age:8+Math.random()*12,size:Math.random()>.5?1:2,color:c});
 }
 
 const held=new Set(),pointers=new Map();
-const keymap={KeyA:LEFT,ArrowLeft:LEFT,KeyD:RIGHT,ArrowRight:RIGHT,Space:JUMP,ArrowUp:JUMP,KeyW:JUMP,KeyJ:HIT,KeyX:HIT};
-const touchmap={left:LEFT,right:RIGHT,jump:JUMP,attack:HIT};
+const keymap={KeyA:LEFT,ArrowLeft:LEFT,KeyD:RIGHT,ArrowRight:RIGHT,Space:JUMP,ArrowUp:JUMP,KeyW:JUMP,KeyJ:HIT,KeyX:HIT,KeyK:HEAVY,KeyL:LUNGE,
+  ShiftLeft:ROLL,ShiftRight:ROLL,KeyE:CAST};
+const touchmap={left:LEFT,right:RIGHT,jump:JUMP,attack:HIT,heavy:HEAVY,lunge:LUNGE,roll:ROLL,cast:CAST};
 let tapped=0;
 function reset(){
   tapped=0;held.clear();pointers.clear();ui.keys=0;ui.down=ui.hover='';
@@ -127,7 +148,7 @@ function reset(){
 function mode(next){
   reset();
   ui.mode=next;
-  status.textContent={title:'Slop Raider',play:'Raiding',paused:'Paused',lost:'Raid over',won:'Raid complete'}[next];
+  status.textContent={title:'Slop Raider',play:'Raiding',paused:'Paused',shop:'Spend Souls',guide:'How to play',lost:'Raid over',won:'Raid complete'}[next];
 }
 function start(){
   window.focus();
@@ -146,15 +167,32 @@ function notify(text){
 }
 function activate(id){
   unlock();
+  if(ui.mode==='play'&&id.startsWith('spell')){
+    tapped=(tapped&~SELECT.reduce((a,b)=>a|b))|SELECT[Number(id.at(-1))];
+    return;
+  }
+  if(ui.mode==='shop'&&id.startsWith('buy')){
+    simulate(BUY[Number(id.at(-1))]);
+    return;
+  }
   switch(id){
     case 'sound':
       ui.mute=!ui.mute;save(muteKey,ui.mute);unlock();tone(660,880,.1);break;
     case 'full':
       (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())
         .catch(()=>notify('FULLSCREEN UNAVAILABLE'));break;
+    case 'shop':
+      if(!['play','paused'].includes(ui.mode))break;
+      ui.back=ui.mode;mode('shop');flush(run,true);break;
+    case 'guide':ui.back=ui.mode;mode('guide');break;
+    case 'back':mode(ui.back);break;
     case 'pause':mode('paused');flush(run,true);break;
     case 'menu':mode('title');ui.toast='';break;
-    case 'retry':if(ui.mode==='paused'){mode('play');break;}start();break;
+    case 'retry':
+      if(ui.mode==='paused')mode('play');
+      else if(ui.mode==='lost'){simulate(REVIVE);mode('play');}
+      else start();
+      break;
     case 'start':start();break;
   }
 }
@@ -165,14 +203,23 @@ window.addEventListener('keydown',e=>{
   if(keymap[code]||code==='Enter'||code==='Escape')e.preventDefault();
   if(e.repeat)return;
   unlock();
-  if(code==='KeyM')activate('sound');
+  const digit=Number(code.slice(5))-1;
+  if(code.startsWith('Digit')&&SELECT[digit]){
+    if(ui.mode==='play')activate('spell'+digit);
+    if(ui.mode==='shop'&&BUY[digit])activate('buy'+digit);
+  }else if(code==='KeyB'){
+    if(ui.mode==='shop')activate('back');
+    else activate('shop');
+  }else if(code==='KeyM')activate('sound');
   else if(code==='KeyP'||code==='Escape'){
     if(ui.mode==='play')activate('pause');
     else if(ui.mode==='paused')activate('retry');
+    else if(ui.mode==='shop'||ui.mode==='guide')activate('back');
   } else if((code==='Enter'||code==='Space')&&ui.mode!=='play'){
     if(ui.mode==='title')start();
     else if(ui.mode==='paused')mode('play');
-    else if(ui.t-ui.endedAt>24)start();
+    else if(ui.mode==='guide'||ui.mode==='shop')activate('back');
+    else if(ui.t-ui.endedAt>24)activate('retry');
   } else if(keymap[code] && ui.mode==='play'){
     held.add(code);tapped|=keymap[code];
   }
@@ -239,9 +286,12 @@ function step(){
   ui.keys=k;
   ui.shake*=.78;
   ui.particles=ui.particles.filter(f=>{
-    f.x+=f.vx;f.y+=f.vy;f.vy+=.17;
+    f.x+=f.vx;f.y+=f.vy;if(!f.value)f.vy+=.17;
     return --f.age>0;
   });
+  simulate(k);
+}
+function simulate(k){
   const g=ui.g,cleared=g.cleared;
   tick(g,k,effect);
   if(!run.offline){

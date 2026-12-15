@@ -96,7 +96,7 @@ const font={
   0:[62,65,73,65,62],1:[66,127,64],2:[98,81,73,73,70],3:[34,65,73,73,54],
   4:[24,20,18,127,16],5:[47,73,73,73,49],6:[62,73,73,73,50],7:[1,113,9,5,3],
   8:[54,73,73,73,54],9:[38,73,73,73,62],
-  ' ':[0,0,0],'.':[96,96],':':[54],'/':[96,24,6,1],'-':[8,8,8,8],'+':[8,8,62,8,8],'!':[95],"'":[3]
+  '%':[67,35,16,8,4,98,97], ' ':[0,0,0],'.':[96,96],':':[54],'/':[96,24,6,1],'-':[8,8,8,8],'+':[8,8,62,8,8],'!':[95],"'":[3]
 };
 export const measure=(s,size=1,space=1)=>[...s.toUpperCase()].reduce((a,c)=>a+((font[c]||font[' ']).length+space)*size,-space*size);
 export const ink='13182a', cream='fff6cf',gold='ffcd39';
@@ -412,66 +412,101 @@ export function ground(w,h,seed,float=false){
   }
   return a;
 }
-const explorer=[
- '       #######     ',
- '     ##YYYYYYY#    ',
- '    #YYWYYYOOOY#   ',
- '    #YWYYOOOYOO#   ',
- '   #YYYOYOOOOBBO#  ',
- '   #RRRRRRRRDDDR#  ',
- '  #YOOOOOYYYYYYYY##',
- ' #YYWWWYYYYYYYYYYY#',
- '  ##BBBBOOOOOBB### ',
- '   #BBHHHHHHHHH#   ',
- '   #BHBSSFFHHFF#   ',
- '   #HBFFSFF##FF#   ',
- '   #HSBFSFF##FF#   ',
- '    #HBSSFFFWFF#   ',
- '    ##BBSSFFFF#    ',
- '   #R#RRRRRRRR#    ',
- '  #OY#DRRRRDD#     ',
- '  #BO#TTTTTAT#     ',
- '  #BO#TTAATTT#     ',
- '  #BB#FFS#TTT#     ',
- '   ###SSS#BYBB#    ',
- '     #BBBBBBBB#    '
+const knight=[
+ '     #########     ',
+ '    #DLLWWWWLL#    ',
+ '   #DMLLWLMLLLL#   ',
+ '   #DMMLLYYYLLL#   ',
+ '  #DDMMLLYOYLLLM#  ',
+ '  #DDMMLLYOYLLLM#  ',
+ '  #MMMLLLYOYLLLL#  ',
+ '  #YYOOOYYOYYYYY## ',
+ '  #DD###########M# ',
+ '  #MD#   CC# CC#D# ',
+ '  #DD#  CWW#CWW#M# ',
+ '  #DD###########M# ',
+ '   #DMMMDMLMLMLM#  ',
+ '   #DDMMDMDMDMDM#  ',
+ '    #DDDDDDDDDD#   ',
+ '   #RRHHHRRRRRR#   ',
+ '  #LL#RRRRBBBR#    ',
+ ' #WLLL#BBBRRML#    ',
+ ' #YOOY#MMLLMLM#    ',
+ ' #MMMD#DDMMMD#     ',
+ '  #DD#OOOYYOO#     ',
+ '   ##DMMDDDMMD#    '
 ];
-const ep={'#':'18172a',H:'42202a',Y:'ffca51',W:'fff6ac',O:'d7852d',B:'783c24',S:'e98347',F:'ffce81',R:'ed3324',D:'991d32',T:'097c87',A:'35d4c2'};
-export function hero(a,x,y,t,f,scale=1,moving=false,air=false,attack=0){
+const ep={'#':'0a0c20',' ':'',W:'f6fff9',L:'b5d7ef',M:'627ca6',D:'34395f',Y:'ffdc60',O:'cd7726',C:'3afaff',H:'ff8150',R:'f62f35',B:'991836'};
+const hurtPalette={...ep,D:'a34162',M:'ff9290',L:'fff4d8',R:'fff582'};
+export function hero(a,x,y,t,f,scale=1,moving=false,air=false,attack=null,buff=false,flash=false){
   const foot=(u,v,w,h,c)=>{
     a.rect(x+(f===1?u:-u-w)*scale,y+v*scale,w*scale,h*scale,c);
   };
   const walk=moving?Math.round(Math.sin(t*.25)*3):0;
   for(let i=-1;i<2;i+=2){
     const xx=i*3+(air?i*2:i*walk), yy=(air&&i<0)||walk*i<0?-2:0;
-    foot(xx-3,-5+yy,6,5,ep['#']);foot(xx-2,-4+yy,3,3,ep.H);
-    foot(xx-2,-2+yy,5,2,ep['#']);foot(xx-2,-2+yy,4,1,ep.B);
+    foot(xx-3,-5+yy,6,5,ep['#']);foot(xx-2,-4+yy,3,3,ep.D);
+    foot(xx-2,-2+yy,5,2,ep['#']);foot(xx-2,-2+yy,4,1,ep.M);
   }
   const bob=air?0:moving?Math.abs(walk)>1?1:0:Math.sin(t*.06)>0?1:0;
-  for(let i=0;i<11;i++){
-    const u=-5-i,v=-9+bob+Math.round(1.3*Math.sin(i*.48+t*.12));
-    foot(u,v-1,2,5,ep['#']);foot(u,v,2,3,ep.D);foot(u,v,2,2,ep.R);
+  for(let i=0;i<16;i++){
+    const u=-5-i,v=-9+bob+Math.round(1.7*Math.sin(i*.48+t*.12));
+    foot(u,v-1,2,6,ep['#']);foot(u,v,2,4,ep.B);foot(u,v,2,2,ep.R);
+    if(i>10)foot(u,v-1,2,1,ep.H);
   }
-  a.sprite(x-9*scale-(f<0?scale:0),y+(-25+bob)*scale,explorer,ep,scale,f);
-  if(attack>=12){
-    for(let i=-13;i<=13;i++){
-      const n=attack>17?i:-i,u=21-Math.floor(n*n/19);
-      foot(u-2,-12+n,4,1,'66eeff');foot(u,-12+n,2,1,'ffffff');
+  // Crimson plume and riveted visor.
+  for(let i=0;i<12;i++){
+    const h=-27+bob+Math.round((i-4)**2*.09+Math.sin(i*.35+t*.08));
+    foot(-i,h-1,2,5,ep['#']);foot(-i,h,2,3,ep.R);foot(-i,h,2,1,ep.H);
+  }
+  foot(-4,-17+bob,10,5,ep['#']);
+  a.sprite(x-9*scale-(f<0?scale:0),y+(-25+bob)*scale,knight,flash?hurtPalette:ep,scale,f);
+  const blade=buff?'ff9134':'44dffb';
+  if(attack){
+    const {heavy,lunge,progress}=attack;
+    const c=heavy?'ffac39':blade;
+    if(lunge){
+      const length=progress<0?11:30+Math.round(Math.sin(progress*Math.PI)*8);
+      for(let i=-3;i<=3;i++)foot(5,-10+i,length-i*i,1,Math.abs(i)===3?ink:i?c:'ffffff');
+      foot(8,-16,2,12,gold);
+      if(progress>=0)for(let i=0;i<3;i++)foot(-24-i*4,-5-i*5,10,1,c);
+    }else{
+      // The wind-up raises the blade. A trailing arc follows the swing.
+      const r=heavy?21:15;
+      const slope=progress<0?-1.4-.7*progress:progress*2-1;
+      if(progress>=0){
+        for(let i=-r;i<=r;i++){
+          const u=(heavy?40:29)-Math.floor(i*i/r),fade=progress-i/(2*r)-.5;
+          if(fade<-.1||fade>.6)continue;
+          foot(u-4,-13+i,5,1,c);foot(u,-13+i,2,1,'ffffff');
+        }
+      }
+      const dx=heavy?29:21;
+      for(let j=0;j<2;j++)for(let i=0;i<dx;i++){
+        const w=i*Math.cos(slope),v=i*Math.sin(slope);
+        if(!j)foot(4+w,-12+v,5,5,ink);
+        else{
+          foot(5+w,-11+v,3,3,i<4?gold:c);
+          foot(5+w,-11+v,2,1,cream);
+        }
+      }
     }
-    foot(4,-11,11,4,ep['#']);foot(6,-10,8,2,'e1fbff');
   } else {
-    for(let i=0;i<10;i++)foot(5+i,-6-i+bob,4,4,ep['#']);
-    for(let i=0;i<10;i++){
-      foot(6+i,-5-i+bob,2,2,'84beca');
-      foot(6+i,-5-i+bob,1,1,'ffffff');
+    const n=scale>1?14:10;
+    for(let i=0;i<n;i++)foot(5+i,-6-i+bob,5,5,ep['#']);
+    for(let i=0;i<n;i++){
+      foot(6+i,-5-i+bob,3,3,blade);
+      foot(6+i,-5-i+bob,1,2,'ffffff');
+      foot(8+i,-3-i+bob,1,1,buff?'ff4d31':'508fdd');
     }
-    for(let i=0;i<5;i++)foot(5+i,-8+i+bob,2,2,ep['#']);
-    for(let i=0;i<4;i++)foot(6+i,-8+i+bob,1,2,gold);
+    for(let i=0;i<6;i++)foot(5+i,-9+i+bob,3,3,ep['#']);
+    for(let i=0;i<6;i++)foot(6+i,-9+i+bob,1,2,gold);
   }
-  foot(4,-7+bob,4,4,ep['#']); foot(5,-6+bob,2,2,ep.F);
+  foot(4,-7+bob,4,4,ep['#']); foot(5,-6+bob,2,2,ep.M);
 }
-export function slime(a,x,y,t,f=-1,s=1,type=0,flash=false,crouch=false){
-  const colors=flash?['ffb4bc','ffddbb','ffffff','ffffff']:type===1?
+export function slime(a,x,y,t,f=-1,s=1,type=0,flash=false,crouch=false,phantom=false){
+  const colors=flash?['ffb4bc','ffddbb','ffffff','ffffff']:phantom?
+    ['650d3b','ad1243','ee2341','ff654a']:type===1?
     ['74369c','b448d8','ed72f3','ffaaf5']:type===2?
     ['126452','00bc7c','44f884','bffd4b']:['067342','30bf29','85ed17','c5ff39'];
   const b=crouch?4:Math.round(Math.sin(t*.09));
@@ -495,6 +530,15 @@ export function slime(a,x,y,t,f=-1,s=1,type=0,flash=false,crouch=false){
     if(type)box(i+(i<0?-1:1),-10+b,2,1,ink);
   }
   box(-3,-5+b,3,1,ink);
+  if(phantom){
+    box(-8,-10+b,12,6,ink,2);
+    for(const i of [-6,0]){
+      box(i,-8+b,3,2,'fff481');box(i,-8+b,2,1,'ffffff');
+      box(i+(i<0?-1:2),-9+b,2,2,'ffae38');
+    }
+    box(-5,-4+b,6,2,ink);
+    box(-5,-4+b,1,2,cream);box(0,-4+b,1,2,cream);
+  }
   if(type===2){
     box(-6,-21+b,12,6,ink,1);box(-5,-20+b,10,4,gold);
     for(const i of [-5,0,5]){
