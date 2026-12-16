@@ -438,7 +438,7 @@ const knight=[
 ];
 const ep={'#':'0a0c20',' ':'',W:'f6fff9',L:'b5d7ef',M:'627ca6',D:'34395f',Y:'ffdc60',O:'cd7726',C:'3afaff',H:'ff8150',R:'f62f35',B:'991836'};
 const hurtPalette={...ep,D:'a34162',M:'ff9290',L:'fff4d8',R:'fff582'};
-export function hero(a,x,y,t,f,scale=1,moving=false,air=false,attack=null,buff=false,flash=false){
+export function hero(a,x,y,t,f,scale=1,moving=false,air=false,swing=null,flash=false){
   const foot=(u,v,w,h,c)=>{
     a.rect(x+(f===1?u:-u-w)*scale,y+v*scale,w*scale,h*scale,c);
   };
@@ -461,34 +461,20 @@ export function hero(a,x,y,t,f,scale=1,moving=false,air=false,attack=null,buff=f
   }
   foot(-4,-17+bob,10,5,ep['#']);
   a.sprite(x-9*scale-(f<0?scale:0),y+(-25+bob)*scale,knight,flash?hurtPalette:ep,scale,f);
-  const blade=buff?'ff9134':'44dffb';
-  if(attack){
-    const {heavy,lunge,progress}=attack;
-    const c=heavy?'ffac39':blade;
-    if(lunge){
-      const length=progress<0?11:30+Math.round(Math.sin(progress*Math.PI)*8);
-      for(let i=-3;i<=3;i++)foot(5,-10+i,length-i*i,1,Math.abs(i)===3?ink:i?c:'ffffff');
-      foot(8,-16,2,12,gold);
-      if(progress>=0)for(let i=0;i<3;i++)foot(-24-i*4,-5-i*5,10,1,c);
-    }else{
-      // The wind-up raises the blade. A trailing arc follows the swing.
-      const r=heavy?21:15;
-      const slope=progress<0?-1.4-.7*progress:progress*2-1;
-      if(progress>=0){
-        for(let i=-r;i<=r;i++){
-          const u=(heavy?40:29)-Math.floor(i*i/r),fade=progress-i/(2*r)-.5;
-          if(fade<-.1||fade>.6)continue;
-          foot(u-4,-13+i,5,1,c);foot(u,-13+i,2,1,'ffffff');
-        }
-      }
-      const dx=heavy?29:21;
-      for(let j=0;j<2;j++)for(let i=0;i<dx;i++){
-        const w=i*Math.cos(slope),v=i*Math.sin(slope);
-        if(!j)foot(4+w,-12+v,5,5,ink);
-        else{
-          foot(5+w,-11+v,3,3,i<4?gold:c);
-          foot(5+w,-11+v,2,1,cream);
-        }
+  const blade='44dffb';
+  if(swing!==null){
+    const slope=swing*2-1;
+    for(let i=-15;i<=15;i++){
+      const u=29-Math.floor(i*i/15),fade=swing-i/30-.5;
+      if(fade<-.1||fade>.6)continue;
+      foot(u-4,-13+i,5,1,blade);foot(u,-13+i,2,1,'ffffff');
+    }
+    for(let j=0;j<2;j++)for(let i=0;i<21;i++){
+      const w=i*Math.cos(slope),v=i*Math.sin(slope);
+      if(!j)foot(4+w,-12+v,5,5,ink);
+      else{
+        foot(5+w,-11+v,3,3,i<4?gold:blade);
+        foot(5+w,-11+v,2,1,cream);
       }
     }
   } else {
@@ -497,21 +483,32 @@ export function hero(a,x,y,t,f,scale=1,moving=false,air=false,attack=null,buff=f
     for(let i=0;i<n;i++){
       foot(6+i,-5-i+bob,3,3,blade);
       foot(6+i,-5-i+bob,1,2,'ffffff');
-      foot(8+i,-3-i+bob,1,1,buff?'ff4d31':'508fdd');
+      foot(8+i,-3-i+bob,1,1,'508fdd');
     }
     for(let i=0;i<6;i++)foot(5+i,-9+i+bob,3,3,ep['#']);
     for(let i=0;i<6;i++)foot(6+i,-9+i+bob,1,2,gold);
   }
   foot(4,-7+bob,4,4,ep['#']); foot(5,-6+bob,2,2,ep.M);
 }
-export function slime(a,x,y,t,f=-1,s=1,type=0,flash=false,crouch=false,phantom=false){
-  const colors=flash?['ffb4bc','ffddbb','ffffff','ffffff']:phantom?
+const wing=['       ###','     ##ww#','   ##wwwb#',' ##wwwbb# ','#wwwwww## ','#bbbwwwb# ',' #bwwbb#  ',' #wwwb#   ','  #bb#    ','   ##     '];
+const horn=['       ##','      #w#','     #ww#','    #wwy#','   #wwyy#','  #wyyy# ',' #yyyyo# ','#yyyoo#  ','#oooo#   ',' ####    '];
+export function slime(a,x,y,t,f=-1,s=1,type=0,flash=false){
+  const colors=flash?['ffb4bc','ffddbb','ffffff','ffffff']:type===2?
     ['650d3b','ad1243','ee2341','ff654a']:type===1?
-    ['74369c','b448d8','ed72f3','ffaaf5']:type===2?
-    ['126452','00bc7c','44f884','bffd4b']:['067342','30bf29','85ed17','c5ff39'];
-  const b=crouch?4:Math.round(Math.sin(t*.09));
+    ['74369c','b448d8','ed72f3','ffaaf5']:type===3?
+    ['264aa5','2360dc','22ccff','80fff9']:type===4?
+    ['9d1639','d73c30','ff6d28','ffc545']:
+    ['067342','30bf29','85ed17','c5ff39'];
+  const b=Math.round(Math.sin(t*.09));
   function box(u,v,w,h,c,d=0){
     a.box(x+(f<0?u:-u-w)*s,y+v*s,w*s,h*s,c,d*s);
+  }
+  if(type===3||type===4){
+    const flap=type===3?Math.round(2*Math.sin(t*.18)):0;
+    for(const d of [-1,1]){
+      a.sprite(x+(d<0?-16:6)*s,y+(-17+flap)*s,type===3?wing:horn,
+        {'#':ink,w:cream,b:'84b2ff',y:gold,o:'eb8832'},s,d);
+    }
   }
   for(let i=0;i<=2;i++){
     const c=i?colors[i-1]:ink;
@@ -530,7 +527,21 @@ export function slime(a,x,y,t,f=-1,s=1,type=0,flash=false,crouch=false,phantom=f
     if(type)box(i+(i<0?-1:1),-10+b,2,1,ink);
   }
   box(-3,-5+b,3,1,ink);
-  if(phantom){
+  if(type===0){
+    a.sprite(x-6*s,y+(-23+b)*s,[
+      '        ####',' ####  #wwg#','#wwgg##gggd#','#ggdd#ggdd# ',
+      ' ####dg###  ','     #d#    ','     #d#    '
+    ],{'#':ink,w:'ddff53',g:'6ad829',d:'1f9325'},s);
+  }
+  if(type===1){
+    a.sprite(x-10*s,y+(-25+b)*s,[
+      '           ######   ','         ##vvvvv#   ','        #lvvv###    ',
+      '       #lvvvd#      ','      #lvvvvvd#     ','     #lvvvvvvdd#    ',
+      '    #vvvvvvvvvdd#   ','   #yyyyywryyyyyy#  ','  #oooooyrroooooo#  ',
+      '##lllllvvvvvvvvvvv##','#vvvvvvvvvvvvdddddd#',' ################## '
+    ],{'#':ink,l:'a16bf2',v:'6045b5',d:'412467',y:gold,o:'ec8621',w:cream,r:'ff3456'},s);
+  }
+  if(type===2){
     box(-8,-10+b,12,6,ink,2);
     for(const i of [-6,0]){
       box(i,-8+b,3,2,'fff481');box(i,-8+b,2,1,'ffffff');
@@ -538,8 +549,6 @@ export function slime(a,x,y,t,f=-1,s=1,type=0,flash=false,crouch=false,phantom=f
     }
     box(-5,-4+b,6,2,ink);
     box(-5,-4+b,1,2,cream);box(0,-4+b,1,2,cream);
-  }
-  if(type===2){
     box(-6,-21+b,12,6,ink,1);box(-5,-20+b,10,4,gold);
     for(const i of [-5,0,5]){
       box(i-1,-23+b,3,5,ink);box(i,-22+b,1,4,gold);

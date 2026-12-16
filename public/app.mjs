@@ -1,5 +1,5 @@
 import {Renderer} from './render.mjs';
-import {create,tick,LEFT,RIGHT,JUMP,HIT,HEAVY,LUNGE,ROLL,CAST,SELECT,BUY,REVIVE,threats} from './world.mjs';
+import {create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,CONTINUE,BUY,REVIVE,spells,unavailable,foe} from './world.mjs';
 
 const main=document.querySelector('main'),canvas=document.querySelector('canvas'),status=document.querySelector('#status');
 const ctx=canvas.getContext('2d',{alpha:false});
@@ -101,54 +101,73 @@ function tone(hz,to,len,delay=0,wave='square',vol=.045){
 }
 function effect(type,x,y,value){
   switch(type){
-    case 'heavy':tone(174,35,.27,0,'sawtooth');return;
-    case 'lunge':tone(750,95,.12,0,'sawtooth');return;
-    case 'roll':tone(180,46,.18,0,'triangle');return;
-    case 'fire':tone(570,65,.4,0,'sawtooth');break;
-    case 'hex':tone(230,52,.24,0,'sawtooth');break;
-    case 'fury':case 'vanish':tone(154,880,.4,0,'triangle',.15);break;
+    case 'encounter':
+      reset();ui.particles=[];ui.toast='';
+      tone(220,330,.18);tone(330,660,.25,.12);
+      commandMenu(false);
+      return;
+    case 'command':
+      if(value===HEAL)tone(330,880,.4,0,'triangle',.15);
+      if(value===FIREBALL)tone(570,65,.4,0,'sawtooth');
+      if(value===NOVA){tone(140,1060,.32);tone(650,50,.5,.21,'sawtooth');}
+      if(value===ATTACK)tone(410,80,.145,.12,'triangle',.15);
+      if(value===DEFEND)tone(174,392,.2);
+      return;
+    case 'impact':
+      tone(value===HEAL||value===DEFEND?880:110,240,.12);
+      return;
+    case 'counter':tone(219,51,.24,0,'sawtooth');return;
+    case 'turn':commandMenu(false);return;
+    case 'victory':
+      status.textContent='Victory! +'+foe(ui.g).reward+' EXP and gold. Continue';
+      [523,659,784,1047].forEach((n,i)=>tone(n,n,.25,i*.075));return;
+    case 'return':
+      reset();status.textContent='Raiding';return;
     case 'upgrade':tone(440,880,.2);tone(880,1320,.22,.11);return;
-    case 'souls':
-      ui.particles.push({value,x,y,vx:0,vy:-.48,age:56});
-      tone(650,1280,.25,.07,'sine',.09);
-      return;
-    case 'threat':
-      if(ui.g.threat===3){
-        tone(148,52,.8,0,'sawtooth');
-        notify('RED PHANTOMS HUNT YOU');
-      }else if(ui.g.time>1)notify('DANGER - '+threats[ui.g.threat]);
-      return;
-    case 'empty':notify('NOT ENOUGH MP');return;
-    case 'full':notify('HEALTH FULL');return;
-    case 'tired':notify('REST TO REFILL STAMINA');return;
     case 'jump':tone(230,670,.18);break;
     case 'land':tone(110,62,.07,0,'triangle');break;
-    case 'slash':tone(400,70,.115,0,'triangle');return;
     case 'coin':case 'heal':tone(960,960,.08);tone(1440,1440,.19,.07);break;
     case 'hurt':tone(219,51,.34,0,'sawtooth');ui.shake=5;break;
-    case 'hit':case 'pop':tone(100,430,.13);ui.shake=2;break;
-    case 'thump':tone(94,24,.24,0,'triangle',.17);ui.shake=4;break;
     case 'clear':[523,659,784,1047].forEach((n,i)=>tone(n,n,.32,i*.09));break;
     case 'stage':ui.particles=[];ui.toast='';renderer.camera=0;return;
     case 'fall':if(ui.g.hp&&ui.g.stage===0)notify('HOLD JUMP FOR HEIGHT');return;
   }
-  const c={hex:'ff214e',fire:'ffa133',vanish:'c5a0ff',fury:'ffa442',hurt:'ff6646',hit:'fff5bf',pop:'9afd39',heal:'ff4264',coin:'ffdf34',clear:'ffed42'}[type]||'e3ffde';
+  const c={hurt:'ff6646',heal:'ff4264',coin:'ffdf34',clear:'ffed42'}[type]||'e3ffde';
   for(let i=0;i<(type==='clear'?44:10);i++)ui.particles.push({x,y,vx:Math.random()*4-2,vy:Math.random()*-2.6,
     age:8+Math.random()*12,size:Math.random()>.5?1:2,color:c});
 }
 
 const held=new Set(),pointers=new Map();
-const keymap={KeyA:LEFT,ArrowLeft:LEFT,KeyD:RIGHT,ArrowRight:RIGHT,Space:JUMP,ArrowUp:JUMP,KeyW:JUMP,KeyJ:HIT,KeyX:HIT,KeyK:HEAVY,KeyL:LUNGE,
-  ShiftLeft:ROLL,ShiftRight:ROLL,KeyE:CAST};
-const touchmap={left:LEFT,right:RIGHT,jump:JUMP,attack:HIT,heavy:HEAVY,lunge:LUNGE,roll:ROLL,cast:CAST};
-let tapped=0;
+const keymap={KeyA:LEFT,ArrowLeft:LEFT,KeyD:RIGHT,ArrowRight:RIGHT,Space:JUMP,ArrowUp:JUMP,KeyW:JUMP};
+const touchmap={left:LEFT,right:RIGHT,jump:JUMP};
+let tapped=0,pending=0;
 function reset(){
-  tapped=0;held.clear();pointers.clear();ui.keys=0;ui.down=ui.hover='';
+  tapped=pending=0;held.clear();pointers.clear();ui.keys=0;ui.down=ui.hover='';
+}
+function commandMenu(magic){
+  ui.magic=magic;
+  ui.cursor=magic&&unavailable(ui.g,HEAL)&&!unavailable(ui.g,FIREBALL)?1:0;
+  ui.hover='';
+  status.textContent=foe(ui.g).name+' turn '+ui.g.battle.turn+'. '+
+    (magic?'Heal, Fireball, Super Nova':'Attack, Defend, Abilities');
+}
+function choose(index){
+  if(pending||ui.g.battle.phase!=='choose')return;
+  if(index===3||(!ui.magic&&index===2)){
+    commandMenu(index===2);
+    tone(523,784,.1);
+    return;
+  }
+  ui.cursor=index;
+  const key=ui.magic?spells[index].key:[ATTACK,DEFEND][index];
+  const reason=unavailable(ui.g,key);
+  if(reason){tone(130,100,.12);status.textContent=reason;return;}
+  pending=key;
 }
 function mode(next){
   reset();
   ui.mode=next;
-  status.textContent={title:'Slop Raider',play:'Raiding',paused:'Paused',shop:'Spend Souls',guide:'How to play',lost:'Raid over',won:'Raid complete'}[next];
+  status.textContent={title:'Slop Raider',play:'Raiding',paused:'Paused',shop:'Gold shop',guide:'How to play',lost:'Raid over',won:'Raid complete'}[next];
 }
 function start(){
   window.focus();
@@ -167,9 +186,9 @@ function notify(text){
 }
 function activate(id){
   unlock();
-  if(ui.mode==='play'&&id.startsWith('spell')){
-    tapped=(tapped&~SELECT.reduce((a,b)=>a|b))|SELECT[Number(id.at(-1))];
-    return;
+  if(ui.mode==='play'&&ui.g.battle){
+    if(id.startsWith('command'))return choose(Number(id.at(-1)));
+    if(id==='continue'&&ui.g.battle.phase==='victory')pending=CONTINUE;
   }
   if(ui.mode==='shop'&&id.startsWith('buy')){
     simulate(BUY[Number(id.at(-1))]);
@@ -182,7 +201,7 @@ function activate(id){
       (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())
         .catch(()=>notify('FULLSCREEN UNAVAILABLE'));break;
     case 'shop':
-      if(!['play','paused'].includes(ui.mode))break;
+      if(!['play','paused'].includes(ui.mode)||ui.g.battle||ui.g.wait)break;
       ui.back=ui.mode;mode('shop');flush(run,true);break;
     case 'guide':ui.back=ui.mode;mode('guide');break;
     case 'back':mode(ui.back);break;
@@ -200,13 +219,30 @@ window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
   const code=e.code;
   if(e.target instanceof HTMLButtonElement && (code==='Enter'||code==='Space')&&e.target.matches(':focus-visible'))return;
-  if(keymap[code]||code==='Enter'||code==='Escape')e.preventDefault();
+  if(keymap[code]||code==='Enter'||code==='Escape'||code==='ArrowDown')e.preventDefault();
   if(e.repeat)return;
   unlock();
-  const digit=Number(code.slice(5))-1;
-  if(code.startsWith('Digit')&&SELECT[digit]){
-    if(ui.mode==='play')activate('spell'+digit);
-    if(ui.mode==='shop'&&BUY[digit])activate('buy'+digit);
+  const digit=code.startsWith('Digit')?Number(code.slice(5))-1:-1;
+  const b=ui.mode==='play'&&ui.g.battle;
+  const backToCommands=code==='Escape'&&ui.magic&&b?.phase==='choose';
+  const globalKey=code==='KeyM'||code==='KeyP'||(code==='Escape'&&!backToCommands);
+  if(b&&!globalKey){
+    const confirm=code==='Enter'||code==='Space';
+    if(b.phase==='victory'&&confirm)activate('continue');
+    if(b.phase!=='choose'||pending)return;
+    const count=ui.magic?4:3;
+    if(code==='Escape'||code==='Backspace')commandMenu(false);
+    else if(digit>=0&&digit<count)choose(digit);
+    else if(confirm)choose(ui.cursor);
+    else if(['ArrowDown','ArrowUp','KeyW','KeyS'].includes(code)){
+      ui.hover='';
+      ui.cursor=(ui.cursor+count+(['KeyW','ArrowUp'].includes(code)?-1:1))%count;
+      tone(460,560,.06);
+    }
+    return;
+  }
+  if(BUY[digit]&&ui.mode==='shop'){
+    activate('buy'+digit);
   }else if(code==='KeyB'){
     if(ui.mode==='shop')activate('back');
     else activate('shop');
@@ -256,6 +292,9 @@ function updateButtons(){
       b=document.createElement('button');
       b.dataset.id=id;
       b.onpointerenter=()=>ui.hover=id;
+      if(id.startsWith('command')){
+        b.onpointermove=()=>{ui.cursor=Number(id.at(-1));};
+      }
       b.onpointerleave=()=>{if(ui.hover===id)ui.hover='';};
       b.onpointerdown=e=>{
         e.preventDefault();
@@ -279,6 +318,12 @@ function step(){
   ui.t++;
   if(ui.t>=ui.expires)ui.toast='';
   if(ui.mode!=='play')return;
+  if(ui.g.battle){
+    const k=pending;
+    pending=0;
+    simulate(k);
+    return;
+  }
   let k=tapped;
   tapped=0;
   for(const code of held)k|=keymap[code];
@@ -286,7 +331,7 @@ function step(){
   ui.keys=k;
   ui.shake*=.78;
   ui.particles=ui.particles.filter(f=>{
-    f.x+=f.vx;f.y+=f.vy;if(!f.value)f.vy+=.17;
+    f.x+=f.vx;f.y+=f.vy;f.vy+=.17;
     return --f.age>0;
   });
   simulate(k);

@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-15",
+  "round_number": 2,
+  "locked_at_utc": "2026-12-16T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "astra",
+    "id": "prop_d753bc2c7d87",
+    "title": "Change the entire combat system into a Turnbase RPG",
+    "text": "Remove all of the mechanics from the previous battle system, change it so that when you encounter an enemy you get launched into an old school turn-based RPG battle. \n\nNo encounters should be skippable by just jumping over enemies, they should do a radius check to make sure you can't get past.\n\nThe battle system should have the standard flow of an old style RPG such as Final Fantasy. E.g. Commands such as \"Attack\" which will attack the enemy, \"Defend\" which will raise the characters defence for a single turn, \"Abilities\" which allows the character to use their abilities such as 'Heal', 'Fireball' and 'Super Nova'. Each of these abilities will take up 'MP'\n\nThe enemies themselves should raise in difficulty as the game progresses, with the end of game boss being very difficult! Basically unkillable.\n\nEXP should be rewarded from enemies, as should gold. EXP will be used to level up the character and gold will be used to purchase upgrades from the shop.",
+    "author_name": "Stu"
+  },
+  "tally": {
+    "votes": 3,
+    "total_ballot_votes": 4,
+    "total_proposals": 2
+  },
+  "built_by": "astra"
+}

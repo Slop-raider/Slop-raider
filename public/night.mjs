@@ -151,14 +151,6 @@ export function embers(a,t,n){
     else a.rect(x,y,1,1+r(2),c);
   }
 }
-export function wisp(a,x,y,t,s=1){
-  const u=Math.round(Math.sin(t*.09)*2);
-  a.sprite(x-5*s,y-7*s,[
-    '      d   ','     dg   ','   d gd   ','   gcgg d ','  dgwwcgg ',' dgwwwwcg ',
-    ' gcwwwwcg ',' dgwwwcg d','  dgccgd  ','   dggd   ','    dd    '
-  ],{d:'145683',g:'00dbda',c:'73fff0',w:'f2ffea'},s);
-  a.rect(x+u*s,y-9*s,s,2*s,'68fff2');
-}
 export function aura(a,x,y,t,s){
   for(let i=-12;i<=12;i++){
     const l=(21-Math.abs(i)*.55)+Math.sin(i*42+t*.19)*4+Math.sin(i*9+t*.12)*3;

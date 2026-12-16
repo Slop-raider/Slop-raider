@@ -1,6 +1,7 @@
+import {playerPanel,arena,battle} from './battle.mjs';
 import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,slime,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
-import {night,ledge,embers,wisp,aura} from './night.mjs';
-import {names,levels,gate,width,LEFT,RIGHT,JUMP,HIT,HEAVY,LUNGE,ROLL,CAST,spells,stats,cost,maxHP,damage,defence,moves,threats} from './world.mjs';
+import {night,ledge,embers,aura} from './night.mjs';
+import {names,levels,gate,width,LEFT,RIGHT,JUMP,stats,cost,maxHP,damage,defence,guardMP,spells} from './world.mjs';
 
 function panel(a,x,y,w,h,top='27243f',bot='100f26'){
   a.box(x,y+2,w,h,ink,3);
@@ -157,7 +158,7 @@ export class Renderer {
       if(t%120<42)glint(a,sx+17*scale,base-17*scale,Math.round(4*Math.sin(t%120*.074)));
       a.oval(tx,base+2,Math.round(scale*13),3,'201432');
       aura(a,tx,base,t,scale+.5);
-      slime(a,tx,base,t,-1,scale+.5,2,false,false,true);
+      slime(a,tx,base,t,-1,scale+.5,2);
       embers(a,t,w*.18);
       const ly=Math.round((w<420?31:16)+(h-288)*.31);
       a.blit(this.logo,cx-Math.floor(this.logo.w/2),ly);
@@ -166,7 +167,7 @@ export class Renderer {
         glint(a,cx+x*s,ly+y*s,3+Math.round(1.7*Math.sin(t*.07+i*3)));
       }
       const sub=ly+this.logo.h+10;
-      ornament(a,cx,sub,'SOULS AWAKEN');
+      ornament(a,cx,sub,'TURN-BASED RPG');
       if(ui.mode==='title'){
         const by=sub+19+Math.round((h-288)*.085);
         action('start','START RAID',by);
@@ -177,6 +178,12 @@ export class Renderer {
       trophy(a,16,15);
       a.text('BEST',34,18,gold,1,'left');
       a.text(best,64,18,cream,1,'left');
+    }else if(ui.g.battle){
+      if(this.sceneStage!==ui.g.stage){
+        this.sceneStage=ui.g.stage;
+        this.arena=arena(w,h,this.sceneStage);
+      }
+      battle(a,ui,add,this.arena);
     }else this.play(ui,add);
     if(ui.mode==='guide')this.guide(ui,add);
     if(ui.mode==='shop')this.shop(ui,add);
@@ -187,11 +194,13 @@ export class Renderer {
       a.text(pause?'PAUSED':win?'RAID COMPLETE!':'YOU DIED',cx,cy-84,win||pause?gold:cherry,2);
       a.text('SCORE '+ui.g.score+'   BEST '+ui.best,cx,cy-59,cream);
       if(pause){
-        smallButton(a,ui,add,'guide','HOW TO PLAY',cx-60,cy-38);
-        smallButton(a,ui,add,'shop','SPEND SOULS',cx+60,cy-38);
+        const shop=!ui.g.battle&&!ui.g.wait;
+        smallButton(a,ui,add,'guide','HOW TO PLAY',shop?cx-60:cx,cy-38);
+        if(shop)smallButton(a,ui,add,'shop','GOLD SHOP',cx+60,cy-38);
       }else{
-        a.text(ui.g.kills+' KILLS   '+ui.g.earned+' SOULS   '+ui.g.deaths+' DEATHS',cx,cy-40,cyan);
-        a.text(win?'THE SLOP KING HAS FALLEN':'KEEP SOULS AND STATS - DANGER FALLS',cx,cy-22,lilac);
+        a.text('LV '+ui.g.level+'   '+ui.g.gold+' GOLD   '+ui.g.kills+' KILLS   '+ui.g.deaths+' DEATHS',cx,cy-40,cyan);
+        const reward=ui.g.enemies[0].reward;
+        a.text(win?'SLOP KING  +'+reward+' EXP  +'+reward+' GOLD':'RETRY STAGE WITH GOLD AND STATS',cx,cy-22,lilac);
       }
       action('retry',pause?'RESUME':win?'RAID AGAIN':'REVIVE',cy+1);
       smallButton(a,ui,add,'menu','MAIN MENU',cx,cy+53);
@@ -199,6 +208,12 @@ export class Renderer {
       else if(ui.toast?.endsWith('EARNED'))a.text(ui.toast,cx,cy+86,gold);
     }
     if(['guide','shop'].includes(ui.mode))return a;
+    if(ui.mode==='play'&&ui.g.battle){
+      const x=cx-12,y=w>=382?36:8;
+      square(a,x,y,'pause',ui.hover==='pause');
+      add('pause','Pause',[x,y,24,25]);
+      return a;
+    }
     let right=w-34;
     for(const [id,label,kind] of [['full','Toggle fullscreen','full'],['sound',ui.mute?'Enable sound':'Mute sound',ui.mute?'mute':'sound'],['pause','Pause','pause']]){
       if(id==='full'&&!ui.full)continue;
@@ -247,58 +262,16 @@ export class Renderer {
     }
     motes(a,t);
     for(const e of g.enemies){
-      if(!e.hp||e.tier>g.threat)continue;
+      if(!e.hp)continue;
       const boss=e.type===2,x=e.x+off,y=e.y+dy,s=boss?3:1;
-      if(e.phantom){
-        aura(a,x,y,t,s);
-        if(e.shot<=30&&!p.hidden)glint(a,x,y-24*s,3+Math.round(2*Math.sin(t*.25)),cherry);
-      }
-      slime(a,x,y,t+e.lo,e.x>p.x?-1:1,s,e.type,e.flash%6>=3,boss&&!e.phantom&&e.age>(e.hp<=e.max/2?62:83),e.phantom);
-      if(!boss&&e.hp<e.max){
-        a.rect(x-11,y-26,22,4,ink);a.rect(x-10,y-25,20*e.hp/e.max,2,cherry);
-      }
+      if(boss)aura(a,x,y,t,s);
+      slime(a,x,y,t+x,-1,s,e.type);
+      const mark=y-(boss?92:39)+Math.sin(t*.1)*2;
+      a.box(x-5,mark,11,14,ink,2);
+      a.text('!',x,mark+3,gold);
     }
-    const x=p.x+off,y=p.y+dy,m=moves[p.move];
-    if(p.roll){
-      a.oval(x,y-8,10,9,ink);
-      a.oval(x,y-8,8,7,'627ca6');
-      const u=Math.cos(t*.5)*7,v=Math.sin(t*.5)*7;
-      a.line(x-u,y-v-9,x+u,y+v-9,'ff4748',3);
-      a.rect(x-17*p.face-5,y-7,10,1,cream);
-    }else{
-      const swing=m&&p.attack>m.recover?{
-        heavy:p.move===HEAVY,lunge:p.move===LUNGE,
-        progress:(m.recover+m.active-p.attack)/(m.active-1)
-      }:null;
-      if(p.hidden){
-        // Draw the knight as a translucent silhouette.
-        this.ghost??=new Art(52,36);
-        const b=this.ghost;
-        b.data.fill(0);
-        hero(b,26,34,t,p.face);
-        for(let i=0;i<b.data.length;i++)if(b.data[i]&&(i+Math.floor(i/b.w))%2)b.data[i]=0;
-        a.blit(b,x-26,y-34);
-      }else hero(a,x,y,p.floor<0?t:p.vx?p.step:t,p.face,1,!!p.vx,p.floor<0,swing,p.buff,p.inv%8>=4);
-      if(p.buff||p.hidden||swing?.progress<0)glint(a,x+14*p.face,y-14,4,p.hidden?lilac:gold);
-    }
-    if(p.combo>1){
-      a.box(x-23,y-45,46,12,ink);
-      a.text('CHAIN '+p.combo,x,y-43,gold);
-    }
-    for(const s of g.shots){
-      for(let j=5;j>=0;j--){
-        a.oval(s.x+off-j*s.vx,s.y+dy-j*s.vy,7-j,7-j,s.hostile?'9c115b':'ec3721');
-        a.oval(s.x+off-j*s.vx,s.y+dy-j*s.vy,5-j,5-j,s.hostile?'ff4279':'ffab23');
-      }
-      glint(a,s.x+off,s.y+dy,4);
-    }
-    for(const f of ui.particles){
-      if(f.value){
-        const fx=f.x+off,fy=f.y+dy;
-        a.box(fx-18,fy-7,36,14,ink);
-        wisp(a,fx-11,fy+2,t);a.text('+'+f.value,fx+5,fy-3,cyan);
-      }else a.rect(f.x+off,f.y+dy,f.size,f.size,f.color);
-    }
+    hero(a,p.x+off,p.y+dy,p.floor<0?t:p.vx?p.step:t,p.face,1,!!p.vx,p.floor<0);
+    for(const f of ui.particles)a.rect(f.x+off,f.y+dy,f.size,f.size,f.color);
     this.hud(ui,add);
     if(this.playerY>138&&!ui.toast&&((!g.stage && p.x<125&&g.time<480)||g.wait||(g.time<90 && g.stage>0))){
       const text=g.wait?'STAGE CLEAR!':g.stage===2?'DEFEAT THE KING':names[g.stage]+' ';
@@ -311,86 +284,35 @@ export class Renderer {
     }
   }
   hud(ui,add){
-    const {g,t,touch}=ui,p=g.p,a=this.a,{w,h}=a,cx=w/2;
-    const play=ui.mode==='play';
-    panel(a,8,9,108,44);
-    const gauges=[['HP',g.hp,maxHP(g),'ff465c'],['ST',p.stamina,100,'75ef6b'],['MP',p.mana,100,'48c7ff']];
-    gauges.forEach(([label,value,max,c],i)=>{
-      const y=15+i*12;
-      a.text(label,14,y,c,1,'left');
-      a.rect(29,y,59,8,ink);
-      const n=57*value/max;
-      a.rect(30,y+1,n,6,c);a.rect(30,y+1,n,1,cream);
-      a.text(String(Math.floor(value)),110,y,cream,1,'right');
-    });
-    const mid=Math.max(163,cx);
-    panel(a,mid-41,9,82,35);
+    const {g,t,touch}=ui,a=this.a,{w,h}=a,cx=w/2;
+    const play=ui.mode==='play'&&!g.wait;
+    playerPanel(a,g,7,7,130);
+    const mid=Math.max(182,cx);
+    panel(a,mid-40,9,80,36);
     a.text('STAGE '+(g.stage+1)+'/3',mid,16,cream);
-    const danger=[cyan,gold,'ff8646',cherry][g.threat];
-    a.text(threats[g.threat],mid,29,danger,1,'center',2);
-    const canBuy=g.stats.some((level,i)=>level<5&&g.souls>=cost(g,i));
-    panel(a,w-101,38,91,23,ui.hover==='shop'?'484168':canBuy?'18404b':'27243f');
-    wisp(a,w-90,51,t);
-    a.text(g.souls+' SOULS',w-57,46,cyan);
-    a.box(w-29,43,14,13,canBuy?gold:cream,2);
-    a.text(touch?'+':'B',w-22,46,ink);
-    if(play)add('shop','Spend Souls (B)',[w-101,38,91,25]);
-    if(w>=400){
-      coin(a,21,66,10);a.box(30,60,45,13,ink);
-      a.text(String(g.score).padStart(5,'0'),52,63,cream);
-    }
-    if(g.stage===2){
-      panel(a,cx-49,49,98,22);
-      a.text('SLOP KING',cx,53,cream);
-      a.rect(cx-44,63,88,4,ink);
-      a.rect(cx-44,63,88*g.enemies[0].hp/g.enemies[0].max,4,cherry);
-    }
-    const spell=spells[g.spell],cols=['68fa9c','ff9041','ff6370','c9a1ff'];
-    const compact=touch&&w<448;
-    const sy=h-(compact?79:43),sx=compact?9:cx-89;
-    for(let i=0;i<4;i++){
-      const x=sx+27*i,chosen=g.spell===i,c=cols[i];
-      a.box(x,sy,26,26,chosen?gold:ink,3);
-      a.box(x+2,sy+2,22,22,chosen?'543853':'24223e',2);
-      if(!touch)a.text(String(i+1),x+3,sy+3,chosen?gold:cream);
-      spellIcon(a,x+14,sy+15,i,c);
-      if(play)add('spell'+i,chosen?'Selected '+spell.name:spells[i].name,[x,sy,26,26]);
-    }
-    const sx2=sx+109;
-    panel(a,sx2,sy,70,25);
-    a.text(spell.name,sx2+35,sy+5,cols[g.spell]);
-    a.text(spell.cost+' MP',sx2+35,sy+14,p.mana<spell.cost?cherry:cream);
-    if(p.buff||p.hidden){
-      const bx=compact?w-112:sx,by=compact?68:sy-15;
-      a.box(bx,by,102,14,ink);
-      a.text([p.buff?'FURY '+Math.ceil(p.buff/60):'',p.hidden?'HIDE '+Math.ceil(p.hidden/60):''].join(' '),bx+51,by+3,cream);
-    }
+    a.text(g.enemies.filter(e=>!e.hp).length+'/'+g.enemies.length+' FOES',mid,29,gold);
+    const canBuy=g.stats.some((level,i)=>level<5&&g.gold>=cost(g,i));
+    const sx=w-96;
+    panel(a,sx,38,86,24,ui.hover==='shop'?'484168':canBuy?'18404b':'27243f');
+    coin(a,sx+11,50,12);
+    a.text(String(g.gold),sx+30,47,gold);
+    a.box(sx+44,44,37,13,canBuy?gold:cream,2);
+    a.text(touch?'SHOP':'SHOP B',sx+62,47,ink);
+    if(play)add('shop','Gold shop (B)',[sx,38,86,26]);
     if(!touch){
-      if(w>=444){
-        panel(a,8,h-45,114,31);
-        a.text('A D MOVE SPACE JUMP',65,h-39,cream);
-        a.text('SHIFT ROLL   E CAST',65,h-27,gold);
-        panel(a,w-123,h-45,115,31);
-        a.text('J LIGHT   K HEAVY',w-66,h-39,cream);
-        a.text('L LUNGE   1-4 MAGIC',w-66,h-27,gold);
-      }else a.text('J K L ATTACK   E CAST   SHIFT ROLL',cx,h-12,cream);
+      panel(a,cx-138,h-37,276,24);
+      a.text('A D  MOVE     HOLD SPACE  JUMP     B  SHOP',cx,h-29,cream);
     }else{
-      const controls=[
-        ['left','LEFT',LEFT,8,0],['right','RIGHT',RIGHT,48,0],['roll','ROLL',ROLL,88,0],
-        ['attack','LIGHT',HIT,w-128,0],['heavy','HEAVY',HEAVY,w-88,0],['jump','JUMP',JUMP,w-48,0],
-        ['lunge','LUNGE',LUNGE,w-88,-39],['cast','CAST',CAST,w-48,-39]
-      ];
-      for(const [id,label,bit,x,dy] of controls){
-        const y=h-45+dy,on=ui.keys&bit;
-        panel(a,x,y,38,35,on?'674066':'27243f');
-        const c=on?gold:bit===CAST?cyan:cream;
-        if(bit===LEFT||bit===RIGHT||bit===JUMP){
-          for(let i=-7;i<=7;i++){
-            if(bit===JUMP)a.rect(x+19+i,y+10+Math.abs(i),1,5,c);
-            else a.rect(x+17+(bit===LEFT?1:-1)*(Math.abs(i)-4),y+17+i,5,1,c);
-          }
-        }else a.text(label,x+19,y+14,c);
-        if(play)add(id,label,[x,y,38,37]);
+      const controls=[['left','Left',LEFT,10],['right','Right',RIGHT,62],['jump','Jump',JUMP,w-58]];
+      for(const [id,label,bit,x] of controls){
+        const y=h-54,on=ui.keys&bit;
+        panel(a,x,y,48,42,on?'674066':'27243f');
+        const c=on?gold:cream;
+        for(let i=-8;i<=8;i++){
+          if(bit===JUMP)a.rect(x+24+i,y+13+Math.abs(i),1,6,c);
+          else a.rect(x+21+(bit===LEFT?1:-1)*(Math.abs(i)-4),y+20+i,6,1,c);
+        }
+        if(play)add(id,label,[x,y,48,44]);
       }
     }
   }
@@ -399,57 +321,43 @@ export class Renderer {
     a.shade(0,0,a.w,a.h,.67);
     panel(a,cx-153,y,306,267);
     a.text('HOW TO PLAY',cx,y+13,gold,2);
-    a.text('REACH THE GATES AND DEFEAT THE SLOP KING',cx,y+36,cream);
     const line=(n,str,c=cream)=>a.text(str,cx,y+n,c);
-    line(53,ui.touch?'ARROWS MOVE   HOLD UP TO JUMP HIGH':'A D MOVE   HOLD SPACE TO JUMP   SHIFT ROLL',cyan);
-    line(66,ui.touch?'TAP LIGHT / HEAVY / LUNGE TO CHAIN':'J LIGHT   K HEAVY   L LUNGE',gold);
-    line(79,'MIX ATTACKS FOR UP TO 50% MORE DAMAGE');
-    line(91,'REST BETWEEN ATTACKS TO REFILL STAMINA');
-    line(108,ui.touch?'TAP A SPELL THEN CAST':'1-4 SELECT MAGIC   E CAST',cyan);
-    for(const [i,s] of spells.entries()){
-      const yy=y+123+i*14;
-      a.text((i+1)+' '+s.name,cx-134,yy,gold,1,'left');
-      a.text(s.info,cx-62,yy,cream,1,'left');
-    }
-    line(186,ui.touch?'TAP SOULS TO UPGRADE YOUR STATS':'B SPEND SOULS   ESC PAUSE',cyan);
-    line(199,'KILLS RAISE DANGER AND BRING MORE FOES');
-    line(211,'WOUNDS AND DEATHS LOWER DANGER');
-    line(223,'AT MAX DANGER RED PHANTOMS HUNT YOU',cherry);
+    line(37,'CLEAR EVERY FOE AND REACH THE GATES');
+    line(52,ui.touch?'ARROWS MOVE   HOLD UP TO JUMP HIGH':'A D MOVE   HOLD SPACE TO JUMP   ESC PAUSE',cyan);
+    line(72,'APPROACH A FOE TO START A BATTLE',gold);
+    line(86,ui.touch?'TAP A COMMAND TO TAKE YOUR TURN':'ARROWS + ENTER OR 1-3   ESC BACK',cyan);
+    line(100,'CHECK THE FOE PANEL FOR ITS NEXT MOVE');
+    line(114,'DEFEND BLOCKS 80% ONCE AND RESTORES '+guardMP+' MP');
+    line(133,'ABILITIES',gold);
+    spells.forEach((s,i)=>{
+      const yy=y+148+i*13;
+      a.text(s.name,cx-116,yy,cream,1,'left');
+      a.text(s.cost+' MP',cx-20,yy,cyan);
+      a.text(['HEAL 45% HP','2.1X DAMAGE','4X DAMAGE'][i],cx+116,yy,cream,1,'right');
+    });
+    line(193,'LEVEL UP TO REFILL HP AND MP',gold);
+    line(207,ui.touch?'TAP SHOP BETWEEN BATTLES TO SPEND GOLD':'B  SPEND GOLD BETWEEN BATTLES',cyan);
+    line(221,'CLEAR STAGE 1 FOR A VOTE  /  KING FOR AN IDEA');
     smallButton(a,ui,add,'back','BACK',cx,y+235);
   }
   shop(ui,add){
     const a=this.a,g=ui.g,cx=a.w/2,y=a.h/2-109;
     a.shade(0,0,a.w,a.h,.66);
     panel(a,cx-144,y,288,218);
-    a.text('SPEND SOULS',cx,y+14,gold,2);
-    a.text(g.souls+' SOULS AVAILABLE',cx,y+38,cyan);
-    const values=[maxHP(g)+' HP',damage(g)+' ATK',defence(g)+'%'];
+    a.text('GOLD SHOP',cx,y+14,gold,2);
+    a.text(g.gold+' GOLD AVAILABLE',cx,y+38,cyan);
+    const values=[maxHP(g)+' HP',damage(g)+' ATK',defence(g)+' DEF'];
     stats.forEach((name,i)=>{
       const yy=y+55+i*36,id='buy'+i,n=g.stats[i],price=cost(g,i);
-      const ok=n<5&&g.souls>=price;
+      const ok=n<5&&g.gold>=price;
       panel(a,cx-130,yy,260,32,ok&&ui.hover===id?'4a4165':'1b1933');
       a.text((i+1)+' '+name,cx-121,yy+7,cream,1,'left');
       for(let j=0;j<5;j++)a.rect(cx-110+j*10,yy+20,8,4,j<n?cyan:'514969');
       a.text(values[i],cx-24,yy+13,cream);
-      a.text(n===5?'MAX':(['+20','+2','+10%'][i]+' / '+price+' SOULS'),cx+120,yy+13,ok?gold:'9992ac',1,'right');
-      if(ok)add(id,'Upgrade '+name+' for '+price+' Souls',[cx-130,yy,260,34]);
+      a.text(n===5?'MAX':(['+20','+5','+3'][i]+' / '+price+' GOLD'),cx+120,yy+13,ok?gold:'9992ac',1,'right');
+      if(ok)add(id,'Upgrade '+name+' for '+price+' gold',[cx-130,yy,260,34]);
     });
-    a.text('UPGRADES LAST UNTIL YOU LEAVE THE RAID',cx,y+168,lilac);
+    a.text('EACH DEF POINT BLOCKS 1 DAMAGE PER HIT',cx,y+168,lilac);
     smallButton(a,ui,add,'back','BACK',cx,y+183);
-  }
-}
-function spellIcon(a,x,y,i,c){
-  if(i===0){
-    a.rect(x-6,y-2,13,5,c);a.rect(x-2,y-6,5,13,c);
-    a.rect(x-1,y-1,3,3,cream);
-  }else if(i===1){
-    a.oval(x-1,y+1,6,5,c);
-    for(let j=0;j<3;j++)a.line(x-4+j*4,y,x-1+j*4,y-5-j,c,2);
-    a.oval(x-1,y+2,3,3,'ffeb65');
-  }else if(i===2){
-    a.line(x-5,y+5,x+5,y-5,c,3);a.line(x-5,y,x,y+5,gold,2);
-    a.line(x-1,y+1,x+5,y-5,cream);
-  }else{
-    a.oval(x,y,6,5,c);a.oval(x+2,y,5,4,ink);glint(a,x+4,y-2,2);
   }
 }

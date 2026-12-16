@@ -1,173 +1,157 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  create,tick,HIT,HEAVY,LUNGE,ROLL,CAST,SELECT,BUY,REVIVE,
-  maxHP,damage,defence,cost,gate,validInput
+  create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,CONTINUE,BUY,REVIVE,
+  maxHP,maxMP,damage,defence,cost,gate,validInput,foe,intent,spells,actionFrames,guardMP
 } from '../public/world.mjs';
 
 function advance(g,n,keys=0) {
   for(let i=0;i<n;i++)tick(g,keys);
 }
+function encounter(){
+  const g=create();
+  advance(g,100,RIGHT);
+  assert.equal(g.battle.phase,'choose');
+  return g;
+}
+function turn(g,action){
+  tick(g,action);
+  advance(g,actionFrames*2);
+}
 
-test('A mixed chain hits once per swing, gains power and moves forward on lunge',()=>{
-  const g=create(),p=g.p,e=g.enemies[0];
-  Object.assign(e,{x:p.x+24,vx:0,hp:100});
-  tick(g,HIT);
+test('High jumps enter battle before passing a foe. Movement, waiting and purchases are frozen',()=>{
+  const g=create();
+  advance(g,40,RIGHT);
+  advance(g,40,RIGHT|JUMP);
+  assert.ok(g.p.y<foe(g).y-65);
+  assert.ok(g.p.x<foe(g).x);
+  assert.equal(g.battle.turn,1);
+  g.gold=100;
+  const before=structuredClone(g);
+  advance(g,600,0);
+  for(const k of [RIGHT,JUMP,LEFT,BUY[0],REVIVE,CONTINUE])tick(g,k);
+  assert.deepEqual(g,before);
+  turn(g,NOVA);
+  tick(g,CONTINUE);
+  assert.equal(g.battle,null);
+  assert.equal(g.p.y,216);
+  assert.equal(g.p.floor,0);
+  assert.equal(g.enemies[0].hp,0);
   advance(g,10);
-  assert.equal(e.hp,90);
-  tick(g,HEAVY); // buffered during recovery
-  advance(g,10);
-  assert.equal(p.combo,2);
-  assert.equal(e.hp,90);
-  advance(g,30);
-  assert.equal(e.hp,59);
-  tick(g,LUNGE);
-  advance(g,19);
-  assert.equal(p.combo,3);
-  assert.equal(e.hp,36);
-  assert.equal(p.x,75);
-  assert.ok(p.stamina<40);
-  advance(g,80);
-  assert.equal(p.combo,0);
-  assert.equal(p.stamina,100);
+  assert.equal(g.battle,null);
 });
 
-test('Exhaustion blocks a swing and rolling spends stamina to evade contact',()=>{
-  const g=create();
-  g.p.stamina=0;
-  tick(g,HEAVY);
-  assert.equal(g.p.attack,0);
-  advance(g,90);
-  assert.equal(g.p.stamina,100);
-  g.enemies[0].x=g.p.x+12;
-  tick(g,ROLL);
-  assert.equal(g.p.stamina,80);
-  advance(g,15);
-  assert.equal(g.hp,100);
-  assert.ok(g.p.x>95);
-});
-
-test('Heal consumes mana only when needed. Fireball connects at range and Fury doubles damage',()=>{
-  const g=create();
-  tick(g,SELECT[0]|CAST);
-  assert.equal(g.p.mana,100);
-  g.hp=40;
-  tick(g,0);
-  tick(g,CAST);
-  assert.equal(g.hp,85);
-  assert.equal(g.p.mana,65);
-  advance(g,24);
-  tick(g,SELECT[2]|CAST);
-  assert.equal(g.p.buff,600);
-  advance(g,24);
-  const target=g.enemies[0];
-  target.hp=70;
-  tick(g,SELECT[1]|CAST);
-  assert.equal(g.shots[0].power,60);
-  advance(g,45);
-  assert.equal(target.hp,10);
-  assert.equal(g.shots.length,0);
-  tick(g,CAST);
-  assert.equal(g.shots.length,0);
-  assert.ok(g.p.mana<25);
-});
-
-test('Danger adds patrols, turns all enemies into pursuing casters, then falls with HP',()=>{
-  const g=create(),count=g.enemies.length;
-  for(let i=1;i<=3;i++){
-    g.pressure=i*2;
-    tick(g,0);
-    assert.equal(g.enemies.length,count+i);
-    assert.equal(g.threat,i);
-  }
-  assert.ok(g.enemies.every(e=>e.phantom));
-  const e=g.enemies[0],x=e.x;
-  advance(g,62);
-  assert.ok(e.x<x-55);
-  assert.ok(g.shots.some(s=>s.hostile));
-  advance(g,50);
-  assert.ok(g.hp<100);
-  g.hp=30;
-  tick(g,0);
-  assert.equal(g.threat,1);
-  assert.ok(!g.enemies.some(e=>e.phantom));
-  assert.equal(g.shots.length,0);
-  g.hp=100;
-  tick(g,0);
-  assert.equal(g.threat,3);
-  assert.equal(g.enemies.length,count+3);
-});
-
-test('Vanish stops targeting and prevents contact until an attack',()=>{
-  const g=create();
-  g.pressure=6;
-  tick(g,0);
-  const e=g.enemies[0];
-  e.x=g.p.x;
-  tick(g,CAST|SELECT[3]);
-  advance(g,90);
-  assert.ok(g.p.hidden>0);
-  assert.equal(g.hp,100);
-  assert.equal(g.shots.length,0);
-  tick(g,HIT);
-  assert.equal(g.p.hidden,0);
-});
-
-test('Souls are awarded once, upgrades charge rising prices and defence reduces damage',()=>{
-  const g=create();
-  g.pressure=6;
-  tick(g,0);
-  g.enemies[0].x=g.p.x+30;
-  advance(g,12,HIT);
-  assert.equal(g.kills,1);
-  assert.equal(g.souls,10);
-  const time=g.time;
-  tick(g,BUY[0]);
-  assert.equal(g.souls,0);
-  assert.equal(maxHP(g),120);
-  assert.equal(g.hp,120);
-  assert.equal(cost(g,0),15);
-  tick(g,BUY[1]);
-  assert.equal(damage(g),10);
-  g.souls=20;
-  tick(g,BUY[1]);tick(g,BUY[2]);
-  assert.equal(damage(g),12);
-  assert.equal(defence(g),10);
-  assert.equal(g.souls,0);
-  assert.equal(g.time,time);
-  g.enemies[1].x=g.p.x;
-  g.enemies[1].y=g.p.y;
-  tick(g,0);
-  assert.equal(g.hp,102);
-});
-
-test('Death eases the current stage without losing stats, Souls or granting another clear',()=>{
+test('Even if the player reaches the gate early it cannot bypass any encounter',()=>{
   const g=create();
   g.p.x=gate(g);
   tick(g,0);
-  advance(g,100);
-  assert.equal(g.stage,1);
-  g.souls=16;
+  assert.equal(g.cleared,0);
+  assert.equal(g.battle.index,0);
+});
+
+test('One input resolves a single exchange, even when other commands arrive during animations',()=>{
+  const g=encounter();
+  tick(g,ATTACK);
+  advance(g,actionFrames,NOVA);
+  assert.equal(g.battle.phase,'enemy');
+  assert.equal(foe(g).hp,38-damage(g));
+  assert.equal(g.hp,100);
+  advance(g,actionFrames,DEFEND);
+  assert.equal(g.hp,91);
+  assert.equal(g.mp,36);
+  assert.equal(g.battle.turn,2);
+  assert.equal(g.battle.phase,'choose');
+  advance(g,600);
+  assert.equal(g.hp,91);
+});
+
+test('Defend reduces only this response and restores MP up to the cap',()=>{
+  const g=encounter();
+  g.mp=0;
+  turn(g,DEFEND);
+  assert.equal(g.mp,guardMP);
+  assert.equal(g.hp,98);
+  assert.equal(intent(g).power,18);
+  turn(g,ATTACK);
+  assert.equal(g.hp,80);
+  turn(g,DEFEND);
+  turn(g,DEFEND);
+  assert.equal(g.mp,maxMP(g));
+  assert.equal(g.hp,78);
+});
+
+test('Invalid casts consume no MP or turn. Heal, Fireball and Super Nova resolve at their listed costs',()=>{
+  const g=encounter();
+  const before=structuredClone(g);
+  turn(g,HEAL);
+  assert.deepEqual(g,before);
+  g.mp=7;
+  for(const s of spells)turn(g,s.key);
+  assert.equal(g.mp,7);
+  assert.equal(g.battle.turn,1);
+  g.hp=44;g.mp=36;
+  turn(g,HEAL);
+  assert.equal(g.hp,44+45-9);
+  assert.equal(g.mp,26);
+  turn(g,FIREBALL);
+  assert.equal(foe(g).hp,6);
+  assert.equal(g.mp,18);
+  turn(g,NOVA);
+  assert.equal(g.battle.turn,3);
+  turn(g,DEFEND);
+  turn(g,NOVA);
+  assert.equal(g.battle.phase,'victory');
+  assert.equal(g.mp,32-22+6);
+  assert.equal(g.hp,62);
+});
+
+test('Victory pays once, stops retaliation and carries excess EXP through a level up',()=>{
+  const g=encounter();
+  const gold=g.gold;
+  g.exp=15;g.hp=1;
+  turn(g,NOVA);
+  assert.equal(g.kills,1);
+  assert.equal(g.level,2);
+  assert.equal(g.exp,5);
+  assert.equal(g.hp,maxHP(g));
+  assert.equal(g.mp,maxMP(g));
+  assert.equal(damage(g),19);
+  assert.equal(g.gold,gold+10);
+  const end=structuredClone(g);
+  advance(g,60,ATTACK);
   tick(g,BUY[0]);
-  g.pressure=6;
-  tick(g,0);
-  assert.equal(g.threat,3);
-  g.hp=20;
-  g.p.y=280;
+  assert.deepEqual(g,end);
+});
+
+test('Coins and enemy gold buy persistent upgrades at increasing prices outside combat',()=>{
+  const g=encounter();
+  assert.equal(g.gold,3);
+  turn(g,NOVA);
+  tick(g,CONTINUE);
+  tick(g,BUY[0]);
+  assert.equal(g.gold,1);
+  assert.equal(g.hp,120);
+  assert.equal(cost(g,0),20);
+  tick(g,BUY[1]);
+  assert.equal(damage(g),15);
+  g.gold=1000;
+  tick(g,BUY[1]);
+  assert.equal(damage(g),20);
+  advance(g,6,BUY[2]);
+  assert.equal(defence(g),15);
+  assert.equal(g.gold,1000-12-140);
+  g.hp=20;g.p.y=280;
   tick(g,0);
   assert.equal(g.over,'lost');
   tick(g,REVIVE);
-  tick(g,0);
-  assert.equal(g.deaths,1);
-  assert.equal(g.stage,1);
-  assert.equal(g.cleared,1);
-  assert.equal(g.souls,6);
   assert.equal(g.hp,120);
-  assert.equal(g.threat,0);
-  assert.equal(g.over,'');
+  assert.equal(g.gold,848);
+  assert.deepEqual(g.stats,[1,1,5]);
+  advance(g,100,RIGHT);
+  assert.equal(intent(g).power,1);
 });
 
-test('Replay inputs distinguish actions, menus and invalid combinations',()=>{
-  for(const k of [...BUY,...SELECT,SELECT[2]|CAST|HIT,REVIVE])assert.ok(validInput(k));
-  for(const k of [null,1.5,-1,65536,BUY[0]|BUY[1],SELECT[0]|SELECT[1],REVIVE|HIT])assert.ok(!validInput(k));
+test('Replay validation separates movement from commands and shop actions',()=>{
+  for(const k of [...BUY,...spells.map(s=>s.key),ATTACK,DEFEND,CONTINUE,REVIVE,RIGHT|JUMP,0])assert.ok(validInput(k));
+  for(const k of [null,1.5,-1,65536,BUY[0]|BUY[1],ATTACK|DEFEND,REVIVE|JUMP,NOVA|RIGHT])assert.ok(!validInput(k));
 });

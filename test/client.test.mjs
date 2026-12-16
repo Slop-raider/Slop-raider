@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
-import {SELECT,CAST,BUY,ROLL,LUNGE,HEAVY} from '../public/world.mjs';
+import {RIGHT,ATTACK,DEFEND,NOVA,CONTINUE,BUY} from '../public/world.mjs';
 
 test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, and restarts',async t=>{
   const buttons=new Map(),storage=new Map(),errors=[],sent=[],progress=[],auth=[];
@@ -66,14 +66,51 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   assert.equal(auth[0].token,'new');
   assert.equal(JSON.parse(storage.get('slopraider_auth_v1')).token,'new');
   assert.deepEqual(progress[0],{count:0});
-  key('KeyD');key('KeyJ');
+  key('KeyD');
   draw(125);
   assert.equal(sent[1].path,'./api/input');
-  assert.ok(sent[1].data.inputs.every(k=>k===10));
+  assert.equal(sent[1].data.inputs[0],RIGHT);
+  assert.equal(sent[1].data.inputs.at(-1),0);
+  assert.match(buttons.get('command0').attrs['aria-label'],/Attack/);
+  assert.ok(!buttons.has('shop'));
   await setImmediate();
+  key('KeyB');
+  key('ArrowDown');key('Enter');
+  draw(5);
+  assert.ok(!buttons.has('command1'));
   key('Escape');
   draw();
   assert.equal(status.textContent,'Paused');
+  assert.ok(!buttons.has('shop'));
+  buttons.get('retry').onclick();
+  await setImmediate();
+  draw(65);
+  buttons.get('command2').onclick();
+  draw();
+  assert.match(buttons.get('command1').attrs['aria-label'],/Fireball/);
+  assert.match(buttons.get('command2').attrs['aria-label'],/Super Nova/);
+  key('Escape');
+  draw();
+  key('Digit1');
+  draw(67);
+  key('Digit3');key('Digit3');
+  draw(36);
+  buttons.get('continue').onclick();
+  draw(2);
+  assert.equal(status.textContent,'Raiding');
+  key('KeyB');draw();
+  assert.equal(status.textContent,'Gold shop');
+  await setImmediate();
+  const inputs=sent.flatMap(x=>x.data.inputs||[]);
+  for(const k of [ATTACK,DEFEND,NOVA,CONTINUE])assert.ok(inputs.includes(k));
+  buttons.get('buy1').onclick();
+  key('Escape');
+  draw();
+  assert.equal(status.textContent,'Raiding');
+  key('Escape');
+  draw();
+  assert.ok(sent.at(-1).data.inputs.includes(BUY[1]));
+  await setImmediate();
   buttons.get('retry').onclick();
   globalThis.innerWidth=390;globalThis.innerHeight=844;
   win.dispatchEvent(new Event('resize'));
@@ -96,34 +133,21 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   assert.ok(draws>=138);
   await setImmediate();
 
-  for(const name of ['heavy','lunge','cast','roll','spell0','spell1','spell2','spell3','shop']){
-    assert.ok(buttons.has(name),name);
-  }
-  buttons.get('spell3').onclick();
-  buttons.get('cast').onpointerdown({pointerId:5,preventDefault(){}});
+  for(const name of ['left','right','jump','shop'])assert.ok(buttons.has(name),name);
+  buttons.get('right').onpointerdown({pointerId:5,preventDefault(){}});
+  draw(80);
+  buttons.get('command2').onclick();
   draw();
-  win.dispatchEvent(Object.assign(new Event('pointerup'),{pointerId:5}));
-  for(const code of ['KeyK','KeyL','ShiftLeft']){
-    key(code);key(code,true);draw();
-  }
-  key('Digit2');key('KeyE');key('KeyE',true);
+  buttons.get('command2').onclick();
+  draw(35);
+  assert.ok(buttons.has('continue'));
+  buttons.get('continue').onclick();
   draw();
-  key('KeyB');
-  draw();
-  assert.equal(status.textContent,'Spend Souls');
-  const batch=sent.at(-1).data.inputs;
-  for(const bit of [SELECT[3]|CAST,HEAVY,LUNGE,ROLL,SELECT[1]|CAST]){
-    assert.ok(batch.includes(bit));
-  }
   await setImmediate();
-  key('Digit3');
-  key('Escape');
-  draw();
-  assert.equal(status.textContent,'Raiding');
   const warning=t.mock.method(console,'warn',()=>{});
   key('Escape');
   draw();
-  assert.equal(sent.at(-1).data.inputs[0],BUY[2]);
+  assert.ok(sent.at(-1).data.inputs.includes(NOVA));
   buttons.get('menu').onclick();
   draw();
   offline=true;
@@ -134,7 +158,7 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   key('KeyD');
   draw(130);
   assert.equal(sent.length,count);
-  assert.equal(status.textContent,'Raiding');
+  assert.match(status.textContent,/Bud Slime/);
   assert.ok(Number(storage.get('slopraider_best_v1'))>0);
   key('Escape');
   draw();
