@@ -2,14 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,CONTINUE,BUY,REVIVE,
-  maxHP,maxMP,damage,defence,cost,gate,validInput,foe,intent,spells,actionFrames,guardMP
+  OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_DEMOLISH,OW_RETREAT,OW_SELECT_BASE,
+  LAIR_DEFS,maxHP,maxMP,damage,defence,cost,gate,validInput,foe,intent,spells,actionFrames,guardMP
 } from '../public/world.mjs';
+import {tileIndex} from '../public/map.mjs';
 
 function advance(g,n,keys=0) {
   for(let i=0;i<n;i++)tick(g,keys);
 }
+function enterLair0(g=create()){
+  tick(g,OW_SELECT_BASE+tileIndex(LAIR_DEFS[0].x,LAIR_DEFS[0].y));
+  tick(g,OW_DESCEND);
+  assert.equal(g.view,'raid');
+  assert.equal(g.stage,0);
+  return g;
+}
 function encounter(){
-  const g=create();
+  const g=enterLair0();
   advance(g,100,RIGHT);
   assert.equal(g.battle.phase,'choose');
   return g;
@@ -20,7 +29,7 @@ function turn(g,action){
 }
 
 test('High jumps enter battle before passing a foe. Movement, waiting and purchases are frozen',()=>{
-  const g=create();
+  const g=enterLair0();
   advance(g,40,RIGHT);
   advance(g,40,RIGHT|JUMP);
   assert.ok(g.p.y<foe(g).y-65);
@@ -29,7 +38,7 @@ test('High jumps enter battle before passing a foe. Movement, waiting and purcha
   g.gold=100;
   const before=structuredClone(g);
   advance(g,600,0);
-  for(const k of [RIGHT,JUMP,LEFT,BUY[0],REVIVE,CONTINUE])tick(g,k);
+  for(const k of [RIGHT,JUMP,LEFT,BUY[0],REVIVE,CONTINUE,OW_RETREAT])tick(g,k);
   assert.deepEqual(g,before);
   turn(g,NOVA);
   tick(g,CONTINUE);
@@ -42,7 +51,7 @@ test('High jumps enter battle before passing a foe. Movement, waiting and purcha
 });
 
 test('Even if the player reaches the gate early it cannot bypass any encounter',()=>{
-  const g=create();
+  const g=enterLair0();
   g.p.x=gate(g);
   tick(g,0);
   assert.equal(g.cleared,0);
@@ -125,7 +134,8 @@ test('Victory pays once, stops retaliation and carries excess EXP through a leve
 
 test('Coins and enemy gold buy persistent upgrades at increasing prices outside combat',()=>{
   const g=encounter();
-  assert.equal(g.gold,3);
+  assert.equal(g.gold,38);
+  g.gold=3;
   turn(g,NOVA);
   tick(g,CONTINUE);
   tick(g,BUY[0]);
@@ -144,14 +154,18 @@ test('Coins and enemy gold buy persistent upgrades at increasing prices outside 
   tick(g,0);
   assert.equal(g.over,'lost');
   tick(g,REVIVE);
+  assert.equal(g.view,'overworld');
   assert.equal(g.hp,120);
   assert.equal(g.gold,848);
   assert.deepEqual(g.stats,[1,1,5]);
+  enterLair0(g);
   advance(g,100,RIGHT);
   assert.equal(intent(g).power,1);
 });
 
-test('Replay validation separates movement from commands and shop actions',()=>{
-  for(const k of [...BUY,...spells.map(s=>s.key),ATTACK,DEFEND,CONTINUE,REVIVE,RIGHT|JUMP,0])assert.ok(validInput(k));
-  for(const k of [null,1.5,-1,65536,BUY[0]|BUY[1],ATTACK|DEFEND,REVIVE|JUMP,NOVA|RIGHT])assert.ok(!validInput(k));
+test('Replay validation separates movement from battle, shop, and overworld commands',()=>{
+  for(const k of [...BUY,...spells.map(s=>s.key),ATTACK,DEFEND,CONTINUE,REVIVE,RIGHT|JUMP,0,
+    OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,...OW_BUILD,OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_DEMOLISH,OW_RETREAT,
+    OW_SELECT_BASE,OW_SELECT_BASE+47])assert.ok(validInput(k));
+  for(const k of [null,1.5,-1,65536,BUY[0]|BUY[1],ATTACK|DEFEND,REVIVE|JUMP,NOVA|RIGHT,OW_SELECT_BASE+48])assert.ok(!validInput(k));
 });

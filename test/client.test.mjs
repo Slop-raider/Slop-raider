@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
-import {RIGHT,ATTACK,DEFEND,NOVA,CONTINUE,BUY} from '../public/world.mjs';
+import {RIGHT,ATTACK,DEFEND,NOVA,CONTINUE,BUY,OW_BUILD,OW_DESCEND,OW_END_TURN,OW_RETREAT,LAIR_DEFS} from '../public/world.mjs';
+import {tileIndex} from '../public/map.mjs';
 
-test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, and restarts',async t=>{
+test('Client boots into Overworld, builds, descends to platform/RPG battles, supports touch, retreat, and offline play',async t=>{
   const buttons=new Map(),storage=new Map(),errors=[],sent=[],progress=[],auth=[];
   let frame,draws=0,offline=false;
   class Element extends EventTarget {
@@ -66,14 +67,39 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   assert.equal(auth[0].token,'new');
   assert.equal(JSON.parse(storage.get('slopraider_auth_v1')).token,'new');
   assert.deepEqual(progress[0],{count:0});
+  assert.equal(status.textContent,'Overworld');
+  draw(2);
+  // Overworld buttons present: tile grid, build buttons, shop, end turn
+  assert.ok(buttons.has('ow_build0'));
+  assert.ok(buttons.has('ow_end'));
+  assert.ok(buttons.has('shop'));
+  // Build Fertile Village at initial cursor (1,1) using button, then End Turn with 'E'
+  buttons.get('ow_build0').onclick();
+  key('KeyE');
+  draw(3);
+  // Click Lair 0 tile (3,1) and click Descend button
+  const lair0Tile='tile'+tileIndex(LAIR_DEFS[0].x,LAIR_DEFS[0].y);
+  assert.ok(buttons.has(lair0Tile));
+  buttons.get(lair0Tile).onclick();
+  draw(2);
+  assert.ok(buttons.has('ow_descend'));
+  buttons.get('ow_descend').onclick();
+  draw(2);
+  assert.equal(status.textContent,'Raiding');
+
+  // Walk right in zoomed-in platforming until first battle encounter
   key('KeyD');
   draw(125);
   assert.equal(sent[1].path,'./api/input');
-  assert.equal(sent[1].data.inputs[0],RIGHT);
-  assert.equal(sent[1].data.inputs.at(-1),0);
+  assert.ok(sent[1].data.inputs.includes(OW_BUILD[0]));
+  assert.ok(sent[1].data.inputs.includes(OW_END_TURN));
+  assert.ok(sent[1].data.inputs.includes(OW_DESCEND));
+  assert.ok(sent[1].data.inputs.includes(RIGHT));
   assert.match(buttons.get('command0').attrs['aria-label'],/Attack/);
   assert.ok(!buttons.has('shop'));
   await setImmediate();
+
+  // Battle interaction: Defend, Pause, Resume, Abilities menu, Attack, Super Nova, Continue
   key('KeyB');
   key('ArrowDown');key('Enter');
   draw(5);
@@ -98,6 +124,8 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   buttons.get('continue').onclick();
   draw(2);
   assert.equal(status.textContent,'Raiding');
+
+  // Open Gold Shop between battles and buy Power upgrade
   key('KeyB');draw();
   assert.equal(status.textContent,'Gold shop');
   await setImmediate();
@@ -111,11 +139,22 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   draw();
   assert.ok(sent.at(-1).data.inputs.includes(BUY[1]));
   await setImmediate();
-  buttons.get('retry').onclick();
+
+  // Retreat from raid pause menu back to Overworld!
+  assert.ok(buttons.has('retreat'));
+  buttons.get('retreat').onclick();
+  draw(2);
+  assert.equal(status.textContent,'Overworld');
+
+  // Switch to mobile portrait touch viewport and descend again (lair0 is already selected, so clicking it descends directly!)
   globalThis.innerWidth=390;globalThis.innerHeight=844;
   win.dispatchEvent(new Event('resize'));
   win.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerType:'touch'}));
   draw();
+  buttons.get(lair0Tile).onclick();
+  draw(2);
+  assert.equal(status.textContent,'Raiding');
+  for(const name of ['left','right','jump','shop'])assert.ok(buttons.has(name),name);
   buttons.get('jump').onpointerdown({pointerId:1,preventDefault(){}});
   buttons.get('right').onpointerdown({pointerId:2,preventDefault(){}});
   await setImmediate();
@@ -123,38 +162,23 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   win.dispatchEvent(new Event('blur'));
   draw();
   assert.equal(sent.at(-1).data.inputs.at(-1),6);
+  assert.ok(sent.flatMap(x=>x.data.inputs||[]).includes(OW_RETREAT));
   assert.equal(status.textContent,'Paused');
   buttons.get('menu').onclick();
   draw();
-  key('Enter');
-  draw();
-  assert.equal(status.textContent,'Raiding');
-  assert.equal(sent.at(-1).data.token,'new');
-  assert.ok(draws>=138);
-  await setImmediate();
 
-  for(const name of ['left','right','jump','shop'])assert.ok(buttons.has(name),name);
-  buttons.get('right').onpointerdown({pointerId:5,preventDefault(){}});
-  draw(80);
-  buttons.get('command2').onclick();
-  draw();
-  buttons.get('command2').onclick();
-  draw(35);
-  assert.ok(buttons.has('continue'));
-  buttons.get('continue').onclick();
-  draw();
-  await setImmediate();
+  // Offline local play fallback
   const warning=t.mock.method(console,'warn',()=>{});
-  key('Escape');
-  draw();
-  assert.ok(sent.at(-1).data.inputs.includes(NOVA));
-  buttons.get('menu').onclick();
-  draw();
   offline=true;
   buttons.get('start').onclick();
   await setImmediate();
   assert.equal(warning.mock.calls[0].arguments[0],'Local play');
   const count=sent.length;
+  draw(2);
+  buttons.get(lair0Tile).onclick();
+  draw(2);
+  buttons.get('ow_descend').onclick();
+  draw(2);
   key('KeyD');
   draw(130);
   assert.equal(sent.length,count);
@@ -163,4 +187,5 @@ test('Client boots, syncs parent identity, accepts keyboard and touch, pauses, a
   key('Escape');
   draw();
   assert.equal(status.textContent,'Paused');
+  assert.ok(draws>=200);
 });

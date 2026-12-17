@@ -1,7 +1,7 @@
 import {ink,cream,gold,scenery,canopy,ground,hero,slime,glint,coin,measure} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
 import {ATTACK,DEFEND,HEAL,FIREBALL,NOVA,spells,unavailable,
-  maxHP,maxMP,nextLevel,foe,intent,potency,actionFrames} from './world.mjs';
+  maxHP,maxMP,nextLevel,foe,intent,potency,actionFrames,realmBonuses} from './world.mjs';
 
 const cyan='66f7fa',pink='ff6582',green='8ef989',muted='9ba8da';
 
@@ -111,6 +111,7 @@ function message(a,ui,selected,x,y,w,h){
   const detail=enemy?(b.hit?b.hit+' damage':'No damage'):
     key===DEFEND?(amount?'Recover '+amount+' MP':'MP full'):
     problem?'Choose another spell':
+    choosing&&b.turnRegen?'Shrine +'+b.turnRegen+' MP':
     choosing?(ui.touch?'Tap to choose':'Arrows + Enter'):'';
   a.text(detail,cx,mid+16,gold);
 }
@@ -223,10 +224,18 @@ export function battle(a,ui,add,scene){
   const pw=Math.min(155,Math.floor((w-58)/2));
   playerPanel(a,g,7,7,pw);
   frame(a,w-7-pw,7,pw,54);
-  a.text(enraged?'Slop King - Rage':e.name,w-7-pw/2,16,boss?pink:gold,1,'center',enraged?1:2);
+  a.text(enraged?'Slop King - Rage':e.weakened?e.name+' (HIT)':e.name,w-7-pw/2,16,boss?pink:e.weakened?cyan:gold,1,'center',enraged||e.weakened?1:2);
   gauge(a,w-7-pw+10,29,pw-20,'HP',e.hp,e.max,pink);
   const prediction='Next '+move.name+' '+move.power+(pw>=150?' DMG':'');
   a.text(win?'Defeated':prediction,w-7-pw/2,42,win||!move.power?green:move.heavy?pink:cream);
+  const rb=realmBonuses(g);
+  if(rb.buildings>0&&(w>=382||stacked)){
+    const text='REALM +'+rb.hp+'HP +'+rb.atk+'ATK +'+rb.def+'DEF'+(rb.spellPct?' +'+rb.spellPct+'%SPL':'');
+    const bw=measure(text)+14,by=65;
+    a.box(cx-Math.floor(bw/2),by-3,bw,13,ink,2);
+    a.box(cx-Math.floor(bw/2)+1,by-2,bw-2,11,'1c204a',1);
+    a.text(text,cx,by,green);
+  }
   if(w>=382||stacked){
     const y=w>=382?7:72;
     frame(a,cx-29,y,58,26);

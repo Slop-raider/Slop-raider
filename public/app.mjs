@@ -1,5 +1,7 @@
 import {Renderer} from './render.mjs';
-import {create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,CONTINUE,BUY,REVIVE,spells,unavailable,foe} from './world.mjs';
+import {create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,CONTINUE,BUY,REVIVE,
+  OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_DEMOLISH,OW_RETREAT,OW_SELECT_BASE,
+  MAP_W,canDescend,canRepair,spells,unavailable,foe} from './world.mjs';
 
 const main=document.querySelector('main'),canvas=document.querySelector('canvas'),status=document.querySelector('#status');
 const ctx=canvas.getContext('2d',{alpha:false});
@@ -131,6 +133,21 @@ function effect(type,x,y,value){
     case 'clear':[523,659,784,1047].forEach((n,i)=>tone(n,n,.32,i*.09));break;
     case 'stage':ui.particles=[];ui.toast='';renderer.camera=0;return;
     case 'fall':if(ui.g.hp&&ui.g.stage===0)notify('HOLD JUMP FOR HEIGHT');return;
+    case 'ow_move':tone(420,520,.05);return;
+    case 'ow_build':tone(330,660,.13);tone(523,784,.16,.07);return;
+    case 'ow_repair':tone(440,880,.18,0,'triangle',.1);return;
+    case 'ow_demolish':tone(200,90,.14,0,'sawtooth');return;
+    case 'ow_turn':tone(587,880,.11);tone(880,1175,.14,.07);return;
+    case 'ow_shot':tone(740,280,.11,0,'square',.04);return;
+    case 'ow_hit':tone(160,70,.18,0,'sawtooth');return;
+    case 'descend':
+      reset();ui.particles=[];ui.toast='';renderer.camera=0;
+      [659,523,392,262].forEach((n,i)=>tone(n,n,.14,i*.05));
+      status.textContent='Raiding';return;
+    case 'ow_return':
+      reset();ui.particles=[];ui.toast='';
+      [392,523,659,784].forEach((n,i)=>tone(n,n,.14,i*.05));
+      status.textContent='Overworld';return;
   }
   const c={hurt:'ff6646',heal:'ff4264',coin:'ffdf34',clear:'ffed42'}[type]||'e3ffde';
   for(let i=0;i<(type==='clear'?44:10);i++)ui.particles.push({x,y,vx:Math.random()*4-2,vy:Math.random()*-2.6,
@@ -140,9 +157,10 @@ function effect(type,x,y,value){
 const held=new Set(),pointers=new Map();
 const keymap={KeyA:LEFT,ArrowLeft:LEFT,KeyD:RIGHT,ArrowRight:RIGHT,Space:JUMP,ArrowUp:JUMP,KeyW:JUMP};
 const touchmap={left:LEFT,right:RIGHT,jump:JUMP};
-let tapped=0,pending=0;
+let tapped=0;
+const pending=[];
 function reset(){
-  tapped=pending=0;held.clear();pointers.clear();ui.keys=0;ui.down=ui.hover='';
+  tapped=0;pending.length=0;held.clear();pointers.clear();ui.keys=0;ui.down=ui.hover='';
 }
 function commandMenu(magic){
   ui.magic=magic;
@@ -152,7 +170,7 @@ function commandMenu(magic){
     (magic?'Heal, Fireball, Super Nova':'Attack, Defend, Abilities');
 }
 function choose(index){
-  if(pending||ui.g.battle.phase!=='choose')return;
+  if(pending.length||ui.g.battle.phase!=='choose')return;
   if(index===3||(!ui.magic&&index===2)){
     commandMenu(index===2);
     tone(523,784,.1);
@@ -162,18 +180,19 @@ function choose(index){
   const key=ui.magic?spells[index].key:[ATTACK,DEFEND][index];
   const reason=unavailable(ui.g,key);
   if(reason){tone(130,100,.12);status.textContent=reason;return;}
-  pending=key;
+  pending.push(key);
 }
 function mode(next){
   reset();
   ui.mode=next;
-  status.textContent={title:'Slop Raider',play:'Raiding',paused:'Paused',shop:'Gold shop',guide:'How to play',lost:'Raid over',won:'Raid complete'}[next];
+  status.textContent={title:'Slop Raider',play:ui.g?.view==='overworld'?'Overworld':'Raiding',
+    paused:'Paused',shop:'Gold shop',guide:'How to play',lost:'Raid over',won:'Raid complete'}[next];
 }
 function start(){
   window.focus();
-  mode('play');
   ui.offline=false;
   ui.particles=[];ui.g=create();ui.shake=0;ui.toast='';
+  mode('play');
   renderer.camera=0;
   run={frame:0,inputs:[]};
   connect(run);
@@ -186,9 +205,26 @@ function notify(text){
 }
 function activate(id){
   unlock();
+  if(ui.mode==='play'&&ui.g.view==='overworld'){
+    if(id.startsWith('tile')){
+      const idx=Number(id.slice(4));
+      const tx=idx%MAP_W,ty=(idx-tx)/MAP_W;
+      if(ui.g.ow.cx===tx&&ui.g.ow.cy===ty){
+        const desc=canDescend(ui.g,tx,ty);
+        if(desc&&!desc.locked){pending.push(OW_DESCEND);return;}
+      }
+      pending.push(OW_SELECT_BASE+idx);
+      return;
+    }
+    if(id.startsWith('ow_build')){pending.push(OW_BUILD[Number(id.at(-1))]);return;}
+    if(id==='ow_descend'){pending.push(OW_DESCEND);return;}
+    if(id==='ow_end'){pending.push(OW_END_TURN);return;}
+    if(id==='ow_repair'){pending.push(OW_REPAIR);return;}
+    if(id==='ow_demolish'){pending.push(OW_DEMOLISH);return;}
+  }
   if(ui.mode==='play'&&ui.g.battle){
     if(id.startsWith('command'))return choose(Number(id.at(-1)));
-    if(id==='continue'&&ui.g.battle.phase==='victory')pending=CONTINUE;
+    if(id==='continue'&&ui.g.battle.phase==='victory')pending.push(CONTINUE);
   }
   if(ui.mode==='shop'&&id.startsWith('buy')){
     simulate(BUY[Number(id.at(-1))]);
@@ -203,6 +239,9 @@ function activate(id){
     case 'shop':
       if(!['play','paused'].includes(ui.mode)||ui.g.battle||ui.g.wait)break;
       ui.back=ui.mode;mode('shop');flush(run,true);break;
+    case 'retreat':
+      if(ui.g?.view==='raid'&&!ui.g.battle&&!ui.g.wait){simulate(OW_RETREAT);mode('play');}
+      break;
     case 'guide':ui.back=ui.mode;mode('guide');break;
     case 'back':mode(ui.back);break;
     case 'pause':mode('paused');flush(run,true);break;
@@ -224,12 +263,32 @@ window.addEventListener('keydown',e=>{
   unlock();
   const digit=code.startsWith('Digit')?Number(code.slice(5))-1:-1;
   const b=ui.mode==='play'&&ui.g.battle;
+  const ow=ui.mode==='play'&&ui.g.view==='overworld';
   const backToCommands=code==='Escape'&&ui.magic&&b?.phase==='choose';
   const globalKey=code==='KeyM'||code==='KeyP'||(code==='Escape'&&!backToCommands);
+  if(ow&&!globalKey&&code!=='KeyB'){
+    const dirMap={ArrowUp:OW_UP,KeyW:OW_UP,ArrowDown:OW_DOWN,KeyS:OW_DOWN,ArrowLeft:OW_LEFT,KeyA:OW_LEFT,ArrowRight:OW_RIGHT,KeyD:OW_RIGHT};
+    if(dirMap[code]){pending.push(dirMap[code]);return;}
+    if(digit>=0&&digit<OW_BUILD.length){pending.push(OW_BUILD[digit]);return;}
+    if(code==='KeyE'){pending.push(OW_END_TURN);return;}
+    if(code==='KeyR'){pending.push(OW_REPAIR);return;}
+    if(code==='KeyX'||code==='Backspace'){pending.push(OW_DEMOLISH);return;}
+    if(code==='Enter'||code==='Space'){
+      const {cx,cy}=ui.g.ow;
+      const desc=canDescend(ui.g,cx,cy);
+      if(desc){
+        if(desc.locked){tone(130,100,.12);notify('SEAL RUINS & EMBER FIRST');}
+        else pending.push(OW_DESCEND);
+      }else if(canRepair(ui.g,cx,cy))pending.push(OW_REPAIR);
+      else if(cx===0&&cy===2)pending.push(OW_END_TURN);
+      return;
+    }
+    return;
+  }
   if(b&&!globalKey){
     const confirm=code==='Enter'||code==='Space';
     if(b.phase==='victory'&&confirm)activate('continue');
-    if(b.phase!=='choose'||pending)return;
+    if(b.phase!=='choose'||pending.length)return;
     const count=ui.magic?4:3;
     if(code==='Escape'||code==='Backspace')commandMenu(false);
     else if(digit>=0&&digit<count)choose(digit);
@@ -318,9 +377,8 @@ function step(){
   ui.t++;
   if(ui.t>=ui.expires)ui.toast='';
   if(ui.mode!=='play')return;
-  if(ui.g.battle){
-    const k=pending;
-    pending=0;
+  if(ui.g.view==='overworld'||ui.g.battle){
+    const k=pending.length?pending.shift():0;
     simulate(k);
     return;
   }

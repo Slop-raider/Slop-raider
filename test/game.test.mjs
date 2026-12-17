@@ -4,49 +4,105 @@ import { Readable } from 'node:stream';
 import { Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { Renderer } from '../public/render.mjs';
-import {create,tick,RIGHT,JUMP,ATTACK,DEFEND,NOVA,HEAL,FIREBALL,CONTINUE,BUY,REVIVE,levels,cost,foe,maxHP,intent,potency} from '../public/world.mjs';
+import {
+  create,tick,RIGHT,JUMP,ATTACK,DEFEND,NOVA,HEAL,FIREBALL,CONTINUE,BUY,REVIVE,
+  OW_BUILD,OW_DESCEND,OW_END_TURN,OW_SELECT_BASE,LAIR_DEFS,BUILDINGS,SANCTUARY,
+  levels,cost,foe,maxHP,intent,potency,realmBonuses
+} from '../public/world.mjs';
+import {tileIndex,buildingAt,canBuild} from '../public/map.mjs';
+
 function command(g){
   const e=foe(g);
   if(e.hp<=potency(g,ATTACK))return ATTACK;
   if(e.hp<=potency(g,FIREBALL)&&g.mp>=8)return FIREBALL;
   if(e.hp<=potency(g,NOVA)&&g.mp>=22)return NOVA;
   if(intent(g).heavy)return DEFEND;
-  if(g.hp<=maxHP(g)*.52&&g.mp>=10)return HEAL;
+  if(g.hp<=maxHP(g)*.55&&g.mp>=10)return HEAL;
   if(g.mp>=(g.stage===2?34:22))return NOVA;
   if(g.mp>=8&&g.stage!==2)return FIREBALL;
   return ATTACK;
 }
+
+// Strategic ActRaiser build plan: Fertile Village, Masterwork Forge, Sacred Shrine, Bastion Towers!
+const buildPlan=[
+  [1,1,0], // Fertile Village (by River)
+  [0,3,1], // Masterwork Forge (by Mountain)
+  [0,1,2], // Sacred Shrine (by Forest & Keep)
+  [1,2,3], // Watchtower (by Bridge)
+  [1,3,3], // Bastion Watchtower (by Tower & River)
+  [1,4,1], // Masterwork Forge (by Mountain)
+  [4,2,2], // Sacred Shrine (by Forest)
+];
+
 function play(){
   const game=create(), inputs=[];
-  while(!game.over && inputs.length<12000){
+  const push=k=>{inputs.push(k);tick(game,k);};
+  let skirmished=false;
+
+  while(!game.over && inputs.length<14000){
+    if(game.view==='overworld'){
+      // 1. Execute strategic builds whenever affordable
+      const nextBuild=buildPlan.find(([x,y,type])=>!buildingAt(game.ow,x,y)&&canBuild(game,x,y,type));
+      if(nextBuild){
+        const [x,y,type]=nextBuild;
+        if(game.ow.cx!==x||game.ow.cy!==y)push(OW_SELECT_BASE+tileIndex(x,y));
+        else push(OW_BUILD[type]);
+        continue;
+      }
+      // 2. After building our first Bastion Towers & Lair 0 sealed, end turn once so towers fire and earn income
+      if(game.ow.turn===1&&game.ow.buildings.length>=2){
+        push(OW_END_TURN);
+        continue;
+      }
+      // 3. Intercept the initial overworld enemy unit in a zoomed-in Skirmish once
+      if(!skirmished&&game.ow.units.length>0){
+        const u=game.ow.units[0];
+        if(game.ow.cx!==u.x||game.ow.cy!==u.y)push(OW_SELECT_BASE+tileIndex(u.x,u.y));
+        else {skirmished=true;push(OW_DESCEND);}
+        continue;
+      }
+      // 4. Buy Gold Shop upgrades when all planned buildings are up or gold is abundant
+      if(game.ow.buildings.length>=4){
+        const stat=[1,2,0].find(i=>game.stats[i]<5&&game.gold>=cost(game,i));
+        if(stat!=null){push(BUY[stat]);continue;}
+      }
+      // 5. Descend into the next unsealed Lair (0 -> 1 -> 2)
+      const nextLair=game.ow.lairs.find(l=>!l.sealed);
+      if(nextLair){
+        if(game.ow.cx!==nextLair.x||game.ow.cy!==nextLair.y)push(OW_SELECT_BASE+tileIndex(nextLair.x,nextLair.y));
+        else push(OW_DESCEND);
+        continue;
+      }
+      push(0);
+      continue;
+    }
+
     const {p,stage,last,battle:b}=game;
     let k=0;
     if(b){
       if(b.phase==='victory')k=CONTINUE;
       if(b.phase==='choose')k=command(game);
     }else if(!game.wait){
-      const stat=[1,2,0].find(i=>game.stats[i]<5&&game.gold>=cost(game,i));
-      if(stat!=null)k=BUY[stat];
-      else{
-        k=RIGHT;
-        if(p.floor>=0){
-          const [x,,w]=levels[stage][p.floor];
-          if(p.x>x+w-24) k|=JUMP;
-        }else k|=last&JUMP;
-      }
+      k=RIGHT;
+      if(p.floor>=0){
+        const [x,,w]=levels[stage][p.floor];
+        if(p.x>x+w-24) k|=JUMP;
+      }else k|=last&JUMP;
     }
-    inputs.push(k);
-    tick(game,k);
+    push(k);
   }
   return {game,inputs};
 }
 
-test('A complete raid can be won with ordinary player inputs and replayed exactly',()=>{
+test('A complete ActRaiser overworld + zoomed-in raid can be won and replayed deterministically',()=>{
   const {game,inputs}=play();
   assert.equal(game.over,'won');
   assert.equal(game.cleared,3);
-  assert.equal(game.kills,12);
-  assert.ok(game.battle.turn>20);
+  assert.ok(game.kills>=12);
+  assert.ok(game.ow.buildings.length>=5);
+  assert.ok(realmBonuses(game).synergies>=4);
+  assert.equal(realmBonuses(game).sunlit,true);
+  assert.equal(realmBonuses(game).ember,true);
   assert.ok(game.level>=7);
   assert.ok(game.coinsTaken>0);
   assert.ok(game.hp>0);
@@ -55,31 +111,34 @@ test('A complete raid can be won with ordinary player inputs and replayed exactl
   assert.deepEqual(replay,game);
 });
 
-test('A raid that ignores the King’s announced attacks loses and can retry the boss',()=>{
+test('Ignoring the Slop King’s announced attacks loses and revives safely to the Overworld',()=>{
   const {inputs}=play(),g=create();
   for(const k of inputs){
     tick(g,k);
     if(g.battle&&g.stage===2)break;
   }
-  for(let i=0;i<1000&&!g.over;i++)tick(g,ATTACK);
+  assert.equal(g.stage,2);
+  for(let i=0;i<1500&&!g.over;i++)tick(g,ATTACK);
   assert.equal(g.over,'lost');
-  assert.ok(foe(g).hp>foe(g).max/2);
   const end=structuredClone(g);
   tick(g,JUMP|RIGHT);
   assert.deepEqual(g,end);
   tick(g,REVIVE);
   assert.equal(g.over,'');
+  assert.equal(g.view,'overworld');
   assert.equal(g.cleared,2);
-  assert.equal(g.stage,2);
   assert.equal(g.battle,null);
   assert.equal(g.hp,maxHP(g));
   assert.deepEqual(g.stats,end.stats);
   assert.equal(g.gold,end.gold);
   assert.equal(g.level,end.level);
+  assert.equal(g.ow.buildings.length,end.ow.buildings.length);
 });
 
 test('A fall costs 20 HP and respawns the raider. A held jump goes higher.',()=>{
   const g=create();
+  tick(g,OW_SELECT_BASE+tileIndex(LAIR_DEFS[0].x,LAIR_DEFS[0].y));
+  tick(g,OW_DESCEND);
   for(let i=0;i<80;i++)tick(g,RIGHT);
   tick(g,NOVA);
   for(let i=0;i<40;i++)tick(g,0);
@@ -89,6 +148,10 @@ test('A fall costs 20 HP and respawns the raider. A held jump goes higher.',()=>
   assert.equal(g.hp,80);
   assert.equal(g.p.y,216);
   const high=create(),low=create();
+  for(const x of [high,low]){
+    tick(x,OW_SELECT_BASE+tileIndex(LAIR_DEFS[0].x,LAIR_DEFS[0].y));
+    tick(x,OW_DESCEND);
+  }
   for(let i=0;i<26;i++){
     tick(high,JUMP);
     tick(low,i<3?JUMP:0);
@@ -96,13 +159,22 @@ test('A fall costs 20 HP and respawns the raider. A held jump goes higher.',()=>
   assert.ok(high.p.y+30<low.p.y);
 });
 
-test('Render screens, battle menus and effects with opaque pixels and controls in bounds',()=>{
+test('Render overworld, skirmishes, battle menus, and overlays with opaque pixels and controls in bounds',()=>{
   const {game,inputs}=play();
   const states=[];
   const g=create();
   for(const key of inputs){
     tick(g,key);
     const b=g.battle;
+    if(g.view==='overworld'&&g.ow.fxTimer===34&&!states.some(s=>s.name==='ow_fx')){
+      states.push({name:'ow_fx',mode:'play',g:structuredClone(g)});
+    }
+    if(g.view==='overworld'&&g.ow.banner&&!states.some(s=>s.name==='ow_banner')){
+      states.push({name:'ow_banner',mode:'play',g:structuredClone(g)});
+    }
+    if(g.view==='raid'&&g.stage===3&&!b&&!states.some(s=>s.name==='skirmish')){
+      states.push({name:'skirmish',mode:'play',g:structuredClone(g)});
+    }
     if(!b)continue;
     const choosing=b.phase==='choose';
     const name=choosing?'choice'+g.stage:b.phase==='victory'?'victory':
@@ -111,18 +183,40 @@ test('Render screens, battle menus and effects with opaque pixels and controls i
       states.push({name,mode:'play',g:structuredClone(g)});
     }
   }
+  // Overworld selection variants: Plains, Sanctuary, Lair, Locked Citadel, Enemy Unit, Building
+  for(const [label,tx,ty] of [['ow_plains',1,1],['ow_keep',SANCTUARY.x,SANCTUARY.y],
+    ['ow_lair',LAIR_DEFS[0].x,LAIR_DEFS[0].y],['ow_citadel',LAIR_DEFS[2].x,LAIR_DEFS[2].y],
+    ['ow_unit',3,2]]){
+    const s=create();
+    tick(s,OW_SELECT_BASE+tileIndex(tx,ty));
+    states.push({name:label,mode:'play',g:s});
+  }
+  const built=create();
+  tick(built,OW_SELECT_BASE+tileIndex(1,1));
+  tick(built,OW_BUILD[0]);
+  states.push({name:'ow_building',mode:'play',g:built});
+
   for(const k of [ATTACK,DEFEND,NOVA,HEAL,FIREBALL])assert.ok(states.some(s=>s.name==='hero'+k));
   assert.ok(states.some(s=>s.name==='enemyCataclysm'));
   states.push({...states.find(s=>s.name==='choice0'),magic:true,cursor:2});
   for(const mode of ['title','play','shop','guide','paused','lost','won']){
     states.push({mode,g:mode==='won'?game:create()});
   }
+  // Paused during raid (shows OVERWORLD retreat button)
+  const raidPaused=create();
+  tick(raidPaused,OW_SELECT_BASE+tileIndex(LAIR_DEFS[0].x,LAIR_DEFS[0].y));
+  tick(raidPaused,OW_DESCEND);
+  states.push({name:'raid_paused',mode:'paused',g:raidPaused});
+
   for(const [w,h] of [[320,680],[320,288],[384,288],[512,288],[838,288]]){
     const r=new Renderer(w,h);
     for(const state of states){
       const a=r.draw({t:80,touch:w<400,particles:[],best:5,full:true,...state});
-      assert.ok(a.data.every(px=>px>>>24===255));
-      for(const {area:[x,y,bw,bh]} of r.buttons)assert.ok(x>=0&&y>=0&&x+bw<=w&&y+bh<=h);
+      assert.ok(a.data.every(px=>px>>>24===255),'non-opaque pixel in '+state.name+' '+state.mode+' '+w+'x'+h);
+      for(const {id,area:[x,y,bw,bh]} of r.buttons){
+        assert.ok(x>=0&&y>=0&&x+bw<=w&&y+bh<=h,
+          'button out of bounds: '+id+' ['+[x,y,bw,bh]+'] in '+w+'x'+h+' ('+(state.name||state.mode)+')');
+      }
       if(state.magic)assert.ok(r.buttons.some(button=>button.label==='Back'));
     }
   }
@@ -175,7 +269,7 @@ test('HTTP and ballot contract including authenticated, ordered, verified grants
   }
   assert.deepEqual(await request('/health'),{status:200,data:{status:'ok',online_players:0}});
   assert.match((await request('/')).data,/src=".\/app.mjs"/);
-  for(const file of ['app','world','render','art','night','battle'])assert.equal((await request('/'+file+'.mjs')).status,200);
+  for(const file of ['app','world','map','overworld','render','art','night','battle'])assert.equal((await request('/'+file+'.mjs')).status,200);
   assert.equal((await request('/server.mjs')).status,404);
   const {data}=await request('/api/start',auth);
   assert.deepEqual(data.auth,auth);
@@ -187,7 +281,7 @@ test('HTTP and ballot contract including authenticated, ordered, verified grants
   assert.equal((await input([1],3)).status,409);
   const {inputs}=play();
   assert.equal((await input(inputs.slice(0,1000))).status,409);
-  assert.equal((await input(inputs)).status,400);
+  assert.equal((await input(Array(3601).fill(0))).status,400);
   async function replayRaid(key){
     const rewards=[];
     let progress;

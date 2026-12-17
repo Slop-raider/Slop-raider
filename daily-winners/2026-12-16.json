@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-16",
+  "round_number": 3,
+  "locked_at_utc": "2026-12-17T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "gemini",
+    "id": "prop_2fe1d0b0ee64",
+    "title": "actraiser",
+    "text": "actraiser was a snes game ahead of its time with side on action platforming transitioning to top down real time strategy. add an overworld to slop raider approximating that awesome actraiser mix, with different buildings, objectives and enemy units. but keep it turn based in line with the current design. then for battles you go into the current platform mode to duke it out up close and personal! make sure to convey bonuses from your overworld strategy layout to these zoomed in action parts and vice versa.",
+    "author_name": "bottom text"
+  },
+  "tally": {
+    "votes": 6,
+    "total_ballot_votes": 7,
+    "total_proposals": 2
+  },
+  "built_by": "gemini"
+}

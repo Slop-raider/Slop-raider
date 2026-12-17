@@ -1,4 +1,19 @@
 // Fixed 60 Hz simulation. The server replays the same inputs for ballot rewards.
+import {
+  MAP_W,MAP_H,MAP_SIZE,SANCTUARY,LAIR_DEFS,BUILDINGS,REPAIR_COST,
+  OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,
+  OW_REPAIR,OW_DEMOLISH,OW_RETREAT,OW_SELECT_BASE,
+  validOverworldInput,createOverworld,realmBonuses,buildingAt,
+  canBuild,canDescend,canRepair,canDemolish,endOverworldTurn,applyRaidVictoryToOverworld
+} from './map.mjs';
+
+export {
+  MAP_W,MAP_H,MAP_SIZE,SANCTUARY,LAIR_DEFS,BUILDINGS,REPAIR_COST,
+  OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,
+  OW_REPAIR,OW_DEMOLISH,OW_RETREAT,OW_SELECT_BASE,
+  realmBonuses,canBuild,canDescend,canRepair,canDemolish
+};
+
 export const LEFT=1, RIGHT=2, JUMP=4;
 export const ATTACK=8, DEFEND=16, HEAL=32, FIREBALL=64, NOVA=128, CONTINUE=256;
 export const BUY=[512,1024,2048], REVIVE=4096;
@@ -9,27 +24,35 @@ export const spells=[
 ];
 const actions=[ATTACK,DEFEND,...spells.map(s=>s.key)];
 export const validInput=k=>Number.isInteger(k)&&k>=0&&
-  (k<8||actions.includes(k)||k===CONTINUE||BUY.includes(k)||k===REVIVE);
+  (k<8||actions.includes(k)||k===CONTINUE||BUY.includes(k)||k===REVIVE||validOverworldInput(k));
 
 export const stats=['Health','Power','Armour'];
 export const cost=(g,i)=>12+g.stats[i]*8;
-export const maxHP=g=>100+12*(g.level-1)+20*g.stats[0];
-export const maxMP=g=>36+4*(g.level-1);
-export const damage=g=>15+4*(g.level-1)+5*g.stats[1];
-export const defence=g=>g.stats[2]*3;
+export const maxHP=g=>100+12*(g.level-1)+20*g.stats[0]+realmBonuses(g).hp;
+export const maxMP=g=>36+4*(g.level-1)+realmBonuses(g).mp;
+export function damage(g){
+  const b=realmBonuses(g);
+  const base=15+4*(g.level-1)+5*g.stats[1]+b.atk;
+  return b.ember?Math.round(base*1.2):base;
+}
+export const defence=g=>g.stats[2]*3+realmBonuses(g).def;
 export const nextLevel=g=>10+10*g.level;
 export const guardMP=14;
 export function potency(g,key){
+  const b=realmBonuses(g);
+  const spellMult=1+b.spellPct/100;
   if(key===DEFEND)return Math.min(maxMP(g)-g.mp,guardMP);
-  if(key===HEAL)return Math.min(maxHP(g)-g.hp,Math.ceil(maxHP(g)*.45));
-  return Math.round(damage(g)*(key===NOVA?4:key===FIREBALL?2.1:1));
+  if(key===HEAL)return Math.min(maxHP(g)-g.hp,Math.ceil(maxHP(g)*Math.min(.75,.45*spellMult)));
+  if(key===ATTACK)return damage(g);
+  return Math.round(damage(g)*(key===NOVA?4:2.1)*spellMult);
 }
-export const names=['Sunlit ruins','Ember falls','The Slop King'];
+export const names=['Sunlit ruins','Ember falls','The Slop King','Skirmish'];
 export const levels=[
   // Left edge, surface, width, optional floating ledge
   [[0,216,290],[334,193,166],[544,214,220],[620,156,78,1],[812,180,144],[1000,213,225],[1100,159,74,1],[1268,180,130],[1442,208,270]],
   [[0,216,188],[236,177,104],[394,211,182],[620,170,114],[778,133,98,1],[920,179,174],[1140,214,145],[1328,170,102],[1474,208,196],[1536,150,84,1],[1718,173,104],[1865,138,88,1],[1992,201,240]],
-  [[0,220,500],[86,160,80,1],[334,160,80,1]]
+  [[0,220,500],[86,160,80,1],[334,160,80,1]],
+  [[0,216,185],[225,188,165],[260,136,76,1],[430,212,175]]
 ];
 export const end = g => levels[g.stage].at(g.stage===2 ? 0 : -1);
 export const width = g => end(g)[0]+end(g)[2];
@@ -42,9 +65,26 @@ const spawns=[
   [[1,72,4,'Cinder Imp',195,19,20],[2,104,3,'Storm Jelly',230,21,22],
    [5,99,1,'Hex Fiend',252,23,24],[6,89,4,'Lava Imp',282,25,26],
    [8,124,3,'Tempest',315,27,28],[12,112,4,'Inferno',356,30,30]],
-  [[0,380,2,'Slop King',1850,44,100]]
+  [[0,380,2,'Slop King',3400,56,100]]
 ];
-function enter(g,stage) {
+function buildCoins(stage){
+  const coins=[];
+  if(stage===2) return coins;
+  const platforms=levels[stage];
+  for(const [i,[x,y,w,float]] of platforms.entries()){
+    if(i && !(float && x<platforms[i-1][0]+platforms[i-1][2])){
+      const prev=platforms.slice(0,i).filter(a=>a[0]+a[2]<=x).sort((a,b)=>(b[0]+b[2])-(a[0]+a[2]))[0];
+      if(prev){
+        const edge=prev[0]+prev[2];
+        for(let k=1;k<=3;k++) coins.push({x:(edge+x)/2+(k-2)*19,y:Math.min(prev[1],y)-(k===2?63:53)});
+      }
+    }
+    if(float || w>140) for(let j=-1;j<=1;j++) coins.push({x:x+w/2+j*19,y:y-23,heart:!!float&&j===0});
+  }
+  return coins;
+}
+function enter(g,stage,customEnemies=null) {
+  g.view='raid';
   g.stage=stage;
   g.time=0;
   g.wait=0;
@@ -52,27 +92,45 @@ function enter(g,stage) {
   g.battle=null;
   const platforms=levels[stage];
   g.p={x:48,y:platforms[0][1],vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,step:0};
-  g.enemies=spawns[stage].map(([floor,dx,type,name,hp,power,reward])=>{
+  g.enemies=customEnemies||spawns[stage].map(([floor,dx,type,name,hp,power,reward])=>{
     const [x,y]=platforms[floor];
-    return {x:x+dx,y,floor,type,name,hp,max:hp,power,reward};
+    return {x:x+dx,y,floor,type,name,hp,max:hp,power,reward,weakened:false};
   });
-  g.coins=[];
-  if(stage===2) return;
-  for(const [i,[x,y,w,float]] of platforms.entries()){
-    if(i && !(float && x<platforms[i-1][0]+platforms[i-1][2])){
-      const prev=platforms.slice(0,i).filter(a=>a[0]+a[2]<=x).sort((a,b)=>(b[0]+b[2])-(a[0]+a[2]))[0];
-      if(prev){
-        const edge=prev[0]+prev[2];
-        for(let k=1;k<=3;k++) g.coins.push({x:(edge+x)/2+(k-2)*19,y:Math.min(prev[1],y)-(k===2?63:53)});
-      }
-    }
-    if(float || w>140) for(let j=-1;j<=1;j++) g.coins.push({x:x+w/2+j*19,y:y-23,heart:!!float&&j===0});
-  }
+  g.coins=buildCoins(stage);
+}
+function enterLair(g,lairIndex,emit){
+  g.raid={kind:'lair',lairIndex,coinsStart:g.coinsTaken,theme:lairIndex};
+  g.hp=maxHP(g);
+  g.mp=maxMP(g);
+  enter(g,lairIndex);
+  emit('descend');
+}
+function enterSkirmish(g,unit,emit){
+  const platforms=levels[3];
+  const hpScale=.5+.5*(unit.owHp/unit.maxOwHp);
+  const weakened=unit.owHp<unit.maxOwHp;
+  const ember=unit.lair===1;
+  const defs=ember?
+    [[1,95,4,'Cinder Imp',150+g.level*12,18+Math.min(9,g.level),18],
+     [3,95,3,'Storm Jelly',180+g.level*14,20+Math.min(10,g.level),22]]:
+    [[1,95,0,'Bud Slime',42+g.level*8,9+Math.min(7,g.level),10],
+     [3,95,1,'Violet Ooze',66+g.level*10,11+Math.min(8,g.level),13]];
+  const enemies=defs.map(([floor,dx,type,name,max,power,reward])=>{
+    const [x,y]=platforms[floor];
+    return {x:x+dx,y,floor,type,name,hp:Math.max(1,Math.round(max*hpScale)),max,power,reward,weakened};
+  });
+  g.raid={kind:'unit',unitId:unit.id,lair:unit.lair,coinsStart:g.coinsTaken,theme:ember?1:0,weakened};
+  g.hp=maxHP(g);
+  g.mp=maxMP(g);
+  enter(g,3,enemies);
+  emit('descend');
 }
 export function create(){
-  const g={stage:0,hp:100,mp:36,level:1,exp:0,gold:0,score:0,coinsTaken:0,
-    cleared:0,over:'',stats:[0,0,0],kills:0,deaths:0};
-  enter(g,0);
+  const ow=createOverworld();
+  const g={view:'overworld',stage:0,hp:100,mp:36,level:1,exp:0,gold:35,score:0,coinsTaken:0,
+    cleared:0,over:'',stats:[0,0,0],kills:0,deaths:0,ow,raid:null,
+    time:0,wait:0,last:0,battle:null,p:{x:48,y:216,vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,step:0},
+    enemies:[],coins:[]};
   return g;
 }
 const approach=(a,b,d)=>a+Math.sign(b-a)*Math.min(d,Math.abs(b-a));
@@ -93,7 +151,7 @@ export function intent(g){
   const e=foe(g),pattern=patterns[e.type];
   const [name,multiplier]=pattern[(g.battle.turn-1)%pattern.length];
   const rage=e.type===2&&e.hp<=e.max/2;
-  const base=(e.power+(rage?12:0))*multiplier;
+  const base=(e.power+(rage?16:0))*multiplier;
   return {name,power:base?Math.max(1,base-defence(g)):0,heavy:multiplier>1};
 }
 export function unavailable(g,key){
@@ -107,10 +165,17 @@ function lose(g){
   g.deaths++;
 }
 function clear(g,emit){
+  if(g.raid?.kind==='unit'){
+    g.wait=45;
+    applyRaidVictoryToOverworld(g,g.raid,emit);
+    emit('clear',g.p.x,g.p.y);
+    return;
+  }
   g.cleared++;
   g.score+=500;
+  applyRaidVictoryToOverworld(g,g.raid,emit);
   if(g.stage===2)g.over='won';
-  else g.wait=100;
+  else g.wait=60;
   emit('clear',g.p.x,g.p.y);
 }
 function victory(g,b,emit){
@@ -142,6 +207,10 @@ function battleTick(g,key,emit){
       vx:0,vy:0,buffer:0,grace:6});
     g.battle=null;
     g.last=0;
+    if(g.raid?.kind==='unit'&&g.enemies.every(en=>!en.hp)){
+      clear(g,emit);
+      return;
+    }
     emit('return');
     return;
   }
@@ -177,6 +246,9 @@ function battleTick(g,key,emit){
   }else if(!g.hp)lose(g);
   else{
     b.turn++;
+    const regen=realmBonuses(g).mpRegen;
+    b.turnRegen=regen?Math.min(maxMP(g)-g.mp,regen):0;
+    g.mp+=b.turnRegen;
     b.phase='choose';
     emit('turn');
   }
@@ -189,51 +261,149 @@ function encounter(g,emit){
     return e.hp&&(Math.abs(g.p.x-e.x)<=radius||g.p.x>e.x);
   });
   if(index<0)return false;
-  g.battle={index,phase:'choose',turn:1,timer:0};
+  g.battle={index,phase:'choose',turn:1,timer:0,turnRegen:0};
   emit('encounter');
   return true;
+}
+function buyStat(g,stat,emit){
+  if(g.stats[stat]<5&&g.gold>=cost(g,stat)){
+    g.gold-=cost(g,stat);
+    g.stats[stat]++;
+    if(stat===0)g.hp+=20;
+    emit('upgrade');
+  }
+}
+function overworldTick(g,keys,emit){
+  const ow=g.ow;
+  if(ow.fxTimer>0)ow.fxTimer--;
+  if(ow.banner&&--ow.banner.timer<=0)ow.banner=null;
+  const stat=BUY.indexOf(keys);
+  if(stat!==-1)return buyStat(g,stat,emit);
+  if(!keys)return;
+  if(keys===OW_UP&&ow.cy>0){ow.cy--;emit('ow_move');return;}
+  if(keys===OW_DOWN&&ow.cy<MAP_H-1){ow.cy++;emit('ow_move');return;}
+  if(keys===OW_LEFT&&ow.cx>0){ow.cx--;emit('ow_move');return;}
+  if(keys===OW_RIGHT&&ow.cx<MAP_W-1){ow.cx++;emit('ow_move');return;}
+  if(keys>=OW_SELECT_BASE&&keys<OW_SELECT_BASE+MAP_SIZE){
+    const idx=keys-OW_SELECT_BASE;
+    const nx=idx%MAP_W,ny=(idx-nx)/MAP_W;
+    if(ow.cx!==nx||ow.cy!==ny){ow.cx=nx;ow.cy=ny;emit('ow_move');}
+    return;
+  }
+  const bType=OW_BUILD.indexOf(keys);
+  if(bType!==-1){
+    if(canBuild(g,ow.cx,ow.cy,bType)){
+      const prevHp=maxHP(g),prevMp=maxMP(g);
+      const def=BUILDINGS[bType];
+      g.gold-=def.cost;
+      ow.buildings.push({x:ow.cx,y:ow.cy,type:bType,hp:def.maxHp,maxHp:def.maxHp});
+      g.hp+=Math.max(0,maxHP(g)-prevHp);
+      g.mp+=Math.max(0,maxMP(g)-prevMp);
+      g.score+=25;
+      ow.fx=[{kind:'build',x:ow.cx,y:ow.cy,type:bType}];
+      ow.fxTimer=22;
+      emit('ow_build',ow.cx,ow.cy,bType);
+    }
+    return;
+  }
+  if(keys===OW_REPAIR){
+    if(canRepair(g,ow.cx,ow.cy)){
+      g.gold-=REPAIR_COST;
+      if(ow.cx===SANCTUARY.x&&ow.cy===SANCTUARY.y){
+        ow.sanctuaryHp=Math.min(ow.sanctuaryMaxHp,ow.sanctuaryHp+50);
+      }else{
+        const b=buildingAt(ow,ow.cx,ow.cy);
+        if(b)b.hp=Math.min(b.maxHp,b.hp+50);
+      }
+      ow.fx=[{kind:'repair',x:ow.cx,y:ow.cy}];
+      ow.fxTimer=20;
+      emit('ow_repair');
+    }
+    return;
+  }
+  if(keys===OW_DEMOLISH){
+    if(canDemolish(g,ow.cx,ow.cy)){
+      const idx=ow.buildings.findIndex(b=>b.x===ow.cx&&b.y===ow.cy);
+      if(idx>=0){
+        const b=ow.buildings[idx];
+        g.gold+=Math.floor(BUILDINGS[b.type].cost/2);
+        ow.buildings.splice(idx,1);
+        g.hp=Math.min(g.hp,maxHP(g));
+        g.mp=Math.min(g.mp,maxMP(g));
+        emit('ow_demolish');
+      }
+    }
+    return;
+  }
+  if(keys===OW_END_TURN){
+    endOverworldTurn(g,emit,lose);
+    g.hp=Math.min(g.hp,maxHP(g));
+    g.mp=Math.min(g.mp,maxMP(g));
+    return;
+  }
+  if(keys===OW_DESCEND){
+    const target=canDescend(g,ow.cx,ow.cy);
+    if(target&&!target.locked){
+      if(target.kind==='lair')enterLair(g,target.lair.id,emit);
+      else enterSkirmish(g,target.unit,emit);
+    }
+  }
 }
 export function tick(g,keys,emit=noop) {
   if(g.over){
     if(g.over==='lost'&&keys===REVIVE){
-      enter(g,g.stage);
-      g.over='';g.hp=maxHP(g);g.mp=maxMP(g);
-      emit('stage');
+      g.over='';
+      g.view='overworld';
+      g.battle=null;
+      g.raid=null;
+      g.wait=0;
+      g.ow.sanctuaryHp=g.ow.sanctuaryMaxHp;
+      // Clear immediate threat on the keep so the player can always recover.
+      g.ow.units=g.ow.units.filter(u=>Math.abs(u.x-SANCTUARY.x)+Math.abs(u.y-SANCTUARY.y)>1);
+      g.hp=maxHP(g);
+      g.mp=maxMP(g);
+      emit('ow_return');
     }
     return;
   }
+  if(g.view==='overworld')return overworldTick(g,keys,emit);
   if(g.battle)return battleTick(g,keys,emit);
   if(g.wait){
     if(!--g.wait) {
-      enter(g,g.stage+1);
+      g.view='overworld';
+      g.raid=null;
+      g.battle=null;
       g.hp=maxHP(g);
       g.mp=maxMP(g);
-      emit('stage');
+      emit('ow_return');
     }
+    return;
+  }
+  if(keys===OW_RETREAT){
+    g.view='overworld';
+    g.raid=null;
+    g.last=0;
+    g.hp=maxHP(g);
+    g.mp=maxMP(g);
+    emit('ow_return');
     return;
   }
   const stat=BUY.indexOf(keys);
-  if(stat!==-1){
-    if(g.stats[stat]<5&&g.gold>=cost(g,stat)){
-      g.gold-=cost(g,stat);
-      g.stats[stat]++;
-      if(stat===0)g.hp+=20;
-      emit('upgrade');
-    }
-    return;
-  }
+  if(stat!==-1)return buyStat(g,stat,emit);
   if(keys>7)return;
   g.time++;
   const p=g.p, platforms=levels[g.stage], press=keys & ~g.last;
   g.last=keys;
+  const bonus=realmBonuses(g);
+  const topSpeed=2.15*(1+bonus.speedPct/100);
   const dir=!!(keys&RIGHT)-!!(keys&LEFT);
-  p.vx=approach(p.vx,dir*2.15,dir ? .42 : .5);
+  p.vx=approach(p.vx,dir*topSpeed,dir ? .42 : .5);
   if(dir)p.face=dir;
   if(p.floor>=0) p.grace=6;
   else if(p.grace) p.grace--;
   if(press&JUMP) p.buffer=7;
   if(p.buffer && p.grace){
-    p.vy=-5.85;
+    p.vy=bonus.speedPct>=10?-6.02:-5.85;
     p.buffer=p.grace=0;
     emit('jump',p.x,p.y);
   }
@@ -267,7 +437,11 @@ export function tick(g,keys,emit=noop) {
     if(!c.got && Math.abs(p.x-c.x)<12 && Math.abs(p.y-13-c.y)<18){
       c.got=true;
       if(c.heart) g.hp=Math.min(maxHP(g),g.hp+20);
-      else {g.coinsTaken++;g.gold++;}
+      else {
+        g.coinsTaken++;
+        const extra=bonus.coinBonus&&g.coinsTaken%(4-bonus.coinBonus)===0?1:0;
+        g.gold+=1+extra;
+      }
       g.score+=10;
       emit(c.heart?'heal':'coin',c.x,c.y);
     }

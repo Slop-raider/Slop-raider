@@ -6,10 +6,10 @@ import { create, tick, validInput } from './public/world.mjs';
 const host=process.env.HOST||'127.0.0.1', port=Number(process.env.PORT||8092);
 const url=process.env.SLOP_PLATFORM_URL||'http://127.0.0.1:8091';
 const tokenFile=process.env.SLOP_INTERNAL_TOKEN_FILE||'/etc/slop-game/internal.token';
-const goal='Clear Stage 1 → Vote · Defeat the Slop King → Idea';
+const goal='Seal Lair 1 → Vote · Defeat the Slop King → Idea';
 const sessions=new Map();
 const assets=new Map();
-for(const file of ['index.html','app.mjs','world.mjs','art.mjs','render.mjs','night.mjs','battle.mjs']){
+for(const file of ['index.html','app.mjs','world.mjs','map.mjs','overworld.mjs','art.mjs','render.mjs','night.mjs','battle.mjs']){
   assets.set('/'+file,await readFile(new URL('./public/'+file,import.meta.url)));
 }
 assets.set('/',assets.get('/index.html'));
@@ -33,7 +33,7 @@ async function report(s) {
   const player_id=s.id, current=s.game.cleared;
   let progress,reward;
   try {
-    ({progress}=await platform('game/goal-progress',{player_id,label:'Stages cleared',current,target:3}));
+    ({progress}=await platform('game/goal-progress',{player_id,label:'Lairs sealed',current,target:3}));
   } catch(err){ console.warn('Ballot progress unavailable',err.message); }
   if(current===1||current===3){
     const vote=current===1;

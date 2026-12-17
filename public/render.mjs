@@ -1,7 +1,8 @@
 import {playerPanel,arena,battle} from './battle.mjs';
+import {drawOverworld} from './overworld.mjs';
 import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,slime,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
-import {names,levels,gate,width,LEFT,RIGHT,JUMP,stats,cost,maxHP,damage,defence,guardMP,spells} from './world.mjs';
+import {names,levels,gate,width,LEFT,RIGHT,JUMP,stats,cost,maxHP,damage,defence,guardMP,spells,realmBonuses} from './world.mjs';
 
 function panel(a,x,y,w,h,top='27243f',bot='100f26'){
   a.box(x,y+2,w,h,ink,3);
@@ -122,9 +123,9 @@ export class Renderer {
     this.cache='';
     this.camera=0;
   }
-  background(stage,base,title){
+  background(stage,base,title,theme=stage){
     const {w,h}=this.a;
-    const k=stage+' '+base+' '+title;
+    const k=stage+' '+theme+' '+base+' '+title;
     if(this.cache===k)return;
     this.cache=k;
     if(title){
@@ -132,11 +133,12 @@ export class Renderer {
       this.edge=Math.round(w/2-Math.min(79,w*.198));
       this.terrain=[ledge(this.edge+16,h-base+3,3),ledge(this.edge+16,h-base+3,5)];
     }else{
-      this.trim=stage===2?null:canopy(w,h,base);
-      this.bg=stage===2?night(w+160,h,base,true):scenery(w+160,h,base,stage);
+      const boss=stage===2;
+      this.trim=boss?null:canopy(w,h,base);
+      this.bg=boss?night(w+160,h,base,true):scenery(w+160,h,base,theme);
       this.bg.base=base;
       this.camera=null;
-      this.terrain=levels[stage].map(([x,y,w,f],i)=>(stage===2?ledge:ground)(w,f?30:h-base+224-y,i+3,f));
+      this.terrain=levels[stage].map(([x,y,w,f],i)=>(boss?ledge:ground)(w,f?30:h-base+224-y,i+3,f));
     }
   }
   draw(ui){
@@ -167,7 +169,7 @@ export class Renderer {
         glint(a,cx+x*s,ly+y*s,3+Math.round(1.7*Math.sin(t*.07+i*3)));
       }
       const sub=ly+this.logo.h+10;
-      ornament(a,cx,sub,'TURN-BASED RPG');
+      ornament(a,cx,sub,'STRATEGY + RPG');
       if(ui.mode==='title'){
         const by=sub+19+Math.round((h-288)*.085);
         action('start','START RAID',by);
@@ -178,9 +180,13 @@ export class Renderer {
       trophy(a,16,15);
       a.text('BEST',34,18,gold,1,'left');
       a.text(best,64,18,cream,1,'left');
+    }else if(ui.g.view==='overworld'){
+      this.playerY=200;
+      drawOverworld(a,ui,add);
     }else if(ui.g.battle){
-      if(this.sceneStage!==ui.g.stage){
-        this.sceneStage=ui.g.stage;
+      const theme=ui.g.raid?.theme??ui.g.stage;
+      if(this.sceneStage!==theme){
+        this.sceneStage=theme;
         this.arena=arena(w,h,this.sceneStage);
       }
       battle(a,ui,add,this.arena);
@@ -199,11 +205,15 @@ export class Renderer {
         if(shop)smallButton(a,ui,add,'shop','GOLD SHOP',cx+60,cy-38);
       }else{
         a.text('LV '+ui.g.level+'   '+ui.g.gold+' GOLD   '+ui.g.kills+' KILLS   '+ui.g.deaths+' DEATHS',cx,cy-40,cyan);
-        const reward=ui.g.enemies[0].reward;
-        a.text(win?'SLOP KING  +'+reward+' EXP  +'+reward+' GOLD':'RETRY STAGE WITH GOLD AND STATS',cx,cy-22,lilac);
+        const reward=ui.g.enemies[0]?.reward??100;
+        a.text(win?'SLOP KING  +'+reward+' EXP  +'+reward+' GOLD':'RETURN TO OVERWORLD WITH STATS',cx,cy-22,lilac);
       }
+      const canRetreat=pause&&ui.g.view==='raid'&&!ui.g.battle&&!ui.g.wait;
       action('retry',pause?'RESUME':win?'RAID AGAIN':'REVIVE',cy+1);
-      smallButton(a,ui,add,'menu','MAIN MENU',cx,cy+53);
+      if(canRetreat){
+        smallButton(a,ui,add,'retreat','OVERWORLD',cx-60,cy+53);
+        smallButton(a,ui,add,'menu','MAIN MENU',cx+60,cy+53);
+      }else smallButton(a,ui,add,'menu','MAIN MENU',cx,cy+53);
       if(ui.offline)a.text('LOCAL PLAY - BALLOT OFFLINE',cx,cy+86,lilac);
       else if(ui.toast?.endsWith('EARNED'))a.text(ui.toast,cx,cy+86,gold);
     }
@@ -237,7 +247,8 @@ export class Renderer {
     const base=216+Math.round((h-288)*.67)-bottom;
     const dy=Math.max(base-216,Math.round((g.stage===2?105:88)-p.y));
     this.playerY=p.y+dy;
-    this.background(g.stage,base,false);
+    const theme=g.raid?.theme??g.stage;
+    this.background(g.stage,base,false,theme);
     const target=Math.max(0,Math.min(width(g)-w,p.x-w*.36));
     this.camera??=target;
     this.camera+=(target-this.camera)*.17;
@@ -245,7 +256,7 @@ export class Renderer {
     const off=Math.round((width(g)<w?(w-width(g))/2:-this.camera)+shake*Math.sin(t*5));
     const bx=-Math.round(160*Math.max(0,this.camera)/Math.max(1,width(g)-w));
     a.blit(this.bg.a,bx,0,true);
-    if(g.stage<2)movingWater(a,this.bg,t,bx);
+    if(g.stage!==2)movingWater(a,this.bg,t,bx);
     else embers(a,t,70);
     if(this.trim)a.blit(this.trim);
     for(const [i,[x,y,ww]] of levels[g.stage].entries()){
@@ -273,8 +284,8 @@ export class Renderer {
     hero(a,p.x+off,p.y+dy,p.floor<0?t:p.vx?p.step:t,p.face,1,!!p.vx,p.floor<0);
     for(const f of ui.particles)a.rect(f.x+off,f.y+dy,f.size,f.size,f.color);
     this.hud(ui,add);
-    if(this.playerY>138&&!ui.toast&&((!g.stage && p.x<125&&g.time<480)||g.wait||(g.time<90 && g.stage>0))){
-      const text=g.wait?'STAGE CLEAR!':g.stage===2?'DEFEAT THE KING':names[g.stage]+' ';
+    if(this.playerY>138&&!ui.toast&&((!g.stage && p.x<125&&g.time<240)||g.wait||(g.time<90 && g.stage>0))){
+      const text=g.wait?(g.stage===3?'SKIRMISH WON!':'LAIR SEALED!'):g.stage===2?'DEFEAT THE KING':names[g.stage]+' ';
       const ww=measure(text,2)+26,yy=Math.max(76,Math.round(dy*.5)+76);
       panel(a,cx-ww/2,yy,ww,33);
       a.text(text,cx,yy+9,gold,2);
@@ -288,9 +299,16 @@ export class Renderer {
     const play=ui.mode==='play'&&!g.wait;
     playerPanel(a,g,7,7,130);
     const mid=Math.max(182,cx);
-    panel(a,mid-40,9,80,36);
-    a.text('STAGE '+(g.stage+1)+'/3',mid,16,cream);
+    panel(a,mid-42,9,84,36);
+    a.text(g.stage===3?'SKIRMISH':'LAIR '+(g.stage+1)+'/3',mid,16,cream);
     a.text(g.enemies.filter(e=>!e.hp).length+'/'+g.enemies.length+' FOES',mid,29,gold);
+    const rb=realmBonuses(g);
+    if(rb.buildings>0&&w>=400){
+      const buff='REALM +'+rb.hp+'HP +'+rb.atk+'ATK +'+rb.def+'DEF';
+      const bw=measure(buff)+16;
+      panel(a,mid-Math.floor(bw/2),48,bw,18);
+      a.text(buff,mid,54,'8ef989');
+    }
     const canBuy=g.stats.some((level,i)=>level<5&&g.gold>=cost(g,i));
     const sx=w-96;
     panel(a,sx,38,86,24,ui.hover==='shop'?'484168':canBuy?'18404b':'27243f');
@@ -322,23 +340,24 @@ export class Renderer {
     panel(a,cx-153,y,306,267);
     a.text('HOW TO PLAY',cx,y+13,gold,2);
     const line=(n,str,c=cream)=>a.text(str,cx,y+n,c);
-    line(37,'CLEAR EVERY FOE AND REACH THE GATES');
-    line(52,ui.touch?'ARROWS MOVE   HOLD UP TO JUMP HIGH':'A D MOVE   HOLD SPACE TO JUMP   ESC PAUSE',cyan);
-    line(72,'APPROACH A FOE TO START A BATTLE',gold);
-    line(86,ui.touch?'TAP A COMMAND TO TAKE YOUR TURN':'ARROWS + ENTER OR 1-3   ESC BACK',cyan);
-    line(100,'CHECK THE FOE PANEL FOR ITS NEXT MOVE');
-    line(114,'DEFEND BLOCKS 80% ONCE AND RESTORES '+guardMP+' MP');
-    line(133,'ABILITIES',gold);
+    line(36,'OVERWORLD STRATEGY (TURN-BASED)',gold);
+    line(49,ui.touch?'TAP TILES TO BUILD, DESCEND OR END TURN':'ARROWS PICK TILE   1-4 BUILD   E END TURN',cyan);
+    line(62,'VILLAGE +HP  FORGE +ATK  SHRINE +MP  TOWER +DEF');
+    line(75,'MATCH TERRAIN FOR SYNERGIES! TOWERS WEAKEN FOES');
+    line(92,'ZOOMED-IN RAIDS & RPG BATTLES',gold);
+    line(105,'SELECT A FOE OR LAIR AND DESCEND TO BATTLE');
+    line(118,ui.touch?'MOVE, JUMP & TAP COMMANDS IN BATTLE':'A D MOVE  HOLD SPACE JUMP  1-3 BATTLE  B SHOP',cyan);
+    line(131,'DEFEND BLOCKS 80% ONCE AND RESTORES '+guardMP+' MP');
+    line(146,'ABILITIES (BOOSTED BY SHRINES)',gold);
     spells.forEach((s,i)=>{
-      const yy=y+148+i*13;
+      const yy=y+159+i*12;
       a.text(s.name,cx-116,yy,cream,1,'left');
       a.text(s.cost+' MP',cx-20,yy,cyan);
-      a.text(['HEAL 45% HP','2.1X DAMAGE','4X DAMAGE'][i],cx+116,yy,cream,1,'right');
+      a.text(['HEAL 45%+ HP','2.1X+ DMG','4X+ DMG'][i],cx+116,yy,cream,1,'right');
     });
-    line(193,'LEVEL UP TO REFILL HP AND MP',gold);
-    line(207,ui.touch?'TAP SHOP BETWEEN BATTLES TO SPEND GOLD':'B  SPEND GOLD BETWEEN BATTLES',cyan);
-    line(221,'CLEAR STAGE 1 FOR A VOTE  /  KING FOR AN IDEA');
-    smallButton(a,ui,add,'back','BACK',cx,y+235);
+    line(199,'SEAL LAIRS FOR BLESSINGS & OPEN THE CITADEL',gold);
+    line(212,'SEAL LAIR 1 FOR A VOTE / SLOP KING FOR AN IDEA',cyan);
+    smallButton(a,ui,add,'back','BACK',cx,y+234);
   }
   shop(ui,add){
     const a=this.a,g=ui.g,cx=a.w/2,y=a.h/2-109;
