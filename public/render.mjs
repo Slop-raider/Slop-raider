@@ -1,6 +1,6 @@
 import {playerPanel,arena,battle} from './battle.mjs';
 import {drawOverworld} from './overworld.mjs';
-import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,slime,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
+import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,greatsword,slime,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
 import {names,levels,gate,width,LEFT,RIGHT,JUMP,stats,cost,maxHP,damage,defence,guardMP,spells,realmBonuses} from './world.mjs';
 
@@ -118,7 +118,7 @@ function motes(a,t){
 export class Renderer {
   constructor(w,h){
     this.a=new Art(w,h);
-    this.logo=makeLogo(w<420?4:5);
+    this.logo=makeLogo(w<590?4:5);
 
     this.cache='';
     this.camera=0;
@@ -151,18 +151,19 @@ export class Renderer {
       const base=218+Math.round((h-288)*.72);
       this.background(0,base,true);
       a.blit(this.bg.a,0,0,true);
-      const e=this.edge,scale=w>=478?3:w>=360||h>420?2:1.5;
-      const sx=Math.round(e*(w<375?.48:.54)),tx=w-sx;
+      const e=this.edge,scale=w>=500?3:w>=360||h>470?2:1.5;
+      const sx=Math.round(e*.37),tx=w-Math.round(e*(w<375?.48:.54));
       a.blit(this.terrain[0],-24,base-48);
       a.blit(this.terrain[1],w-e-8,base-48);
       a.oval(sx,base+2,Math.round(scale*10),3,'201432');
-      hero(a,sx,base,t,1,scale);
-      if(t%120<42)glint(a,sx+17*scale,base-17*scale,Math.round(4*Math.sin(t%120*.074)));
+      // Stand the blade upright beside the logo on compact screens.
+      const upright=scale===3?w<650:w<378&&h<470;
+      hero(a,sx,base,t,1,scale,{angle:upright?-1.17:-.96});
       a.oval(tx,base+2,Math.round(scale*13),3,'201432');
       aura(a,tx,base,t,scale+.5);
       slime(a,tx,base,t,-1,scale+.5,2);
       embers(a,t,w*.18);
-      const ly=Math.round((w<420?31:16)+(h-288)*.31);
+      const ly=Math.round((w<590?31:16)+(h-288)*.31);
       a.blit(this.logo,cx-Math.floor(this.logo.w/2),ly);
       const s=(this.logo.h-7)/22;
       for(const [x,y,i] of [[-16,2,0],[16,8,1],[-24,16,3],[24,12,2],[13,21,4]]){
@@ -281,7 +282,9 @@ export class Renderer {
       a.box(x-5,mark,11,14,ink,2);
       a.text('!',x,mark+3,gold);
     }
-    hero(a,p.x+off,p.y+dy,p.floor<0?t:p.vx?p.step:t,p.face,1,!!p.vx,p.floor<0);
+    hero(a,p.x+off,p.y+dy,p.floor<0?t:p.vx?p.step:t,p.face,1,{
+      moving:!!p.vx,air:p.floor<0,power:g.stats[1]
+    });
     for(const f of ui.particles)a.rect(f.x+off,f.y+dy,f.size,f.size,f.color);
     this.hud(ui,add);
     if(this.playerY>138&&!ui.toast&&((!g.stage && p.x<125&&g.time<240)||g.wait||(g.time<90 && g.stage>0))){
@@ -348,35 +351,43 @@ export class Renderer {
     line(105,'SELECT A FOE OR LAIR AND DESCEND TO BATTLE');
     line(118,ui.touch?'MOVE, JUMP & TAP COMMANDS IN BATTLE':'A D MOVE  HOLD SPACE JUMP  1-3 BATTLE  B SHOP',cyan);
     line(131,'DEFEND BLOCKS 80% ONCE AND RESTORES '+guardMP+' MP');
-    line(146,'ABILITIES (BOOSTED BY SHRINES)',gold);
+    line(143,'UPGRADE POWER IN THE SHOP FOR A BIGGER SWORD',cyan);
+    line(158,'ABILITIES (BOOSTED BY SHRINES)',gold);
     spells.forEach((s,i)=>{
-      const yy=y+159+i*12;
+      const yy=y+170+i*11;
       a.text(s.name,cx-116,yy,cream,1,'left');
       a.text(s.cost+' MP',cx-20,yy,cyan);
       a.text(['HEAL 45%+ HP','2.1X+ DMG','4X+ DMG'][i],cx+116,yy,cream,1,'right');
     });
-    line(199,'SEAL LAIRS FOR BLESSINGS & OPEN THE CITADEL',gold);
-    line(212,'SEAL LAIR 1 FOR A VOTE / SLOP KING FOR AN IDEA',cyan);
+    line(205,'SEAL LAIRS FOR BLESSINGS & OPEN THE CITADEL',gold);
+    line(217,'SEAL LAIR 1 FOR A VOTE / SLOP KING FOR AN IDEA',cyan);
     smallButton(a,ui,add,'back','BACK',cx,y+234);
   }
   shop(ui,add){
-    const a=this.a,g=ui.g,cx=a.w/2,y=a.h/2-109;
+    const a=this.a,g=ui.g,cx=a.w/2,y=a.h/2-131;
     a.shade(0,0,a.w,a.h,.66);
-    panel(a,cx-144,y,288,218);
+    panel(a,cx-144,y,288,262);
     a.text('GOLD SHOP',cx,y+14,gold,2);
     a.text(g.gold+' GOLD AVAILABLE',cx,y+38,cyan);
     const values=[maxHP(g)+' HP',damage(g)+' ATK',defence(g)+' DEF'];
+    let yy=y+55;
     stats.forEach((name,i)=>{
-      const yy=y+55+i*36,id='buy'+i,n=g.stats[i],price=cost(g,i);
+      const height=i===1?76:32,id='buy'+i,n=g.stats[i],price=cost(g,i);
       const ok=n<5&&g.gold>=price;
-      panel(a,cx-130,yy,260,32,ok&&ui.hover===id?'4a4165':'1b1933');
+      panel(a,cx-130,yy,260,height,ok&&ui.hover===id?'4a4165':'1b1933');
       a.text((i+1)+' '+name,cx-121,yy+7,cream,1,'left');
       for(let j=0;j<5;j++)a.rect(cx-110+j*10,yy+20,8,4,j<n?cyan:'514969');
       a.text(values[i],cx-24,yy+13,cream);
       a.text(n===5?'MAX':(['+20','+5','+3'][i]+' / '+price+' GOLD'),cx+120,yy+13,ok?gold:'9992ac',1,'right');
-      if(ok)add(id,'Upgrade '+name+' for '+price+' gold',[cx-130,yy,260,34]);
+      if(i===1){
+        greatsword(a,cx-109,yy+51,ui.t,1,2,n);
+        a.text('GREATSWORD',cx+60,yy+40,cyan,1,'center',2);
+        a.text(n===5?'MAX SIZE':'POWER GROWS THE BLADE',cx+60,yy+55,gold);
+      }
+      if(ok)add(id,'Upgrade '+name+(i===1?' and grow your sword':'')+' for '+price+' gold',[cx-130,yy,260,height+2]);
+      yy+=height+4;
     });
-    a.text('EACH DEF POINT BLOCKS 1 DAMAGE PER HIT',cx,y+168,lilac);
-    smallButton(a,ui,add,'back','BACK',cx,y+183);
+    a.text('EACH DEF POINT BLOCKS 1 DAMAGE PER HIT',cx,y+212,lilac);
+    smallButton(a,ui,add,'back','BACK',cx,y+227);
   }
 }

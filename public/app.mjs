@@ -112,10 +112,15 @@ function effect(type,x,y,value){
       if(value===HEAL)tone(330,880,.4,0,'triangle',.15);
       if(value===FIREBALL)tone(570,65,.4,0,'sawtooth');
       if(value===NOVA){tone(140,1060,.32);tone(650,50,.5,.21,'sawtooth');}
-      if(value===ATTACK)tone(410,80,.145,.12,'triangle',.15);
+      if(value===ATTACK)tone(520,65,.17,.13,'triangle',.18);
       if(value===DEFEND)tone(174,392,.2);
       return;
     case 'impact':
+      if(value===ATTACK){
+        tone(155,42,.22,0,'triangle',.24);
+        tone(1320,880,.19,.01,'square',.025);
+        return;
+      }
       tone(value===HEAL||value===DEFEND?880:110,240,.12);
       return;
     case 'counter':tone(219,51,.24,0,'sawtooth');return;

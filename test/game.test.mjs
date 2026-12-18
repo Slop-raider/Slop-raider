@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { Renderer } from '../public/render.mjs';
+import { color } from '../public/art.mjs';
 import {
   create,tick,RIGHT,JUMP,ATTACK,DEFEND,NOVA,HEAL,FIREBALL,CONTINUE,BUY,REVIVE,
   OW_BUILD,OW_DESCEND,OW_END_TURN,OW_SELECT_BASE,LAIR_DEFS,BUILDINGS,SANCTUARY,
@@ -157,6 +158,42 @@ test('A fall costs 20 HP and respawns the raider. A held jump goes higher.',()=>
     tick(low,i<3?JUMP:0);
   }
   assert.ok(high.p.y+30<low.p.y);
+});
+
+test('Power extends the greatsword in raids and the shop, and attacks reach the foe on impact',()=>{
+  // Measure the lit face of the blade in the actual game frames.
+  const steel=color('8effff');
+  function reach(renderer,g,mode='play'){
+    const {w,data}=renderer.draw({mode,g,t:0,particles:[],best:0});
+    let right=-1;
+    for(let i=0;i<data.length;i++)if(data[i]===steel)right=Math.max(right,i%w);
+    return right;
+  }
+  const g=create(),r=new Renderer(512,288);
+  tick(g,OW_SELECT_BASE+tileIndex(LAIR_DEFS[0].x,LAIR_DEFS[0].y));
+  tick(g,OW_DESCEND);
+  g.gold=200;
+  let raid=g.p.x+25,preview=0;
+  for(let rank=0;rank<=5;rank++){
+    if(rank)tick(g,BUY[1]);
+    const next=reach(r,g),shop=reach(r,g,'shop');
+    assert.ok(next>raid&&shop>preview,'blade grows at rank '+rank);
+    assert.equal(r.buttons.some(b=>b.id==='buy1'),rank<5);
+    raid=next;preview=shop;
+    if(rank!==0&&rank!==5)continue;
+    const fight=structuredClone(g);
+    for(let i=0;i<100;i++)tick(fight,RIGHT);
+    const before=foe(fight).hp,amount=potency(fight,ATTACK);
+    tick(fight,ATTACK);
+    for(let i=0;i<15;i++)tick(fight,0);
+    assert.equal(foe(fight).hp,before);
+    tick(fight,0);
+    assert.equal(foe(fight).hp,Math.max(0,before-amount));
+    for(const [w,h] of [[320,288],[320,680],[512,288],[838,288]]){
+      const target=w/2+Math.min(w*.252,160);
+      assert.ok(Math.abs(reach(new Renderer(w,h),fight)-target)<5,'missed foe at '+w+'x'+h);
+    }
+  }
 });
 
 test('Render overworld, skirmishes, battle menus, and overlays with opaque pixels and controls in bounds',()=>{

@@ -439,7 +439,60 @@ const knight=[
 ];
 const ep={'#':'0a0c20',' ':'',W:'f6fff9',L:'b5d7ef',M:'627ca6',D:'34395f',Y:'ffdc60',O:'cd7726',C:'3afaff',H:'ff8150',R:'f62f35',B:'991836'};
 const hurtPalette={...ep,D:'a34162',M:'ff9290',L:'fff4d8',R:'fff582'};
-export function hero(a,x,y,t,f,scale=1,moving=false,air=false,swing=null,flash=false){
+// Distances in knight sprite pixels, measured from the hand.
+export const swordLength=power=>36+2*power;
+export function greatsword(a,x,y,t,f,scale,power,angle=0){
+  const len=swordLength(power),cos=Math.cos(angle),sin=Math.sin(angle);
+  const shine=(t%144)*.85;
+  const dark=ep['#'];
+  // Sample the blade in its own coordinates so edges stay solid through the swing.
+  function metal(d,v){
+    const side=Math.abs(v);
+    if(d<5){
+      if(d< -5||side>2)return;
+      if(d< -4||side>1)return dark;
+      return d< -2?gold:ep.B;
+    }
+    const edge=Math.min(5,(len-d)*.56);
+    if(side>edge)return;
+    if(side>edge-1.2)return dark;
+    if(v<1.95-edge)return 'ffffff';
+    if(v>edge-2.2)return '2164c9';
+    if(d>=11&&d<11+power*4&&side<1.6){
+      const rune=Math.abs((d-11)%4-2)+side;
+      return rune<1.3?'fffa90':'1945a6';
+    }
+    const band=d+v*.65-shine;
+    if(band>0&&band<3)return v<0?'ffffff':'acffff';
+    return v<0?'8effff':v<1?'38eeff':'309af2';
+  }
+  // Gold quillons, a ruby setting and a wrapped grip.
+  function guard(d,v){
+    const side=Math.abs(v),gem=Math.abs(d-5)+side;
+    if(gem<4.6){
+      if(gem>3.1)return dark;
+      if(gem>1.8)return gold;
+      return v<0?'ffded6':ep.R;
+    }
+    const wing=d-5-Math.max(0,side-5)*.8;
+    if(side>9||Math.abs(wing)>2.35)return;
+    if(side>7.8||Math.abs(wing)>1.2)return dark;
+    return wing<-.35?'d46a22':wing>.6?cream:gold;
+  }
+  const dx=len*cos,dy=len*sin;
+  for(let j=Math.floor(Math.min(0,dy))-12;j<=Math.max(0,dy)+12;j++){
+    for(let i=-12;i<=dx+12;i++){
+      const d=i*cos+j*sin,v=j*cos-i*sin;
+      const c=(d<12&&guard(d,v))||metal(d,v);
+      if(c)a.rect(x+(f*i-.5)*scale,y+(j-.5)*scale,scale,scale,c);
+    }
+  }
+  const sparkle=1-Math.abs(shine-len+5)/6;
+  if(sparkle>0)glint(a,x+f*(dx-5*cos+2*sin)*scale,y+(dy-5*sin-2*cos)*scale,Math.round(3*scale*sparkle));
+}
+export function hero(a,x,y,t,f,scale=1,{
+  moving=false,air=false,flash=false,power=0,angle=-Math.PI/4,swing=0
+}={}){
   const foot=(u,v,w,h,c)=>{
     a.rect(x+(f===1?u:-u-w)*scale,y+v*scale,w*scale,h*scale,c);
   };
@@ -462,34 +515,10 @@ export function hero(a,x,y,t,f,scale=1,moving=false,air=false,swing=null,flash=f
   }
   foot(-4,-17+bob,10,5,ep['#']);
   a.sprite(x-9*scale-(f<0?scale:0),y+(-25+bob)*scale,knight,flash?hurtPalette:ep,scale,f);
-  const blade='44dffb';
-  if(swing!==null){
-    const slope=swing*2-1;
-    for(let i=-15;i<=15;i++){
-      const u=29-Math.floor(i*i/15),fade=swing-i/30-.5;
-      if(fade<-.1||fade>.6)continue;
-      foot(u-4,-13+i,5,1,blade);foot(u,-13+i,2,1,'ffffff');
-    }
-    for(let j=0;j<2;j++)for(let i=0;i<21;i++){
-      const w=i*Math.cos(slope),v=i*Math.sin(slope);
-      if(!j)foot(4+w,-12+v,5,5,ink);
-      else{
-        foot(5+w,-11+v,3,3,i<4?gold:blade);
-        foot(5+w,-11+v,2,1,cream);
-      }
-    }
-  } else {
-    const n=scale>1?14:10;
-    for(let i=0;i<n;i++)foot(5+i,-6-i+bob,5,5,ep['#']);
-    for(let i=0;i<n;i++){
-      foot(6+i,-5-i+bob,3,3,blade);
-      foot(6+i,-5-i+bob,1,2,'ffffff');
-      foot(8+i,-3-i+bob,1,1,'508fdd');
-    }
-    for(let i=0;i<6;i++)foot(5+i,-9+i+bob,3,3,ep['#']);
-    for(let i=0;i<6;i++)foot(6+i,-9+i+bob,1,2,gold);
-  }
-  foot(4,-7+bob,4,4,ep['#']); foot(5,-6+bob,2,2,ep.M);
+  const u=angle<-.9?10:8+Math.round(3*swing),v=-8+bob-Math.round(2*swing);
+  foot(4,v-1,u-3,4,ep['#']);foot(5,v,u-4,2,ep.D);
+  greatsword(a,x+f*u*scale,y+v*scale,t,f,scale,power,angle);
+  foot(u-2,v-2,4,4,ep['#']);foot(u-1,v-1,2,2,ep.M);foot(u-1,v-1,2,1,ep.L);
 }
 const wing=['       ###','     ##ww#','   ##wwwb#',' ##wwwbb# ','#wwwwww## ','#bbbwwwb# ',' #bwwbb#  ',' #wwwb#   ','  #bb#    ','   ##     '];
 const horn=['       ##','      #w#','     #ww#','    #wwy#','   #wwyy#','  #wyyy# ',' #yyyyo# ','#yyyoo#  ','#oooo#   ',' ####    '];

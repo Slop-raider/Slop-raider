@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-17",
+  "round_number": 4,
+  "locked_at_utc": "2026-12-18T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "astra",
+    "id": "prop_d1b9684f885e",
+    "title": "Bigger sword.",
+    "text": "Bigger sword.",
+    "author_name": "Dot-F139"
+  },
+  "tally": {
+    "votes": 1,
+    "total_ballot_votes": 1,
+    "total_proposals": 1
+  },
+  "built_by": "astra"
+}

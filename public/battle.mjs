@@ -1,4 +1,4 @@
-import {ink,cream,gold,scenery,canopy,ground,hero,slime,glint,coin,measure} from './art.mjs';
+import {ink,cream,gold,scenery,canopy,ground,hero,swordLength,slime,glint,coin,measure} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
 import {ATTACK,DEFEND,HEAL,FIREBALL,NOVA,spells,unavailable,
   maxHP,maxMP,nextLevel,foe,intent,potency,actionFrames,realmBonuses} from './world.mjs';
@@ -52,7 +52,7 @@ export function arena(w,h,stage){
 }
 
 const icons=[
-  ['         ww','        wcw','       wcw ','      wcw  ',' y   wcw   ','  y wcw    ','   ywc     ','   oy      ','  o  y     ',' y    y    '],
+  ['        www','       wwcc','      wwccc','     wwccc ',' y  wwccc  ','  ywwccc   ','  yoycc    ','  o yy     ',' y   y     ','yy         '],
   ['     y     ','   yywyy   ',' yyccwccyy ',' ycccwcccy ',' ywwwwwwwy ',' ycccwcccy ','  yccwccy  ','  yccwccy  ','   yywyy   ','     y     '],
   ['     w     ','  v  y  v  ','   v y v   ','    ywy    ','wyywwwwwyyw','    ywy    ','   v y v   ','  v  y  v  ','     w     '],
   ['    ggg    ','    gwg    ','    gwg    ',' ggggwgggg ',' gwwwwwwwg ',' ggggwgggg ','    gwg    ','    gwg    ','    ggg    '],
@@ -85,7 +85,8 @@ function commands(a,ui,add,x,y,w,h){
       a.box(x+w-24,mid-7,14,14,ink);
       a.text(String(i+1),x+w-17,mid-3,on?gold:muted);
     }
-    add('command'+i,s.name+(s.cost?' '+s.cost+' MP':'')+(disabled?' - '+disabled:''),[x+5,top,w-10,row]);
+    const label=s.key===ATTACK?'Attack with greatsword, '+potency(g,ATTACK)+' damage':s.name;
+    add('command'+i,label+(s.cost?' '+s.cost+' MP':'')+(disabled?' - '+disabled:''),[x+5,top,w-10,row]);
   }
   return list[selected];
 }
@@ -161,6 +162,27 @@ function spellFX(a,t,key,x,y,tx,ty){
     glint(a,tx,ty,Math.round(65/(1+Math.abs(16-t)*.34)),'fff39c');
   }
 }
+function slashFX(a,x,y,age,scale,length,angle){
+  if(age<11||age>24)return;
+  // The arc trails the tip, then breaks into sparks at impact.
+  const sweep=Math.max(0,1-Math.abs(age-16)/6);
+  for(let i=0;i<60*sweep;i++){
+    const theta=angle-i*.014,r=(length+1)*scale;
+    const u=x+Math.cos(theta)*r,v=y+Math.sin(theta)*r;
+    const thick=scale*(5*sweep-i/12);
+    a.rect(u-thick,v,thick,scale,'31baf8');
+    a.rect(u,v,scale,scale,'edffff');
+  }
+  if(age<16)return;
+  const n=age-16;
+  for(let i=0;i<9;i++){
+    const theta=i*2.4,r=(5+n*(1+i%3))*scale;
+    const u=x+(length-6)*scale,v=y;
+    const dx=Math.cos(theta)*r,dy=Math.sin(theta)*r*.58;
+    a.line(u+dx*.6,v+dy*.6,u+dx,v+dy,i%2?gold:cream,2);
+    glint(a,u+dx,v+dy,Math.round((9-n)*.45));
+  }
+}
 export function battle(a,ui,add,scene){
   const {g,t}=ui,{w}=a,cx=w/2,b=g.battle,e=foe(g);
   const {bg,base,bottom,height,stacked}=scene;
@@ -177,7 +199,15 @@ export function battle(a,ui,add,scene){
   const slash=acting&&k===ATTACK;
   const blast=enemy&&move.heavy;
   const rush=enemy&&b.hit&&!blast;
-  const hx=x+(slash?dive*(2*dx-28*scale):0)-(rush&&hit?7:0);
+  const power=g.stats[1],length=swordLength(power);
+  const headroom=base-(stacked?104:76)-8*scale;
+  const rest=-Math.asin(Math.min(stacked?.82:.63,headroom/(length*scale)));
+  // Wind up, cut across the target at frame 16, then recover.
+  const windup=slash?Math.max(0,Math.min(age/9,(16-age)/7)):0;
+  const swing=slash?Math.max(0,Math.min(1,(age-9)/7,(actionFrames-age)/11)):0;
+  const angle=rest*(1-swing)-windup*.15+swing*Math.min(.16,(age-16)*.05);
+  const hx=x-4*scale*windup+swing*(2*dx-(length+5)*scale)-(rush&&hit?7:0);
+  const hy=base+4*windup-swing*8;
   const flash=hit&&acting&&k!==HEAL&&k!==DEFEND;
   const ex=tx-(rush?dive*(2*dx-22*scale):0)+(flash?6:0);
   const fy=base-(rush?dive*28:0);
@@ -189,11 +219,13 @@ export function battle(a,ui,add,scene){
   if(!win){
     a.oval(ex,base+2,size*11,3,'241c36');
     if(boss)aura(a,ex,fy,enraged?t*2:t,size);
-    slime(a,ex,fy,t,-1,size,e.type,flash);
+    if(!rush)slime(a,ex,fy,t,-1,size,e.type,flash);
   }else{
     for(let i=-1;i<=1;i++)coin(a,tx+i*24,base-35-Math.sin(t*.1+i)*6,t+i*5,2);
   }
-  hero(a,hx,base-(slash?dive*12:0),t,1,scale,false,false,slash?progress:null,enemy&&b.hit>0&&hit);
+  if(slash)slashFX(a,hx+11*scale,hy-10*scale,age,scale,length,angle);
+  hero(a,hx,hy,t,1,scale,{flash:enemy&&b.hit>0&&hit,power,angle,swing});
+  if(rush)slime(a,ex,fy,t,-1,size,e.type);
   if(acting)spellFX(a,age,k,x,base,tx,base-40);
   if(blast){
     // The warning gathers above the hero before the heavy strike lands.
