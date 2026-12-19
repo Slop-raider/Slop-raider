@@ -28,12 +28,41 @@ function turn(g,action){
   advance(g,actionFrames*2);
 }
 
-test('High jumps enter battle before passing a foe. Movement, waiting and purchases are frozen',()=>{
+test('Sword reach never starts combat, even at max Power or facing left',()=>{
+  for(const power of [0,5])for(const face of [-1,1]){
+    const g=enterLair0(),e=g.enemies[0];
+    g.stats[1]=power;
+    g.p.face=face;
+    g.p.x=e.x-face*22;
+    advance(g,60);
+    assert.equal(g.battle,null);
+    const toward=face===1?RIGHT:LEFT;
+    advance(g,4,toward);
+    assert.equal(foe(g),e);
+    assert.equal(g.battle.turn,1);
+  }
+});
+
+test('A high jump clears a foe safely, and walking back into it starts combat',()=>{
+  const g=enterLair0(),e=g.enemies[0];
+  advance(g,55,RIGHT);
+  advance(g,54,RIGHT|JUMP);
+  assert.ok(g.p.x>e.x+38);
+  assert.equal(g.p.floor,0);
+  advance(g,30);
+  assert.equal(g.battle,null);
+  assert.equal(e.hp,e.max);
+  advance(g,30,LEFT);
+  assert.equal(foe(g),e);
+  assert.ok(g.p.x>e.x);
+});
+
+test('Landing on a foe starts combat. Movement, waiting and purchases are frozen',()=>{
   const g=enterLair0();
-  advance(g,40,RIGHT);
-  advance(g,40,RIGHT|JUMP);
-  assert.ok(g.p.y<foe(g).y-65);
-  assert.ok(g.p.x<foe(g).x);
+  advance(g,31,RIGHT);
+  advance(g,50,RIGHT|JUMP);
+  assert.ok(g.p.y<foe(g).y&&g.p.y>foe(g).y-17);
+  assert.ok(g.p.vy>0);
   assert.equal(g.battle.turn,1);
   g.gold=100;
   const before=structuredClone(g);
@@ -50,12 +79,36 @@ test('High jumps enter battle before passing a foe. Movement, waiting and purcha
   assert.equal(g.battle,null);
 });
 
-test('Even if the player reaches the gate early it cannot bypass any encounter',()=>{
+test('Dodging past foes leaves the gate locked without starting a distant battle',()=>{
   const g=enterLair0();
   g.p.x=gate(g);
-  tick(g,0);
+  g.p.y=208;
+  advance(g,60);
   assert.equal(g.cleared,0);
-  assert.equal(g.battle.index,0);
+  assert.equal(g.wait,0);
+  assert.equal(g.battle,null);
+  Object.assign(g.p,{x:g.enemies[1].x,y:g.enemies[1].y});
+  tick(g,0);
+  assert.equal(foe(g),g.enemies[1]);
+});
+
+test('The Slop King uses his larger body, excluding the sword and crown',()=>{
+  const g=create();
+  g.ow.lairs[0].sealed=g.ow.lairs[1].sealed=true;
+  tick(g,OW_SELECT_BASE+tileIndex(LAIR_DEFS[2].x,LAIR_DEFS[2].y));
+  tick(g,OW_DESCEND);
+  const king=g.enemies[0];
+  g.p.x=king.x-45;
+  tick(g,0);
+  assert.equal(g.battle,null);
+  // The high ledge passes through the crown but clears the body.
+  Object.assign(g.p,{x:king.x,y:king.y-60});
+  advance(g,10);
+  assert.equal(g.battle,null);
+  Object.assign(g.p,{x:king.x-35,y:king.y-58,floor:-1});
+  advance(g,10);
+  assert.equal(foe(g),king);
+  assert.ok(g.p.y<king.y-45);
 });
 
 test('One input resolves a single exchange, even when other commands arrive during animations',()=>{

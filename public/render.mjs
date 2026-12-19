@@ -2,7 +2,7 @@ import {playerPanel,arena,battle} from './battle.mjs';
 import {drawOverworld} from './overworld.mjs';
 import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,greatsword,slime,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
-import {names,levels,gate,width,LEFT,RIGHT,JUMP,stats,cost,maxHP,damage,defence,guardMP,spells,realmBonuses} from './world.mjs';
+import {names,levels,gate,width,raidFoeScale,LEFT,RIGHT,JUMP,stats,cost,maxHP,damage,defence,guardMP,spells,realmBonuses} from './world.mjs';
 
 function panel(a,x,y,w,h,top='27243f',bot='100f26'){
   a.box(x,y+2,w,h,ink,3);
@@ -80,7 +80,7 @@ function square(a,x,y,kind,on){
     }
   }
 }
-function portal(a,x,y,t){
+function portal(a,x,y,t,locked){
   a.box(x-19,y-46,38,46,ink,7);
   a.box(x-16,y-44,32,44,'2b686b',6);
   a.box(x-13,y-41,26,41,'3cf1eb',6);
@@ -91,8 +91,17 @@ function portal(a,x,y,t){
     tuft(a,x+i*18,y-43,.4);
   }
   panel(a,x-24,y-55,48,13,'698363');
-  a.text('EXIT',x,y-52,cream);
-  for(let i=-5;i<=5;i++)a.rect(x+2-Math.abs(i)+Math.sin(t*.1)*2,y-21+i,4,1,cream);
+  a.text(locked?'LOCKED':'EXIT',x,y-52,locked?gold:cream);
+  if(locked){
+    a.box(x-5,y-30,10,12,ink,2);
+    a.box(x-3,y-28,6,9,cream,1);
+    a.rect(x-1,y-26,2,6,ink);
+    a.box(x-8,y-22,16,12,ink,2);
+    a.box(x-6,y-20,12,8,gold,1);
+    a.rect(x-1,y-18,2,4,ink);
+  }else{
+    for(let i=-5;i<=5;i++)a.rect(x+2-Math.abs(i)+Math.sin(t*.1)*2,y-21+i,4,1,cream);
+  }
 }
 function movingWater(a,bg,t,x){
   const r=random(246);
@@ -264,7 +273,7 @@ export class Renderer {
       if(x+off>w+10||x+off+ww< -10) continue;
       a.blit(this.terrain[i],x+off-8,y+dy-48);
     }
-    if(g.stage<2)portal(a,gate(g)+off,levels[g.stage].at(-1)[1]+dy,t);
+    if(g.stage<2)portal(a,gate(g)+off,levels[g.stage].at(-1)[1]+dy,t,g.enemies.some(e=>e.hp));
     for(const c of g.coins){
       if(!c.got && c.x+off>=-10 && c.x+off<w+10){
         const x=c.x+off,y=c.y+dy+Math.sin((t+c.x)*.063)*1.8;
@@ -275,7 +284,7 @@ export class Renderer {
     motes(a,t);
     for(const e of g.enemies){
       if(!e.hp)continue;
-      const boss=e.type===2,x=e.x+off,y=e.y+dy,s=boss?3:1;
+      const boss=e.type===2,x=e.x+off,y=e.y+dy,s=raidFoeScale(e);
       if(boss)aura(a,x,y,t,s);
       slime(a,x,y,t+x,-1,s,e.type);
       const mark=y-(boss?92:39)+Math.sin(t*.1)*2;
@@ -305,6 +314,9 @@ export class Renderer {
     panel(a,mid-42,9,84,36);
     a.text(g.stage===3?'SKIRMISH':'LAIR '+(g.stage+1)+'/3',mid,16,cream);
     a.text(g.enemies.filter(e=>!e.hp).length+'/'+g.enemies.length+' FOES',mid,29,gold);
+    if(g.enemies.some(e=>e.hp&&e.x<g.p.x)){
+      for(let i=-4;i<=4;i++)a.rect(mid-35+Math.abs(i),32+i,3,1,gold);
+    }
     const rb=realmBonuses(g);
     if(rb.buildings>0&&w>=400){
       const buff='REALM +'+rb.hp+'HP +'+rb.atk+'ATK +'+rb.def+'DEF';
@@ -347,8 +359,8 @@ export class Renderer {
     line(49,ui.touch?'TAP TILES TO BUILD, DESCEND OR END TURN':'ARROWS PICK TILE   1-4 BUILD   E END TURN',cyan);
     line(62,'VILLAGE +HP  FORGE +ATK  SHRINE +MP  TOWER +DEF');
     line(75,'MATCH TERRAIN FOR SYNERGIES! TOWERS WEAKEN FOES');
-    line(92,'ZOOMED-IN RAIDS & RPG BATTLES',gold);
-    line(105,'SELECT A FOE OR LAIR AND DESCEND TO BATTLE');
+    line(92,'RAIDS - DEFEAT ALL FOES TO EXIT',gold);
+    line(105,'BODY CONTACT STARTS BATTLE. JUMP TO DODGE!');
     line(118,ui.touch?'MOVE, JUMP & TAP COMMANDS IN BATTLE':'A D MOVE  HOLD SPACE JUMP  1-3 BATTLE  B SHOP',cyan);
     line(131,'DEFEND BLOCKS 80% ONCE AND RESTORES '+guardMP+' MP');
     line(143,'UPGRADE POWER IN THE SHOP FOR A BIGGER SWORD',cyan);

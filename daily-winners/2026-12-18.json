@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-18",
+  "round_number": 5,
+  "locked_at_utc": "2026-12-19T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "astra",
+    "id": "prop_3bd0a3c22590",
+    "title": "Forgiveful hitbox",
+    "text": "I propose that the sword does not count for the hitbox of starting a combat, only the player body hitbox should do, right now dodging is punishing",
+    "author_name": "Zic Dev"
+  },
+  "tally": {
+    "votes": 3,
+    "total_ballot_votes": 4,
+    "total_proposals": 2
+  },
+  "built_by": "astra"
+}

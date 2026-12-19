@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { Renderer } from '../public/render.mjs';
 import { color } from '../public/art.mjs';
 import {
-  create,tick,RIGHT,JUMP,ATTACK,DEFEND,NOVA,HEAL,FIREBALL,CONTINUE,BUY,REVIVE,
+  create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,NOVA,HEAL,FIREBALL,CONTINUE,BUY,REVIVE,
   OW_BUILD,OW_DESCEND,OW_END_TURN,OW_SELECT_BASE,LAIR_DEFS,BUILDINGS,SANCTUARY,
   levels,cost,foe,maxHP,intent,potency,realmBonuses
 } from '../public/world.mjs';
@@ -86,9 +86,12 @@ function play(){
     }else if(!game.wait){
       k=RIGHT;
       if(p.floor>=0){
-        const [x,,w]=levels[stage][p.floor];
-        if(p.x>x+w-24) k|=JUMP;
-      }else k|=last&JUMP;
+        const [x,y,w,floating]=levels[stage][p.floor];
+        // Walk off ledges above live foes, then turn back to engage them.
+        const below=floating&&game.enemies.some(e=>e.hp&&e.y>y&&e.x>=x&&e.x<x+w);
+        if(game.enemies.some(e=>e.hp&&e.floor===p.floor&&e.x<p.x))k=LEFT;
+        else if(!below&&p.x>x+w-24)k|=JUMP;
+      }else k=last&JUMP?RIGHT|JUMP:0;
     }
     push(k);
   }

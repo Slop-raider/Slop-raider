@@ -253,12 +253,17 @@ function battleTick(g,key,emit){
     emit('turn');
   }
 }
+// Both sprites are anchored at the feet. Keep the knight's body independent
+// of the blade, cape and plume, and ignore decorative parts on slimes.
+const knightHalfWidth=7, knightHeight=24;
+const slimeHalfWidth=11, slimeHeight=17;
+export const raidFoeScale=e=>e.type===2?3:1;
 function encounter(g,emit){
-  // The proximity radius extends up the whole jump arc, including high ledges.
-  // Crossing the sentry's X also catches a player arriving from a respawn.
+  const p=g.p;
   const index=g.enemies.findIndex(e=>{
-    const radius=e.type===2?76:38;
-    return e.hp&&(Math.abs(g.p.x-e.x)<=radius||g.p.x>e.x);
+    const scale=raidFoeScale(e);
+    return e.hp>0 && Math.abs(p.x-e.x)<knightHalfWidth+slimeHalfWidth*scale
+      && p.y>e.y-slimeHeight*scale && p.y-knightHeight<e.y;
   });
   if(index<0)return false;
   g.battle={index,phase:'choose',turn:1,timer:0,turnRegen:0};
