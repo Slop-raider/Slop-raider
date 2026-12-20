@@ -1,3 +1,4 @@
+import {cube} from './voxels.mjs';
 import {playerPanel,arena,battle} from './battle.mjs';
 import {drawOverworld} from './overworld.mjs';
 import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,greatsword,slime,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
@@ -45,8 +46,7 @@ function ornament(a,cx,y,text){
   for(const d of [-1,1]){
     const x=cx+d*(w+10);
     a.line(x,y,x+d*36,y,'ce8549');
-    for(let i=-3;i<=3;i++)a.rect(x-3+Math.abs(i),y+i,7-2*Math.abs(i),1,gold);
-    a.rect(x-1,y-1,3,3,ink);
+    cube(a,x-2,y-2,5,gold);
     a.rect(x+d*41-1,y-1,3,3,gold);
   }
   for(let i=-1;i<=1;i++)for(let j=-1;j<=2;j++)a.text(text,cx+i,y-4+j,ink,1,'center',3);
@@ -160,16 +160,16 @@ export class Renderer {
       const base=218+Math.round((h-288)*.72);
       this.background(0,base,true);
       a.blit(this.bg.a,0,0,true);
-      const e=this.edge,scale=w>=500?3:w>=360||h>470?2:1.5;
-      const sx=Math.round(e*.37),tx=w-Math.round(e*(w<375?.48:.54));
+      const e=this.edge,scale=w>=500?3:h>=550?2.5:w>=360||h>470?2:1.5;
+      const sx=Math.round(e*(h>=550?.52:.37)),tx=w-Math.round(e*(w<375?.48:.54));
       a.blit(this.terrain[0],-24,base-48);
       a.blit(this.terrain[1],w-e-8,base-48);
       a.oval(sx,base+2,Math.round(scale*10),3,'201432');
       // Stand the blade upright beside the logo on compact screens.
       const upright=scale===3?w<650:w<378&&h<470;
-      hero(a,sx,base,t,1,scale,{angle:upright?-1.17:-.96});
-      a.oval(tx,base+2,Math.round(scale*13),3,'201432');
-      aura(a,tx,base,t,scale+.5);
+      hero(a,sx,base,t,1,scale,{angle:upright?-1.22:-.96});
+      a.oval(tx,base,Math.round(scale*13),4,'201432');
+      aura(a,tx,base-1,t,scale+.5);
       slime(a,tx,base,t,-1,scale+.5,2);
       embers(a,t,w*.18);
       const ly=Math.round((w<590?31:16)+(h-288)*.31);
@@ -179,7 +179,7 @@ export class Renderer {
         glint(a,cx+x*s,ly+y*s,3+Math.round(1.7*Math.sin(t*.07+i*3)));
       }
       const sub=ly+this.logo.h+10;
-      ornament(a,cx,sub,'STRATEGY + RPG');
+      ornament(a,cx,sub,'VOXEL EDITION');
       if(ui.mode==='title'){
         const by=sub+19+Math.round((h-288)*.085);
         action('start','START RAID',by);
@@ -285,16 +285,18 @@ export class Renderer {
     for(const e of g.enemies){
       if(!e.hp)continue;
       const boss=e.type===2,x=e.x+off,y=e.y+dy,s=raidFoeScale(e);
+      if(e.type!==3)a.oval(x,y,11*s,2,'19273a');
       if(boss)aura(a,x,y,t,s);
       slime(a,x,y,t+x,-1,s,e.type);
-      const mark=y-(boss?92:39)+Math.sin(t*.1)*2;
+      const mark=y-(boss?98:44)+Math.sin(t*.1)*2;
       a.box(x-5,mark,11,14,ink,2);
       a.text('!',x,mark+3,gold);
     }
+    if(p.floor>=0)a.oval(p.x+off,p.y+dy,9,2,'19273a');
     hero(a,p.x+off,p.y+dy,p.floor<0?t:p.vx?p.step:t,p.face,1,{
       moving:!!p.vx,air:p.floor<0,power:g.stats[1]
     });
-    for(const f of ui.particles)a.rect(f.x+off,f.y+dy,f.size,f.size,f.color);
+    for(const f of ui.particles)cube(a,f.x+off,f.y+dy,f.size,f.color);
     this.hud(ui,add);
     if(this.playerY>138&&!ui.toast&&((!g.stage && p.x<125&&g.time<240)||g.wait||(g.time<90 && g.stage>0))){
       const text=g.wait?(g.stage===3?'SKIRMISH WON!':'LAIR SEALED!'):g.stage===2?'DEFEAT THE KING':names[g.stage]+' ';

@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-19",
+  "round_number": 6,
+  "locked_at_utc": "2026-12-20T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "astra",
+    "id": "prop_463346d701d6",
+    "title": "Voxels",
+    "text": "Make the pixelart elements layered as 32x32x1 voxels?",
+    "author_name": "Dot-B121"
+  },
+  "tally": {
+    "votes": 7,
+    "total_ballot_votes": 7,
+    "total_proposals": 1
+  },
+  "built_by": "astra"
+}

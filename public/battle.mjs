@@ -1,3 +1,4 @@
+import {cube} from './voxels.mjs';
 import {ink,cream,gold,scenery,canopy,ground,hero,swordLength,slime,glint,coin,measure} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
 import {ATTACK,DEFEND,HEAL,FIREBALL,NOVA,spells,unavailable,
@@ -180,7 +181,8 @@ function slashFX(a,x,y,age,scale,length,angle){
     const u=x+(length-6)*scale,v=y;
     const dx=Math.cos(theta)*r,dy=Math.sin(theta)*r*.58;
     a.line(u+dx*.6,v+dy*.6,u+dx,v+dy,i%2?gold:cream,2);
-    glint(a,u+dx,v+dy,Math.round((9-n)*.45));
+    if(i%2)cube(a,u+dx,v+dy,Math.ceil((9-n)*.55),i%3?gold:cyan);
+    else glint(a,u+dx,v+dy,Math.round((9-n)*.45));
   }
 }
 export function battle(a,ui,add,scene){
@@ -217,7 +219,7 @@ export function battle(a,ui,add,scene){
   for(let i=0;i<24;i++)glint(a,(i*73+t*.21)%w,base-(i*33+t*.22)%(base-10),i%4?1:2);
   a.oval(hx,base+2,scale*10,3,'241c36');
   if(!win){
-    a.oval(ex,base+2,size*11,3,'241c36');
+    a.oval(ex,base,size*11,4,'241c36');
     if(boss)aura(a,ex,fy,enraged?t*2:t,size);
     if(!rush)slime(a,ex,fy,t,-1,size,e.type,flash);
   }else{

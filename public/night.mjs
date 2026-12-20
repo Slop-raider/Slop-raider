@@ -1,3 +1,4 @@
+import {cube} from './voxels.mjs';
 // The moonlit approach to the Slop King's citadel.
 import {Art,random,glint,cream,color,ground} from './art.mjs';
 
@@ -130,12 +131,9 @@ export function night(w,h,base,boss=false){
 }
 
 export function ledge(w,h,seed){
-  const a=ground(w,h,seed);
+  const a=ground(w,h,seed,false,true);
   const pal={
-    '11202e':'090c21','354048':'262143','3b4146':'262343','293748':'181934','2c3540':'201d39','49514e':'32284d',
-    '586058':'473661','464f4c':'3b2e53','212e3a':'100f28','68705c':'654474','283643':'231c3d',
-    '16242b':'120e2d','093c37':'141232','0c6837':'282159','45ab27':'594194','8add24':'9a58b2','cefa3d':'f693bd',
-    'bbef2d':'ffb5a7','134445':'181338','087052':'37205a','269b44':'633189','71c933':'ab438f','c8f343':'fc8aaf',
+    '134445':'181338','087052':'37205a','269b44':'633189','71c933':'ab438f','c8f343':'fc8aaf',
     '082435':'100e2b','0c4740':'191339','096446':'32205a','30a842':'533181','8fdb34':'a452a6'
   };
   const lookup=new Map(Object.entries(pal).map(([k,v])=>[color(k),color(v)]));
@@ -152,11 +150,15 @@ export function embers(a,t,n){
   }
 }
 export function aura(a,x,y,t,s){
-  for(let i=-12;i<=12;i++){
-    const l=(21-Math.abs(i)*.55)+Math.sin(i*42+t*.19)*4+Math.sin(i*9+t*.12)*3;
-    a.rect(x+(i-.5)*s,y-l*s,s,l*s,'bd134e');
-    a.rect(x+(i-.5)*s,y-(l-2)*s,s,(l-2)*s,'ff343e');
-    a.rect(x+(i-.5)*s,y-(l-5)*s,s,(l-5)*s,'ff8947');
-    if(i%3===0)a.rect(x+i*s,y-(l+3)*s,s*.65,s,'ff5753');
+  // Rising blocks of fire behind the crown, with smaller, faster sparks.
+  for(let i=-7;i<=7;i++){
+    const u=x+i*2*s;
+    const wave=Math.sin(i*42+t*.19)*3+Math.sin(i*9+t*.12)*3;
+    const h=Math.round((23-Math.abs(i)*1.1+wave)*s);
+    a.rect(u-s,y-h,2*s,h,'bc154a');
+    a.rect(u-s,y-h+3*s,2*s,h-4*s,'ff4536');
+    a.rect(u-s,y-h+8*s,2*s,h-10*s,'ff9a34');
+    const rise=(t*.24+(i+7)*9)%17;
+    cube(a,u,y-h-rise*s,Math.max(1,Math.round((1.7-rise/11)*s)),i%2?'ff6037':'ffbd48');
   }
 }

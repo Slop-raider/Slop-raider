@@ -309,7 +309,7 @@ test('HTTP and ballot contract including authenticated, ordered, verified grants
   }
   assert.deepEqual(await request('/health'),{status:200,data:{status:'ok',online_players:0}});
   assert.match((await request('/')).data,/src=".\/app.mjs"/);
-  for(const file of ['app','world','map','overworld','render','art','night','battle'])assert.equal((await request('/'+file+'.mjs')).status,200);
+  for(const file of ['app','world','map','overworld','render','art','pixels','voxels','island','night','battle'])assert.equal((await request('/'+file+'.mjs')).status,200);
   assert.equal((await request('/server.mjs')).status,404);
   const {data}=await request('/api/start',auth);
   assert.deepEqual(data.auth,auth);
