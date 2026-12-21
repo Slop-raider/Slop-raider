@@ -1,4 +1,5 @@
 // Fixed 60 Hz simulation. The server replays the same inputs for ballot rewards.
+import {PICK,rollRelics} from './relics.mjs';
 import {
   MAP_W,MAP_H,MAP_SIZE,SANCTUARY,LAIR_DEFS,BUILDINGS,REPAIR_COST,
   OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,
@@ -24,11 +25,11 @@ export const spells=[
 ];
 const actions=[ATTACK,DEFEND,...spells.map(s=>s.key)];
 export const validInput=k=>Number.isInteger(k)&&k>=0&&
-  (k<8||actions.includes(k)||k===CONTINUE||BUY.includes(k)||k===REVIVE||validOverworldInput(k));
+  (k<8||actions.includes(k)||k===CONTINUE||BUY.includes(k)||PICK.includes(k)||k===REVIVE||validOverworldInput(k));
 
 export const stats=['Health','Power','Armour'];
 export const cost=(g,i)=>12+g.stats[i]*8;
-export const maxHP=g=>100+12*(g.level-1)+20*g.stats[0]+realmBonuses(g).hp;
+export const maxHP=g=>100+12*(g.level-1)+20*g.stats[0]+realmBonuses(g).hp+40*(g.relics.heart||0);
 export const maxMP=g=>36+4*(g.level-1)+realmBonuses(g).mp;
 export function damage(g){
   const b=realmBonuses(g);
@@ -38,13 +39,28 @@ export function damage(g){
 export const defence=g=>g.stats[2]*3+realmBonuses(g).def;
 export const nextLevel=g=>10+10*g.level;
 export const guardMP=14;
+// Preview and resolve the same bundle of hits. On-hit bonuses apply to
+// echoes and counters too, but never recursively trigger more hits.
+export function strike(g,key){
+  const {fang=0,tap=0,bat=0,echo=0,star=0,sauce=0,mirror=0,boots=0,duck=0,pig=0}=g.relics;
+  const b=g.battle;
+  const sword=key===ATTACK,guard=key===DEFEND;
+  const hits=guard?mirror:sword?1+fang:1+echo;
+  const base=guard?(mirror?intent(g).power*mirror:0):
+    sword?damage(g)*hits:
+    damage(g)*(key===NOVA?4:2.1)*(1+realmBonuses(g).spellPct/100)*(1+.8*star)*(1+.5*echo);
+  const bonus=hits*(12*duck+pig*Math.min(25,Math.floor(g.gold/10)));
+  const boost=(1+.5*sauce)*(b?.turn===1?1+.35*boots:1)*(guard?1:1+(b?.charge||0));
+  return {
+    hits,total:Math.round((base+bonus)*boost),
+    heal:sword&&bat?Math.min(maxHP(g)-g.hp,hits*8*bat):0,
+    mana:sword&&tap?Math.min(maxMP(g)-g.mp,hits*5*tap):0
+  };
+}
 export function potency(g,key){
-  const b=realmBonuses(g);
-  const spellMult=1+b.spellPct/100;
   if(key===DEFEND)return Math.min(maxMP(g)-g.mp,guardMP);
-  if(key===HEAL)return Math.min(maxHP(g)-g.hp,Math.ceil(maxHP(g)*Math.min(.75,.45*spellMult)));
-  if(key===ATTACK)return damage(g);
-  return Math.round(damage(g)*(key===NOVA?4:2.1)*spellMult);
+  if(key===HEAL)return Math.min(maxHP(g)-g.hp,Math.ceil(maxHP(g)*Math.min(.75,.45*(1+realmBonuses(g).spellPct/100))));
+  return strike(g,key).total;
 }
 export const names=['Sunlit ruins','Ember falls','The Slop King','Skirmish'];
 export const levels=[
@@ -91,7 +107,7 @@ function enter(g,stage,customEnemies=null) {
   g.last=0;
   g.battle=null;
   const platforms=levels[stage];
-  g.p={x:48,y:platforms[0][1],vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,step:0};
+  g.p={x:48,y:platforms[0][1],vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,airJumps:0,step:0};
   g.enemies=customEnemies||spawns[stage].map(([floor,dx,type,name,hp,power,reward])=>{
     const [x,y]=platforms[floor];
     return {x:x+dx,y,floor,type,name,hp,max:hp,power,reward,weakened:false};
@@ -125,12 +141,12 @@ function enterSkirmish(g,unit,emit){
   enter(g,3,enemies);
   emit('descend');
 }
-export function create(){
+export function create(seed=1){
   const ow=createOverworld();
   const g={view:'overworld',stage:0,hp:100,mp:36,level:1,exp:0,gold:35,score:0,coinsTaken:0,
     cleared:0,over:'',stats:[0,0,0],kills:0,deaths:0,ow,raid:null,
-    time:0,wait:0,last:0,battle:null,p:{x:48,y:216,vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,step:0},
-    enemies:[],coins:[]};
+    time:0,wait:0,last:0,battle:null,p:{x:48,y:216,vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,airJumps:0,step:0},
+    seed,relics:{},offer:null,enemies:[],coins:[]};
   return g;
 }
 const approach=(a,b,d)=>a+Math.sign(b-a)*Math.min(d,Math.abs(b-a));
@@ -152,7 +168,8 @@ export function intent(g){
   const [name,multiplier]=pattern[(g.battle.turn-1)%pattern.length];
   const rage=e.type===2&&e.hp<=e.max/2;
   const base=(e.power+(rage?16:0))*multiplier;
-  return {name,power:base?Math.max(1,base-defence(g)):0,heavy:multiplier>1};
+  const hit=Math.max(1,base-defence(g))+10*(g.relics.sauce||0);
+  return {name,power:base?Math.round(hit*(1+.3*(g.relics.star||0))):0,heavy:multiplier>1};
 }
 export function unavailable(g,key){
   const s=spells.find(s=>s.key===key);
@@ -163,6 +180,20 @@ export function unavailable(g,key){
 function lose(g){
   g.over='lost';
   g.deaths++;
+}
+function draft(g,emit){
+  rollRelics(g);
+  emit('draft');
+}
+function takeRelic(g,keys,emit){
+  const id=g.offer[PICK.indexOf(keys)];
+  if(!id)return;
+  const hp=maxHP(g);
+  g.relics[id]=(g.relics[id]||0)+1;
+  g.hp+=maxHP(g)-hp;
+  g.offer=null;
+  if(g.view==='overworld'&&g.ow.banner)g.ow.banner.relic=id;
+  emit('relic',0,0,id);
 }
 function clear(g,emit){
   if(g.raid?.kind==='unit'){
@@ -204,7 +235,7 @@ function battleTick(g,key,emit){
     // End even an airborne encounter safely on the defeated sentry's ledge.
     const p=g.p;
     Object.assign(p,{x:Math.max(p.x,e.x-28),y:e.y,floor:e.floor,save:e.floor,
-      vx:0,vy:0,buffer:0,grace:6});
+      vx:0,vy:0,buffer:0,grace:6,airJumps:0});
     g.battle=null;
     g.last=0;
     if(g.raid?.kind==='unit'&&g.enemies.every(en=>!en.hp)){
@@ -212,6 +243,7 @@ function battleTick(g,key,emit){
       return;
     }
     emit('return');
+    if(b.levelUp)draft(g,emit);
     return;
   }
   if(b.phase==='choose'){
@@ -219,7 +251,10 @@ function battleTick(g,key,emit){
     b.phase='hero';
     b.command=key;
     b.intent=intent(g); // A change of boss phase never changes an announced move.
-    b.amount=potency(g,key);
+    b.strike=key===HEAL?null:strike(g,key);
+    b.amount=key===DEFEND||key===HEAL?potency(g,key):b.strike.total;
+    if(key===DEFEND)b.charge=(b.charge||0)+(g.relics.drum||0);
+    else if(key!==HEAL)b.charge=0;
     g.mp-=spells.find(s=>s.key===key)?.cost??0;
     b.timer=0;
     emit('command',0,0,key);
@@ -230,7 +265,11 @@ function battleTick(g,key,emit){
     if(b.phase==='hero'){
       if(b.command===DEFEND)g.mp+=b.amount;
       else if(b.command===HEAL)g.hp+=b.amount;
-      else e.hp=Math.max(0,e.hp-b.amount);
+      if(b.strike){
+        e.hp=Math.max(0,e.hp-b.strike.total);
+        g.hp+=b.strike.heal;
+        g.mp+=b.strike.mana;
+      }
       emit('impact',0,0,b.command);
     }else{
       g.hp=Math.max(0,g.hp-b.hit);
@@ -266,7 +305,7 @@ function encounter(g,emit){
       && p.y>e.y-slimeHeight*scale && p.y-knightHeight<e.y;
   });
   if(index<0)return false;
-  g.battle={index,phase:'choose',turn:1,timer:0,turnRegen:0};
+  g.battle={index,phase:'choose',turn:1,timer:0,turnRegen:0,charge:0};
   emit('encounter');
   return true;
 }
@@ -371,6 +410,7 @@ export function tick(g,keys,emit=noop) {
     }
     return;
   }
+  if(g.offer)return takeRelic(g,keys,emit);
   if(g.view==='overworld')return overworldTick(g,keys,emit);
   if(g.battle)return battleTick(g,keys,emit);
   if(g.wait){
@@ -381,6 +421,7 @@ export function tick(g,keys,emit=noop) {
       g.hp=maxHP(g);
       g.mp=maxMP(g);
       emit('ow_return');
+      draft(g,emit);
     }
     return;
   }
@@ -404,10 +445,11 @@ export function tick(g,keys,emit=noop) {
   const dir=!!(keys&RIGHT)-!!(keys&LEFT);
   p.vx=approach(p.vx,dir*topSpeed,dir ? .42 : .5);
   if(dir)p.face=dir;
-  if(p.floor>=0) p.grace=6;
+  if(p.floor>=0){p.grace=6;p.airJumps=0;}
   else if(p.grace) p.grace--;
   if(press&JUMP) p.buffer=7;
-  if(p.buffer && p.grace){
+  if(p.buffer && (p.grace||p.airJumps<(g.relics.boots||0))){
+    if(!p.grace)p.airJumps++;
     p.vy=bonus.speedPct>=10?-6.02:-5.85;
     p.buffer=p.grace=0;
     emit('jump',p.x,p.y);

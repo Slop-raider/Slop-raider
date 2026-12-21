@@ -1,4 +1,5 @@
 import {cube} from './voxels.mjs';
+import {drawRelics} from './relic-art.mjs';
 import {playerPanel,arena,battle} from './battle.mjs';
 import {drawOverworld} from './overworld.mjs';
 import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,greatsword,slime,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
@@ -179,7 +180,7 @@ export class Renderer {
         glint(a,cx+x*s,ly+y*s,3+Math.round(1.7*Math.sin(t*.07+i*3)));
       }
       const sub=ly+this.logo.h+10;
-      ornament(a,cx,sub,'VOXEL EDITION');
+      ornament(a,cx,sub,'RELIC HUNT');
       if(ui.mode==='title'){
         const by=sub+19+Math.round((h-288)*.085);
         action('start','START RAID',by);
@@ -201,16 +202,23 @@ export class Renderer {
       }
       battle(a,ui,add,this.arena);
     }else this.play(ui,add);
+    if(ui.mode==='relics'||(ui.mode==='play'&&ui.g.offer)){
+      this.buttons=[];
+      drawRelics(a,ui,add,smallButton,ornament);
+      return a;
+    }
     if(ui.mode==='guide')this.guide(ui,add);
     if(ui.mode==='shop')this.shop(ui,add);
     if(['paused','won','lost'].includes(ui.mode)){
       const pause=ui.mode==='paused',win=ui.mode==='won';
       a.shade(0,0,w,h,.58);
-      panel(a,cx-133,cy-101,266,202);
-      a.text(pause?'PAUSED':win?'RAID COMPLETE!':'YOU DIED',cx,cy-84,win||pause?gold:cherry,2);
-      a.text('SCORE '+ui.g.score+'   BEST '+ui.best,cx,cy-59,cream);
+      panel(a,cx-133,cy-124,266,244);
+      a.text(pause?'PAUSED':win?'RAID COMPLETE!':'YOU DIED',cx,cy-109,win||pause?gold:cherry,2);
+      a.text('SCORE '+ui.g.score+'   BEST '+ui.best,cx,cy-86,cream);
+      const count=Object.values(ui.g.relics).reduce((a,b)=>a+b,0);
+      smallButton(a,ui,add,'relics','MY RELICS  '+count,cx,cy-70,148);
       if(pause){
-        const shop=!ui.g.battle&&!ui.g.wait;
+        const shop=!ui.g.battle&&!ui.g.wait&&!ui.g.offer;
         smallButton(a,ui,add,'guide','HOW TO PLAY',shop?cx-60:cx,cy-38);
         if(shop)smallButton(a,ui,add,'shop','GOLD SHOP',cx+60,cy-38);
       }else{
@@ -218,14 +226,14 @@ export class Renderer {
         const reward=ui.g.enemies[0]?.reward??100;
         a.text(win?'SLOP KING  +'+reward+' EXP  +'+reward+' GOLD':'RETURN TO OVERWORLD WITH STATS',cx,cy-22,lilac);
       }
-      const canRetreat=pause&&ui.g.view==='raid'&&!ui.g.battle&&!ui.g.wait;
+      const canRetreat=pause&&ui.g.view==='raid'&&!ui.g.battle&&!ui.g.wait&&!ui.g.offer;
       action('retry',pause?'RESUME':win?'RAID AGAIN':'REVIVE',cy+1);
       if(canRetreat){
         smallButton(a,ui,add,'retreat','OVERWORLD',cx-60,cy+53);
         smallButton(a,ui,add,'menu','MAIN MENU',cx+60,cy+53);
       }else smallButton(a,ui,add,'menu','MAIN MENU',cx,cy+53);
-      if(ui.offline)a.text('LOCAL PLAY - BALLOT OFFLINE',cx,cy+86,lilac);
-      else if(ui.toast?.endsWith('EARNED'))a.text(ui.toast,cx,cy+86,gold);
+      if(ui.offline)a.text('LOCAL PLAY - BALLOT OFFLINE',cx,cy+96,lilac);
+      else if(ui.toast?.endsWith('EARNED'))a.text(ui.toast,cx,cy+96,gold);
     }
     if(['guide','shop'].includes(ui.mode))return a;
     if(ui.mode==='play'&&ui.g.battle){
@@ -244,7 +252,7 @@ export class Renderer {
       right-=29;
     }
     if(ui.toast&&ui.mode==='play'&&this.playerY>135){
-      const width=measure(ui.toast)+20,top=ui.g.stage===2?76:61;
+      const width=measure(ui.toast)+20,top=ui.g.view==='overworld'&&ui.g.ow.banner?108:ui.g.stage===2?76:61;
       panel(a,cx-Math.round(width/2),top,width,21);
       a.text(ui.toast,cx,top+7,gold);
     }
@@ -365,7 +373,7 @@ export class Renderer {
     line(105,'BODY CONTACT STARTS BATTLE. JUMP TO DODGE!');
     line(118,ui.touch?'MOVE, JUMP & TAP COMMANDS IN BATTLE':'A D MOVE  HOLD SPACE JUMP  1-3 BATTLE  B SHOP',cyan);
     line(131,'DEFEND BLOCKS 80% ONCE AND RESTORES '+guardMP+' MP');
-    line(143,'UPGRADE POWER IN THE SHOP FOR A BIGGER SWORD',cyan);
+    line(143,'LEVEL UP OR CLEAR A RAID TO PICK 1 OF 3 RELICS',cyan);
     line(158,'ABILITIES (BOOSTED BY SHRINES)',gold);
     spells.forEach((s,i)=>{
       const yy=y+170+i*11;
@@ -373,7 +381,7 @@ export class Renderer {
       a.text(s.cost+' MP',cx-20,yy,cyan);
       a.text(['HEAL 45%+ HP','2.1X+ DMG','4X+ DMG'][i],cx+116,yy,cream,1,'right');
     });
-    line(205,'SEAL LAIRS FOR BLESSINGS & OPEN THE CITADEL',gold);
+    line(205,'RELICS STACK THIS RUN. SEE THEM IN PAUSE OR I',gold);
     line(217,'SEAL LAIR 1 FOR A VOTE / SLOP KING FOR AN IDEA',cyan);
     smallButton(a,ui,add,'back','BACK',cx,y+234);
   }

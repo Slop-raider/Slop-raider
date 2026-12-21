@@ -1,4 +1,5 @@
 import {Renderer} from './render.mjs';
+import {PICK,rollRelics,relics} from './relics.mjs';
 import {create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,CONTINUE,BUY,REVIVE,
   OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_DEMOLISH,OW_RETREAT,OW_SELECT_BASE,
   MAP_W,canDescend,canRepair,spells,unavailable,foe} from './world.mjs';
@@ -45,16 +46,24 @@ function sync({auth,progress}){
   if(progress)try {window.parent?.SlopBallot?.syncProgress(progress);}catch{}
 }
 let run;
+function seedRun(seed=Math.floor(Math.random()*4294967296)){
+  ui.g.seed=seed;
+  if(ui.g.offer){
+    rollRelics(ui.g);
+    effect('draft');
+  }
+}
 async function connect(s){
   try{
-    const {key,auth,progress}=await post('start',read(authKey,{}));
+    const {key,auth,progress,seed}=await post('start',read(authKey,{}));
     if(s!==run)return;
+    seedRun(seed);
     sync({auth,progress});
     s.key=key;
     if(s.inputs.length>=120||s.urgent)flush(s);
   }catch(err){
     console.warn('Local play',err.message);
-    if(s===run)ui.offline=true;
+    if(s===run){ui.offline=true;seedRun();}
     s.offline=true;
     s.inputs=[];
   }
@@ -130,6 +139,20 @@ function effect(type,x,y,value){
       [523,659,784,1047].forEach((n,i)=>tone(n,n,.25,i*.075));return;
     case 'return':
       reset();status.textContent='Raiding';return;
+    case 'draft':
+      reset();ui.slot=0;
+      status.textContent='Choose a relic. '+ui.g.offer.map(id=>relics[id].name).join(', ');
+      if(ui.g.offer.length)[523,784,1047].forEach((n,i)=>tone(n,n,.26,i*.07,'triangle',.13));
+      return;
+    case 'relic':{
+      reset();
+      const name=relics[value].name+' x'+ui.g.relics[value];
+      if(ui.g.view==='overworld'&&ui.g.ow.banner){
+        status.textContent=name;
+      }else notify(name);
+      tone(523,1047,.18);tone(1319,1568,.3,.13);
+      return;
+    }
     case 'upgrade':tone(440,880,.2);tone(880,1320,.22,.11);return;
     case 'jump':tone(230,670,.18);break;
     case 'land':tone(110,62,.07,0,'triangle');break;
@@ -150,7 +173,7 @@ function effect(type,x,y,value){
       [659,523,392,262].forEach((n,i)=>tone(n,n,.14,i*.05));
       status.textContent='Raiding';return;
     case 'ow_return':
-      reset();ui.particles=[];ui.toast='';
+      reset();ui.particles=[];if(!ui.toast?.endsWith('EARNED'))ui.toast='';
       [392,523,659,784].forEach((n,i)=>tone(n,n,.14,i*.05));
       status.textContent='Overworld';return;
   }
@@ -191,12 +214,16 @@ function mode(next){
   reset();
   ui.mode=next;
   status.textContent={title:'Slop Raider',play:ui.g?.view==='overworld'?'Overworld':'Raiding',
-    paused:'Paused',shop:'Gold shop',guide:'How to play',lost:'Raid over',won:'Raid complete'}[next];
+    paused:'Paused',shop:'Gold shop',guide:'How to play',relics:'My relics',lost:'Raid over',won:'Raid complete'}[next];
+  if(next==='relics'){
+    const list=Object.entries(ui.g.relics).map(([id,n])=>relics[id].name+' x'+n+'. '+relics[id].lines(n).join(' '));
+    status.textContent=list.length?'My relics. '+list.join(' '):'No relics yet. Level up or clear a raid to choose one.';
+  }
 }
 function start(){
   window.focus();
   ui.offline=false;
-  ui.particles=[];ui.g=create();ui.shake=0;ui.toast='';
+  ui.particles=[];ui.g=create(null);ui.shake=0;ui.toast='';
   mode('play');
   renderer.camera=0;
   run={frame:0,inputs:[]};
@@ -210,6 +237,21 @@ function notify(text){
 }
 function activate(id){
   unlock();
+  if(id==='relics'){
+    ui.back=ui.mode;ui.page=0;mode('relics');flush(run,true);return;
+  }
+  if(ui.mode==='relics'){
+    if(id==='back')mode(ui.back);
+    if(id==='prev'||id==='next'){
+      const pages=Math.ceil(Object.keys(ui.g.relics).length/4);
+      if(pages>1)ui.page=(ui.page+pages+(id==='prev'?-1:1))%pages;
+    }
+    return;
+  }
+  if(ui.mode==='play'&&ui.g.offer){
+    if(id.startsWith('pick')&&ui.g.offer.length)simulate(PICK[Number(id.at(-1))]);
+    return;
+  }
   if(ui.mode==='play'&&ui.g.view==='overworld'){
     if(id.startsWith('tile')){
       const idx=Number(id.slice(4));
@@ -267,6 +309,23 @@ window.addEventListener('keydown',e=>{
   if(e.repeat)return;
   unlock();
   const digit=code.startsWith('Digit')?Number(code.slice(5))-1:-1;
+  if(ui.mode==='relics'){
+    if(code==='ArrowLeft'||code==='KeyA')activate('prev');
+    if(code==='ArrowRight'||code==='KeyD')activate('next');
+    if(['Escape','KeyI','Enter','Space'].includes(code))activate('back');
+    return;
+  }
+  if(code==='KeyI'&&['play','paused','won','lost'].includes(ui.mode))return activate('relics');
+  if(ui.mode==='play'&&ui.g.offer){
+    if(code==='KeyM')activate('sound');
+    if(PICK[digit])activate('pick'+digit);
+    else if(code==='Enter'||code==='Space')activate('pick'+ui.slot);
+    else if(['ArrowLeft','ArrowUp','KeyA','KeyW','ArrowRight','ArrowDown','KeyD','KeyS'].includes(code)){
+      ui.slot=(ui.slot+(['ArrowLeft','ArrowUp','KeyA','KeyW'].includes(code)?2:1))%3;
+      tone(460,560,.06);
+    }
+    return;
+  }
   const b=ui.mode==='play'&&ui.g.battle;
   const ow=ui.mode==='play'&&ui.g.view==='overworld';
   const backToCommands=code==='Escape'&&ui.magic&&b?.phase==='choose';
@@ -359,6 +418,9 @@ function updateButtons(){
       if(id.startsWith('command')){
         b.onpointermove=()=>{ui.cursor=Number(id.at(-1));};
       }
+      if(id.startsWith('pick')){
+        b.onpointermove=()=>{ui.slot=Number(id.at(-1));};
+      }
       b.onpointerleave=()=>{if(ui.hover===id)ui.hover='';};
       b.onpointerdown=e=>{
         e.preventDefault();
@@ -382,7 +444,7 @@ function step(){
   ui.t++;
   if(ui.t>=ui.expires)ui.toast='';
   if(ui.mode!=='play')return;
-  if(ui.g.view==='overworld'||ui.g.battle){
+  if(ui.g.offer||ui.g.view==='overworld'||ui.g.battle){
     const k=pending.length?pending.shift():0;
     simulate(k);
     return;
@@ -404,7 +466,7 @@ function simulate(k){
   tick(g,k,effect);
   if(!run.offline){
     run.inputs.push(k);
-    if(g.cleared!==cleared||g.over)flush(run,true);
+    if(g.cleared!==cleared||g.over||PICK.includes(k))flush(run,true);
     else if(run.inputs.length>=120)flush(run);
   }
   if(g.score>ui.best){ui.best=g.score;save(bestKey,ui.best);}

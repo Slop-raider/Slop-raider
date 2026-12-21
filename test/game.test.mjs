@@ -1,3 +1,4 @@
+import {PICK} from '../public/relics.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
@@ -35,12 +36,13 @@ const buildPlan=[
   [4,2,2], // Sacred Shrine (by Forest)
 ];
 
-function play(){
-  const game=create(), inputs=[];
+function play(seed=1){
+  const game=create(seed), inputs=[];
   const push=k=>{inputs.push(k);tick(game,k);};
   let skirmished=false;
 
   while(!game.over && inputs.length<14000){
+    if(game.offer){push(PICK[0]);continue;}
     if(game.view==='overworld'){
       // 1. Execute strategic builds whenever affordable
       const nextBuild=buildPlan.find(([x,y,type])=>!buildingAt(game.ow,x,y)&&canBuild(game,x,y,type));
@@ -102,6 +104,10 @@ test('A complete ActRaiser overworld + zoomed-in raid can be won and replayed de
   const {game,inputs}=play();
   assert.equal(game.over,'won');
   assert.equal(game.cleared,3);
+  assert.equal(game.offer,null);
+  const picks=inputs.filter(key=>PICK.includes(key)).length;
+  assert.ok(picks>=3);
+  assert.equal(Object.values(game.relics).reduce((sum,n)=>sum+n,0),picks);
   assert.ok(game.kills>=12);
   assert.ok(game.ow.buildings.length>=5);
   assert.ok(realmBonuses(game).synergies>=4);
@@ -200,9 +206,11 @@ test('Power extends the greatsword in raids and the shop, and attacks reach the 
 });
 
 test('Render overworld, skirmishes, battle menus, and overlays with opaque pixels and controls in bounds',()=>{
-  const {game,inputs}=play();
+  // Keep a build that needs all five moves, including Heal, for frame coverage.
+  const seed=29;
+  const {game,inputs}=play(seed);
   const states=[];
-  const g=create();
+  const g=create(seed);
   for(const key of inputs){
     tick(g,key);
     const b=g.battle;
@@ -309,9 +317,10 @@ test('HTTP and ballot contract including authenticated, ordered, verified grants
   }
   assert.deepEqual(await request('/health'),{status:200,data:{status:'ok',online_players:0}});
   assert.match((await request('/')).data,/src=".\/app.mjs"/);
-  for(const file of ['app','world','map','overworld','render','art','pixels','voxels','island','night','battle'])assert.equal((await request('/'+file+'.mjs')).status,200);
+  for(const file of ['app','world','map','overworld','render','art','pixels','voxels','island','night','battle','relics','relic-art'])assert.equal((await request('/'+file+'.mjs')).status,200);
   assert.equal((await request('/server.mjs')).status,404);
   const {data}=await request('/api/start',auth);
+  assert.ok(Number.isInteger(data.seed)&&data.seed>=0&&data.seed<=0xffffffff);
   assert.deepEqual(data.auth,auth);
   assert.deepEqual(calls[1].body,auth);
   assert.equal((await request('/health')).data.online_players,1);
@@ -319,10 +328,10 @@ test('HTTP and ballot contract including authenticated, ordered, verified grants
   const input=(inputs,frame=0)=>request('/api/input',{frame,inputs,key});
   assert.equal((await input([32769])).status,400);
   assert.equal((await input([1],3)).status,409);
-  const {inputs}=play();
+  const {inputs}=play(data.seed);
   assert.equal((await input(inputs.slice(0,1000))).status,409);
   assert.equal((await input(Array(3601).fill(0))).status,400);
-  async function replayRaid(key){
+  async function replayRaid(key,inputs){
     const rewards=[];
     let progress;
     for(let frame=0;frame<inputs.length;frame+=120){
@@ -336,7 +345,7 @@ test('HTTP and ballot contract including authenticated, ordered, verified grants
     }
     return {rewards,progress};
   }
-  const result=await replayRaid(key);
+  const result=await replayRaid(key,inputs);
   assert.deepEqual(result.rewards,['Vote','Idea']);
   assert.equal((await input(inputs.slice(0,120))).status,409);
   assert.equal((await request('/health')).data.online_players,0);
@@ -348,7 +357,7 @@ test('HTTP and ballot contract including authenticated, ordered, verified grants
   const again=await request('/api/start',auth);
   now+=60000;
   assert.equal((await input([RIGHT])).status,401);
-  const replay=await replayRaid(again.data.key);
+  const replay=await replayRaid(again.data.key,play(again.data.seed).inputs);
   assert.deepEqual(replay.rewards,[]);
   assert.deepEqual(replay.progress,{votes:1});
   assert.ok(calls.every(c=>c.options.headers['X-Internal-Token']===token));

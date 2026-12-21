@@ -1,8 +1,9 @@
 import {cube} from './voxels.mjs';
+import {relicIcon} from './relic-art.mjs';
 import {ink,cream,gold,scenery,canopy,ground,hero,swordLength,slime,glint,coin,measure} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
 import {ATTACK,DEFEND,HEAL,FIREBALL,NOVA,spells,unavailable,
-  maxHP,maxMP,nextLevel,foe,intent,potency,actionFrames,realmBonuses} from './world.mjs';
+  maxHP,maxMP,nextLevel,foe,intent,potency,strike,actionFrames,realmBonuses} from './world.mjs';
 
 const cyan='66f7fa',pink='ff6582',green='8ef989',muted='9ba8da';
 
@@ -103,16 +104,24 @@ function message(a,ui,selected,x,y,w,h){
   frame(a,x,y,w,h);
   a.text(title,cx,mid-32,color,measure(title,2)>w-18?1:2);
   a.rect(x+13,mid-11,w-26,1,'5a609a');
-  const amount=choosing?potency(g,key):b.amount;
+  const amount=choosing&&key?potency(g,key):b.amount;
+  const attack=choosing?(key&&key!==HEAL?strike(g,key):null):b.strike;
+  const guard=key===DEFEND&&(attack?.hits||g.relics.drum);
   const line=enemy?b.intent.name:problem||(
+    guard?'Block 80%  +'+amount+' MP':
     key===DEFEND?'Block 80% this turn':
     key===HEAL?'Restore '+amount+' HP':
+    attack?.hits>1?attack.hits+' hits / '+amount+' DMG':
     key?'Deal '+amount+' damage':
     selected?.name==='Back'?'Return to commands':'Spend MP on magic');
   a.text(line,cx,mid-1,problem?pink:cream);
+  const charge=b.charge+(choosing&&key===DEFEND?g.relics.drum||0:0);
   const detail=enemy?(b.hit?b.hit+' damage':'No damage'):
+    guard?[attack.total?attack.total+' counter':'',charge?'+'+charge*100+'% next':''].filter(Boolean).join('  '):
     key===DEFEND?(amount?'Recover '+amount+' MP':'MP full'):
     problem?'Choose another spell':
+    attack?.heal||attack?.mana?[attack.heal?'+'+attack.heal+' HP':'',attack.mana?'+'+attack.mana+' MP':''].join('  '):
+    charge?'Charged +'+charge*100+'%':
     choosing&&b.turnRegen?'Shrine +'+b.turnRegen+' MP':
     choosing?(ui.touch?'Tap to choose':'Arrows + Enter'):'';
   a.text(detail,cx,mid+16,gold);
@@ -129,13 +138,34 @@ function victory(a,ui,add,x,y,w,h){
   a.box(cx-58,mid+14,116,24,ink);
   a.box(cx-56,mid+15,112,20,ui.hover==='continue'?'ff9735':'e65329');
   a.rect(cx-54,mid+15,108,1,gold);
-  a.text('CONTINUE',cx,mid+22,cream,1,'center',2);
-  add('continue','Continue',[cx-58,mid+12,116,28]);
+  const label=b.levelUp?'PICK RELIC':'CONTINUE';
+  a.text(label,cx,mid+22,cream,1,'center',2);
+  add('continue',label==='CONTINUE'?'Continue':'Pick a relic',[cx-58,mid+12,116,28]);
 }
 function popup(a,x,y,label,c){
   const w=measure(label,2);
   a.box(x-w/2-5,y-4,w+10,22,ink,3);
   a.text(label,x,y,c,2);
+}
+function relicFX(a,g,age,x,tx,y){
+  const {hits}=g.battle.strike;
+  // Ducks follow separate arcs for each hit, meeting at the impact frame.
+  const ducks=Math.min(12,hits*(g.relics.duck||0));
+  if(age<18){
+    for(let i=0;i<ducks;i++){
+      const f=Math.max(0,(age-i)/(16-i));
+      const height=26+12*(i%4);
+      relicIcon(a,'duck',x+18+(tx-x-18)*f,y-height*Math.sin(f*Math.PI)+i%3*9,ducks>3?1:2);
+    }
+  }
+  if(age>=11&&age<25){
+    for(let i=1;i<Math.min(hits,8);i++){
+      const angle=i*2.4,r=12+(age-11)*2;
+      const u=tx+Math.sin(angle)*r,v=y+Math.cos(angle)*r;
+      a.line(u-12,v+12,u+12,v-12,i%2?cyan:gold,3);
+      glint(a,u,v,5);
+    }
+  }
 }
 function spellFX(a,t,key,x,y,tx,ty){
   const f=Math.min(1,t/16);
@@ -210,7 +240,7 @@ export function battle(a,ui,add,scene){
   const angle=rest*(1-swing)-windup*.15+swing*Math.min(.16,(age-16)*.05);
   const hx=x-4*scale*windup+swing*(2*dx-(length+5)*scale)-(rush&&hit?7:0);
   const hy=base+4*windup-swing*8;
-  const flash=hit&&acting&&k!==HEAL&&k!==DEFEND;
+  const flash=hit&&acting&&b.strike?.total>0;
   const ex=tx-(rush?dive*(2*dx-22*scale):0)+(flash?6:0);
   const fy=base-(rush?dive*28:0);
   a.blit(bg.a,0,0,true);
@@ -248,11 +278,18 @@ export function battle(a,ui,add,scene){
     a.oval(u,base-34,17,29,'2d70ea');a.oval(u,base-34,13,26,cyan);
     a.sprite(u-11,base-45,icons[1],palette,2);
   }
+  if(acting&&b.strike?.hits)relicFX(a,g,age,x,tx,base-36);
+  if(choosing&&b.charge){
+    for(let i=0;i<6;i++)glint(a,x+Math.sin(i*7+t*.03)*26,base-(i*11+t*.65)%63,2,gold);
+  }
   if(age>=16){
     const self=k===HEAL||k===DEFEND;
     const yy=base-60-(age-16);
     if(enemy&&b.hit)popup(a,x,yy,'-'+b.hit,pink);
     if(acting)popup(a,self?x:tx,yy,(self?'+':'-')+b.amount,self?green:cream);
+    if(acting&&k===DEFEND&&b.strike.total)popup(a,tx,yy,'-'+b.strike.total,gold);
+    if(acting&&b.strike?.heal)popup(a,x,yy,'+'+b.strike.heal,green);
+    if(acting&&b.strike?.mana)popup(a,x,yy+24,'+'+b.strike.mana,cyan);
   }
   if(ui.mode!=='play')return;
   const pw=Math.min(155,Math.floor((w-58)/2));

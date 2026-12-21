@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-20",
+  "round_number": 7,
+  "locked_at_utc": "2026-12-21T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "astra",
+    "id": "prop_12606f390d51",
+    "title": "Give every run a different playstyle",
+    "text": "After completing a level, let players choose between three randomly generated upgrades. Some should be powerful, some ridiculous, and some come with unexpected downsides.\n\nAllow upgrades to stack and interact with each other, creating increasingly chaotic combinations.\n\nThe goal is to make every run feel different and occasionally let players become ridiculously overpowered.",
+    "author_name": "Dot-80E5"
+  },
+  "tally": {
+    "votes": 1,
+    "total_ballot_votes": 1,
+    "total_proposals": 1
+  },
+  "built_by": "astra"
+}

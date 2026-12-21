@@ -1,3 +1,4 @@
+import {relics} from './relics.mjs';
 import {miniature} from './island.mjs';
 import {cube} from './voxels.mjs';
 import {ink,cream,gold,glint,coin,slime,measure,random} from './art.mjs';
@@ -343,7 +344,7 @@ function drawActionContent(a,ui,add,px,py,pw,ph,compact){
     const label=locked?'SEAL 2 LAIRS FIRST':info.kind==='unit'?'DESCEND & FIGHT':'DESCEND & RAID';
     btn(a,ui,play?add:()=>{},'ow_descend',label,px+7,by,pw-14,bh,{disabled:locked,primary:!locked,small:compact});
     if(!compact){
-      a.text('PLATFORM + RPG BATTLE',px+pw/2,by+bh+10,cyan);
+      a.text(desc?.lair?.id===2?'FINAL BATTLE':'WIN A RELIC',px+pw/2,by+bh+10,cyan);
       a.text('FULL HP/MP + REALM BUFFS',px+pw/2,by+bh+22,gold);
     }else{
       a.text(info.line2,px+pw/2,by+bh+5,gold);
@@ -455,10 +456,12 @@ export function drawOverworld(a,ui,add){
 
   // Celebratory banner when returning from a Lair or Skirmish victory
   if(ow.banner&&ui.mode==='play'){
-    const bw=Math.min(w-24,274),bh=46,bx=Math.round((w-bw)/2),by=44;
+    const id=ow.banner.relic;
+    const bw=Math.min(w-24,274),bh=id?59:46,bx=Math.round((w-bw)/2),by=44;
     frame(a,bx,by,bw,bh,'3d357a','1b1642');
     a.text(ow.banner.title,w/2,by+7,gold);
     a.text(ow.banner.sub,w/2,by+19,cyan);
     a.text(ow.banner.detail,w/2,by+31,green);
+    if(id)a.text(relics[id].name+' x'+g.relics[id]+' EQUIPPED',w/2,by+43,gold);
   }
 }

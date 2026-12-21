@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
 import {RIGHT,ATTACK,DEFEND,NOVA,CONTINUE,BUY,OW_BUILD,OW_DESCEND,OW_END_TURN,OW_RETREAT,LAIR_DEFS} from '../public/world.mjs';
 import {tileIndex} from '../public/map.mjs';
+import {PICK} from '../public/relics.mjs';
 
 test('Client boots into Overworld, builds, descends to platform/RPG battles, supports touch, retreat, and offline play',async t=>{
   const buttons=new Map(),storage=new Map(),errors=[],sent=[],progress=[],auth=[];
@@ -42,7 +43,7 @@ test('Client boots into Overworld, builds, descends to platform/RPG battles, sup
     const data=JSON.parse(opts.body);
     sent.push({path,data});
     if(offline)return new Response('offline',{status:503});
-    if(path==='./api/start')return Response.json({auth:{...identity,token:'new'},progress:{count:0},key:'abc'});
+    if(path==='./api/start')return Response.json({auth:{...identity,token:'new'},progress:{count:0},key:'abc',seed:1});
     return Response.json({frame:data.frame+data.inputs.length,rewards:[]});
   });
   await import('../public/app.mjs');
@@ -140,6 +141,36 @@ test('Client boots into Overworld, builds, descends to platform/RPG battles, sup
   assert.ok(sent.at(-1).data.inputs.includes(BUY[1]));
   await setImmediate();
 
+  function levelUp(){
+    key('KeyD');draw(28);key('Space');draw(85);
+    assert.match(status.textContent,/Violet Ooze/);
+    for(let i=0;i<2;i++){
+      key('Digit3');key('Digit2');draw(67);
+    }
+    if(!buttons.has('continue')){key('Digit1');draw(36);}
+    buttons.get('continue').onclick();draw(2);
+    assert.match(status.textContent,/Choose a relic/);
+    assert.deepEqual([...buttons.keys()].sort(),['pick0','pick1','pick2','relics']);
+  }
+  key('Escape');draw();
+  levelUp();
+  assert.match(buttons.get('pick1').attrs['aria-label'],/Hot Sauce.*Enemy hits/);
+  key('KeyB');draw();
+  assert.ok(!buttons.has('buy0'));
+  buttons.get('relics').onclick();draw();
+  assert.ok(buttons.has('back')&&!buttons.has('pick1'));
+  key('Escape');draw();
+  key('ArrowRight');key('Enter');draw();
+  assert.match(status.textContent,/Hot Sauce x1/);
+  assert.ok(!buttons.has('pick1'));
+  await setImmediate();
+  assert.deepEqual(sent.flatMap(x=>x.data.inputs||[]).filter(k=>PICK.includes(k)),[PICK[1]]);
+  key('Escape');draw();
+  buttons.get('relics').onclick();draw();
+  assert.match(status.textContent,/My relics.*Hot Sauce x1/);
+  key('KeyI');draw();
+  assert.equal(status.textContent,'Paused');
+
   // Retreat from raid pause menu back to Overworld!
   assert.ok(buttons.has('retreat'));
   buttons.get('retreat').onclick();
@@ -183,6 +214,13 @@ test('Client boots into Overworld, builds, descends to platform/RPG battles, sup
   draw(130);
   assert.equal(sent.length,count);
   assert.match(status.textContent,/Bud Slime/);
+  key('Digit3');key('Digit3');draw(36);
+  buttons.get('continue').onclick();draw(2);
+  levelUp();
+  const choice=buttons.get('pick2'),name=choice.attrs['aria-label'].split(',')[0].slice(3);
+  choice.onclick();draw();
+  assert.equal(status.textContent,name+' x1');
+  assert.equal(sent.length,count);
   assert.ok(Number(storage.get('slopraider_best_v1'))>0);
   key('Escape');
   draw();

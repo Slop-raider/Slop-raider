@@ -1,3 +1,4 @@
+import {PICK} from '../public/relics.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -130,6 +131,11 @@ test('Watchtowers fire on End Turn, weaken enemy units in zoomed-in battles, and
     }
   }
   assert.equal(g.view,'overworld');
+  assert.equal(g.offer.length,3);
+  const chosen=g.offer[2];
+  tick(g,PICK[2]);
+  assert.deepEqual(g.relics,{[chosen]:1});
+  assert.equal(g.cleared,0);
   assert.equal(g.ow.units.length,0);
   assert.ok(g.ow.prosperity>=5);
   assert.equal(g.ow.lairs[0].spawnIn,spawnBefore+2);

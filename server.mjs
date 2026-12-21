@@ -9,7 +9,7 @@ const tokenFile=process.env.SLOP_INTERNAL_TOKEN_FILE||'/etc/slop-game/internal.t
 const goal='Seal Lair 1 → Vote · Defeat the Slop King → Idea';
 const sessions=new Map();
 const assets=new Map();
-for(const file of ['index.html','app.mjs','world.mjs','map.mjs','overworld.mjs','art.mjs','pixels.mjs','voxels.mjs','island.mjs','render.mjs','night.mjs','battle.mjs']){
+for(const file of ['index.html','app.mjs','world.mjs','map.mjs','overworld.mjs','art.mjs','pixels.mjs','voxels.mjs','island.mjs','render.mjs','night.mjs','battle.mjs','relics.mjs','relic-art.mjs']){
   assets.set('/'+file,await readFile(new URL('./public/'+file,import.meta.url)));
 }
 assets.set('/',assets.get('/index.html'));
@@ -86,11 +86,12 @@ async function request(req,res){
     const {auth,progress}=await platform('auth/ensure',{player_id,token,name});
     if(!auth?.player_id||!auth.token) throw Error('Invalid platform session');
     const key=randomBytes(24).toString('hex');
-    const s={game:create(),id:auth.player_id,progress,started:Date.now(),seen:Date.now(),frame:0};
+    const seed=randomBytes(4).readUInt32LE();
+    const s={game:create(seed),id:auth.player_id,progress,started:Date.now(),seen:Date.now(),frame:0};
     for(const [k,old] of sessions) if(old.id===s.id) sessions.delete(k);
     sessions.set(key,s);
     await report(s);
-    return send(res,200,{key,auth,progress:s.progress});
+    return send(res,200,{key,seed,auth,progress:s.progress});
   }
   const {key,frame,inputs}=body;
   const s=sessions.get(key);
