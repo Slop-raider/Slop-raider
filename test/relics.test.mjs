@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  create,tick,validInput,OW_SELECT_BASE,OW_DESCEND,OW_RETREAT,OW_END_TURN,
+  create,tick,validInput,OW_SELECT_BASE,OW_DESCEND,OW_RETREAT,OW_END_TURN,OW_BUILD,
   ATTACK,DEFEND,NOVA,HEAL,BUY,CONTINUE,REVIVE,JUMP,RIGHT,gate,
   foe,maxHP,maxMP,intent,strike,potency,actionFrames
 } from '../public/world.mjs';
@@ -122,12 +122,58 @@ test('Twin Fang multiplies duck and gold damage, lifesteal and mana, all capped 
   assert.equal(g.mp,17);
 });
 
+test('Mana Tap reads MP before the swing and Piggy Bank still works after shopping',()=>{
+  const g=encounter();
+  g.relics={fang:1,tap:2,pig:1};
+  g.gold=0;g.mp=7;
+  foe(g).hp=1000;
+  const first=2*(15+2+8);
+  assert.deepEqual(strike(g,ATTACK),{hits:2,total:first,heal:0,mana:20});
+  turn(g,ATTACK);
+  assert.equal(foe(g).hp,1000-first);
+  assert.equal(g.mp,27);
+  g.gold=39;
+  assert.equal(potency(g,ATTACK),2*(15+12+11));
+  assert.equal(potency(g,NOVA),15*4+11);
+});
+
+test('Rest triples each sword hit before flat bonuses, and only for that turn',()=>{
+  const g=encounter();
+  g.relics={fang:1,duck:1};
+  foe(g).hp=1000;
+  const normal=potency(g,ATTACK),nova=potency(g,NOVA);
+  turn(g,DEFEND);
+  turn(g,DEFEND);
+  assert.equal(intent(g).name,'Rest');
+  const preview=potency(g,ATTACK);
+  assert.equal(preview,2*(3*15+12));
+  assert.equal(potency(g,NOVA),nova);
+  turn(g,ATTACK);
+  assert.equal(foe(g).hp,1000-preview);
+  assert.equal(potency(g,ATTACK),normal);
+});
+
+test('A shrine, Glass Star and echoes add to the same base spell before first-turn bonuses',()=>{
+  const g=create();
+  tick(g,OW_SELECT_BASE+8); // Sacred Shrine beside the keep
+  tick(g,OW_BUILD[2]);
+  tick(g,OW_SELECT_BASE+11);
+  tick(g,OW_DESCEND);
+  advance(g,100,RIGHT);
+  g.relics={echo:2,star:1,boots:2};
+  foe(g).hp=1000;
+  const preview=potency(g,NOVA);
+  assert.equal(preview,Math.round(15*4*(1+.2+.8+2*.5)*1.7));
+  turn(g,NOVA);
+  assert.equal(foe(g).hp,1000-preview);
+});
+
 test('Curses modify telegraphed hits. Mirror counters and drum charges combine with spell echoes',()=>{
   const g=encounter();
   g.relics={mirror:2,drum:1,echo:2,sauce:1,star:1,duck:1};
   foe(g).hp=3000;
-  assert.equal(intent(g).power,25);
-  const counter=(25+12)*2*1.5;
+  assert.equal(intent(g).power,24);
+  const counter=(24+12)*2*1.5;
   turn(g,DEFEND);
   assert.equal(g.hp,95);
   assert.equal(foe(g).hp,3000-counter);
@@ -139,13 +185,13 @@ test('Curses modify telegraphed hits. Mirror counters and drum charges combine w
   assert.equal(g.battle.charge,2);
   assert.equal(g.hp,maxHP(g));
   const before=foe(g).hp;
-  const nova=Math.round((15*4*1.8*2+12*3)*1.5*3);
+  const nova=Math.round((15*4*(1+.8+2*.5)+12*3)*1.5*3);
   assert.equal(potency(g,NOVA),nova);
   turn(g,NOVA);
   assert.equal(foe(g).hp,before-nova);
   assert.equal(g.battle.charge,0);
   assert.equal(g.mp,maxMP(g)-32);
-  assert.equal(g.hp,75);
+  assert.equal(g.hp,76);
 });
 
 test('Frog Boots grant one more midair jump per stack and a first-turn bonus',()=>{

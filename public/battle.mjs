@@ -297,7 +297,8 @@ export function battle(a,ui,add,scene){
   frame(a,w-7-pw,7,pw,54);
   a.text(enraged?'Slop King - Rage':e.weakened?e.name+' (HIT)':e.name,w-7-pw/2,16,boss?pink:e.weakened?cyan:gold,1,'center',enraged||e.weakened?1:2);
   gauge(a,w-7-pw+10,29,pw-20,'HP',e.hp,e.max,pink);
-  const prediction='Next '+move.name+' '+move.power+(pw>=150?' DMG':'');
+  const prediction=move.swordMult>1?'Rest - '+move.swordMult+'X sword ATK':
+    'Next '+move.name+' '+move.power+(pw>=150?' DMG':'');
   a.text(win?'Defeated':prediction,w-7-pw/2,42,win||!move.power?green:move.heavy?pink:cream);
   const rb=realmBonuses(g);
   if(rb.buildings>0&&(w>=382||stacked)){

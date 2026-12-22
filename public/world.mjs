@@ -46,10 +46,13 @@ export function strike(g,key){
   const b=g.battle;
   const sword=key===ATTACK,guard=key===DEFEND;
   const hits=guard?mirror:sword?1+fang:1+echo;
+  // Rest exposes the foe to the blade, before flat on-hit bonuses.
+  // Realm, Star and Echo each add a share of the original spell.
   const base=guard?(mirror?intent(g).power*mirror:0):
-    sword?damage(g)*hits:
-    damage(g)*(key===NOVA?4:2.1)*(1+realmBonuses(g).spellPct/100)*(1+.8*star)*(1+.5*echo);
-  const bonus=hits*(12*duck+pig*Math.min(25,Math.floor(g.gold/10)));
+    sword?damage(g)*hits*(b?intent(g).swordMult:1):
+    damage(g)*(key===NOVA?4:2.1)*(1+realmBonuses(g).spellPct/100+.8*star+.5*echo);
+  const manaBonus=sword?tap*Math.floor(g.mp/4):0;
+  const bonus=hits*(manaBonus+12*duck+pig*Math.min(25,8+Math.floor(g.gold/10)));
   const boost=(1+.5*sauce)*(b?.turn===1?1+.35*boots:1)*(guard?1:1+(b?.charge||0));
   return {
     hits,total:Math.round((base+bonus)*boost),
@@ -159,7 +162,7 @@ export const actionFrames=32;
 const patterns=[
   [['Tackle',1],['Crush',2],['Rest',0]],
   [['Hex',1],['Flare',2],['Rest',0]],
-  [['Royal Claw',1],['Cataclysm',3],['Rest',0],['Dark Tide',1]],
+  [['Royal Claw',1],['Cataclysm',2.5],['Rest',0],['Dark Tide',1]],
   [['Dive',2],['Rest',0],['Gust',1]],
   [['Scorch',1],['Eruption',3],['Rest',0]]
 ];
@@ -169,7 +172,8 @@ export function intent(g){
   const rage=e.type===2&&e.hp<=e.max/2;
   const base=(e.power+(rage?16:0))*multiplier;
   const hit=Math.max(1,base-defence(g))+10*(g.relics.sauce||0);
-  return {name,power:base?Math.round(hit*(1+.3*(g.relics.star||0))):0,heavy:multiplier>1};
+  return {name,power:base?Math.round(hit*(1+.25*(g.relics.star||0))):0,
+    heavy:multiplier>1,swordMult:name==='Rest'?3:1};
 }
 export function unavailable(g,key){
   const s=spells.find(s=>s.key===key);

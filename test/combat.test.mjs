@@ -111,6 +111,25 @@ test('The Slop King uses his larger body, excluding the sword and crown',()=>{
   assert.ok(g.p.y<king.y-45);
 });
 
+test('Cataclysm is still heavy, with a smaller hit through Defend even in rage',()=>{
+  const g=create();
+  g.ow.lairs[0].sealed=g.ow.lairs[1].sealed=true;
+  const citadel=LAIR_DEFS[2];
+  tick(g,OW_SELECT_BASE+tileIndex(citadel.x,citadel.y));
+  tick(g,OW_DESCEND);
+  advance(g,150,RIGHT);
+  turn(g,DEFEND);
+  assert.equal(intent(g).name,'Cataclysm');
+  assert.equal(intent(g).heavy,true);
+  assert.equal(intent(g).power,140);
+  foe(g).hp=foe(g).max/2;
+  assert.equal(intent(g).power,180);
+  const before=g.hp;
+  turn(g,DEFEND);
+  assert.equal(g.hp,before-36);
+  assert.equal(intent(g).name,'Rest');
+});
+
 test('One input resolves a single exchange, even when other commands arrive during animations',()=>{
   const g=encounter();
   tick(g,ATTACK);

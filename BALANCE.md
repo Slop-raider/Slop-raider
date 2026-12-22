@@ -1,0 +1,38 @@
+# Can the AI beat the Slop King?
+
+**1,453 → 1,504 wins in 1,536 runs** per version. All six strategies reached the King on every seed. Magic still won fastest, but its turn-one kills fell from 181/256 (70.7%) to 16/256 (6.3%). All turn-one kills in this sample came from magic.
+
+## Before → after
+
+Each row uses the same 256 seeds on both versions. Damage is mean actual HP removed per run including losses, excluding overkill. Time is mean winning run length in seconds at 60 ticks/s.
+
+| Strategy | Wins | Win rate | Deaths | Dealt | Taken | Seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| Sword + Heal | 256 → 256 | 100% → 100% | 0 → 0 | 5536 → 5536 | 679.2 → 436.3 | 82.7 → 65.5 |
+| Sword, no spells | 199 → 238 | 77.7% → 93.0% | 57 → 18 | 5348.8 → 5499.9 | 610.0 → 418.8 | 78.4 → 64.1 |
+| Counter | 256 → 256 | 100% → 100% | 0 → 0 | 5536 → 5536 | 454.3 → 268.4 | 98.1 → 71.5 |
+| Spellblade | 256 → 256 | 100% → 100% | 0 → 0 | 5536 → 5536 | 184.7 → 156.0 | 46.2 → 45.4 |
+| Magic | 256 → 256 | 100% → 100% | 0 → 0 | 5536 → 5536 | 29.0 → 96.3 | 39.6 → 40.6 |
+| First slot, shop only | 230 → 242 | 89.8% → 94.5% | 26 → 14 | 5487.3 → 5516.9 | 428.8 → 409.6 | 59.3 → 58.3 |
+
+Every death was to the King. Cataclysm killed 45 → 15, Royal Claw 27 → 10 and Dark Tide 11 → 7. Earlier fights and falls killed zero in both versions.
+
+On 256 additional seeds held back during tuning, deaths fell from 74 to 27 across 1,536 more runs. Magic scored 181 → 34 turn-one kills. To check this second sample, use 512 in both commands below and subtract the first 256 seeds’ counts.
+
+## What worked
+
+- Rest now triples base sword damage. That change alone raised no-spell wins from 199 to 221. Cataclysm fell from 3× to 2.5× power so blocking the heavy hit buys a better chance to strike back.
+- Realm bonuses, Glass Star and Echo Bell now add to base spell damage. Hot Sauce, Frog Boots and War Drum can still multiply it. Glass Star’s incoming penalty fell from 30% to 25% per stack. Magic took more hits but kept every win.
+- We tried all three final cards from each identical pre-pick state, separately from the totals. Every relic gave a uniquely fastest win at least once. Mana Tap did so only 3/384 times and Piggy Bank 13/384. Giving Tap +1 sword damage per 4 MP held and Pig +8 per hit even with empty pockets (still capped at +25 per stack) raised those counts to 16 and 20. Neither was ever the sole winning choice. Earlier picks may have different value.
+
+## Reproduce
+
+From the repository root with Node 22, run the current harness against both sets of rules. Use the public directory from the revision immediately before this update for the first command.
+
+```sh
+node tools/balance.mjs 256 ../before/public
+node tools/balance.mjs 256 public
+node --test
+```
+
+The baseline ran before tuning. Seeds are the low 32 bits of indices 1–256 multiplied by 0x9e3779b9. Each bot starts at `create(seed)`, sends validated inputs to `tick` and stops on victory or first death. Policies stay fixed but adapt to previews. They block heavy hits unless they can finish, follow the direct three-lair route and skip farming, skirmishes and revives. Instant decisions and practiced jumps make these optimistic estimates of player performance.
