@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-22",
+  "round_number": 9,
+  "locked_at_utc": "2026-12-23T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_cac84fa7b293",
+    "title": "Take the gold or fight the chest",
+    "text": "Put a suspicious treasure chest near the exit of each regular level. I can take the gold and leave, or hit the chest to wake it up and fight it for double.\n\nShow me the payout and how tough the chest is before I decide. If I lose, the chest keeps the gold inside it and runs off on tiny legs. Let me keep everything I earned earlier in the level.",
+    "author_name": "Dot-F139"
+  },
+  "tally": {
+    "votes": 1,
+    "total_ballot_votes": 1,
+    "total_proposals": 1
+  },
+  "built_by": "opus"
+}

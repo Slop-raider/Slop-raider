@@ -1,6 +1,7 @@
 import {Renderer} from './render.mjs';
 import {PICK,rollRelics,relics} from './relics.mjs';
-import {create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,CONTINUE,BUY,REVIVE,
+import {chestSummary} from './chest.mjs';
+import {create,tick,CHEST,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,CONTINUE,BUY,REVIVE,
   OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_DEMOLISH,OW_RETREAT,OW_SELECT_BASE,
   MAP_W,canDescend,canRepair,spells,unavailable,foe} from './world.mjs';
 
@@ -117,6 +118,18 @@ function effect(type,x,y,value){
       tone(220,330,.18);tone(330,660,.25,.12);
       commandMenu(false);
       return;
+    case 'wager':
+      reset();ui.slot=0;ui.asked=ui.t;
+      status.textContent=chestSummary(ui.g);
+      tone(196,185,.16,0,'triangle',.16);tone(277,262,.3,.17,'triangle',.16);
+      return;
+    case 'chest_leave':reset();status.textContent='Raiding';tone(330,220,.12);return;
+    case 'chest_take':
+      reset();notify('+'+value+' GOLD');
+      [784,988,1319].forEach((n,i)=>tone(n,n,.16,i*.06));break;
+    case 'escape':
+      status.textContent=foe(ui.g).name+' ran off with its '+foe(ui.g).gold+' gold. You keep everything else. Continue';
+      [660,520,610,470,560,420].forEach((n,i)=>tone(n,n*.8,.07,.2+i*.09));return;
     case 'command':
       if(value===HEAL)tone(330,880,.4,0,'triangle',.15);
       if(value===FIREBALL)tone(570,65,.4,0,'sawtooth');
@@ -135,7 +148,7 @@ function effect(type,x,y,value){
     case 'counter':tone(219,51,.24,0,'sawtooth');return;
     case 'turn':commandMenu(false);return;
     case 'victory':
-      status.textContent='Victory! +'+foe(ui.g).reward+' EXP and gold. Continue';
+      status.textContent='Victory! +'+ui.g.battle.gold+(ui.g.battle.chest?' gold':' EXP and gold')+'. Continue';
       [523,659,784,1047].forEach((n,i)=>tone(n,n,.25,i*.075));return;
     case 'return':
       reset();status.textContent='Raiding';return;
@@ -177,7 +190,7 @@ function effect(type,x,y,value){
       [392,523,659,784].forEach((n,i)=>tone(n,n,.14,i*.05));
       status.textContent='Overworld';return;
   }
-  const c={hurt:'ff6646',heal:'ff4264',coin:'ffdf34',clear:'ffed42'}[type]||'e3ffde';
+  const c={chest_take:'ffdf34',hurt:'ff6646',heal:'ff4264',coin:'ffdf34',clear:'ffed42'}[type]||'e3ffde';
   for(let i=0;i<(type==='clear'?44:10);i++)ui.particles.push({x,y,vx:Math.random()*4-2,vy:Math.random()*-2.6,
     age:8+Math.random()*12,size:Math.random()>.5?1:2,color:c});
 }
@@ -215,6 +228,7 @@ function mode(next){
   ui.mode=next;
   status.textContent={title:'Slop Raider',play:ui.g?.view==='overworld'?'Overworld':'Raiding',
     paused:'Paused',shop:'Gold shop',guide:'How to play',relics:'My relics',lost:'Raid over',won:'Raid complete'}[next];
+  if(next==='play'&&ui.g.wager)status.textContent=chestSummary(ui.g);
   if(next==='relics'){
     const list=Object.entries(ui.g.relics).map(([id,n])=>relics[id].name+' x'+n+'. '+relics[id].lines(n).join(' '));
     status.textContent=list.length?'My relics. '+list.join(' '):'No relics yet. Level up or clear a raid to choose one.';
@@ -252,6 +266,11 @@ function activate(id){
     if(id.startsWith('pick')&&ui.g.offer.length)simulate(PICK[Number(id.at(-1))]);
     return;
   }
+  if(ui.mode==='play'&&ui.g.wager&&id.startsWith('chest')){
+    // Ignore a button mash carried over from the jump that got here.
+    if(!pending.length&&ui.t-ui.asked>=15)pending.push(CHEST[Number(id.at(-1))]);
+    return;
+  }
   if(ui.mode==='play'&&ui.g.view==='overworld'){
     if(id.startsWith('tile')){
       const idx=Number(id.slice(4));
@@ -271,7 +290,7 @@ function activate(id){
   }
   if(ui.mode==='play'&&ui.g.battle){
     if(id.startsWith('command'))return choose(Number(id.at(-1)));
-    if(id==='continue'&&ui.g.battle.phase==='victory')pending.push(CONTINUE);
+    if(id==='continue'&&['victory','escape'].includes(ui.g.battle.phase))pending.push(CONTINUE);
   }
   if(ui.mode==='shop'&&id.startsWith('buy')){
     simulate(BUY[Number(id.at(-1))]);
@@ -326,6 +345,19 @@ window.addEventListener('keydown',e=>{
     }
     return;
   }
+  if(ui.mode==='play'&&ui.g.wager){
+    if(CHEST[digit])activate('chest'+digit);
+    else if(code==='Escape')activate('chest2');
+    else if(code==='Enter'||code==='Space')activate('chest'+ui.slot);
+    else if(code==='KeyB')activate('shop');
+    else if(code==='KeyM')activate('sound');
+    else if(code==='KeyP')activate('pause');
+    else if(['ArrowLeft','ArrowRight','KeyA','KeyD'].includes(code)&&ui.t-ui.asked>=15){
+      ui.slot=ui.slot?0:1;
+      tone(460,560,.06);
+    }
+    return;
+  }
   const b=ui.mode==='play'&&ui.g.battle;
   const ow=ui.mode==='play'&&ui.g.view==='overworld';
   const backToCommands=code==='Escape'&&ui.magic&&b?.phase==='choose';
@@ -351,7 +383,7 @@ window.addEventListener('keydown',e=>{
   }
   if(b&&!globalKey){
     const confirm=code==='Enter'||code==='Space';
-    if(b.phase==='victory'&&confirm)activate('continue');
+    if(['victory','escape'].includes(b.phase)&&confirm)activate('continue');
     if(b.phase!=='choose'||pending.length)return;
     const count=ui.magic?4:3;
     if(code==='Escape'||code==='Backspace')commandMenu(false);
@@ -418,7 +450,7 @@ function updateButtons(){
       if(id.startsWith('command')){
         b.onpointermove=()=>{ui.cursor=Number(id.at(-1));};
       }
-      if(id.startsWith('pick')){
+      if(id.startsWith('pick')||id==='chest0'||id==='chest1'){
         b.onpointermove=()=>{ui.slot=Number(id.at(-1));};
       }
       b.onpointerleave=()=>{if(ui.hover===id)ui.hover='';};
@@ -444,7 +476,7 @@ function step(){
   ui.t++;
   if(ui.t>=ui.expires)ui.toast='';
   if(ui.mode!=='play')return;
-  if(ui.g.offer||ui.g.view==='overworld'||ui.g.battle){
+  if(ui.g.offer||ui.g.wager||ui.g.view==='overworld'||ui.g.battle){
     const k=pending.length?pending.shift():0;
     simulate(k);
     return;

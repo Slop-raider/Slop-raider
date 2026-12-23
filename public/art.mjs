@@ -525,6 +525,40 @@ export function slime(a,x,y,t,f=-1,s=1,type=0,flash=false){
   const body=pose('jelly'+type+'/'+b+'/'+flash,s,()=>jelly(type,b,flash));
   stamp(a,body,x-f*16*s,y-32*s,f);
 }
+// Shut, peeking, open (looted), awake and running share one model. The mouth
+// is the gap between the lid and the box, so eyes and teeth sit inside it.
+function chestModel(mood,step,chomp,flash){
+  const [dark,wood,lit,trim]=flash?['a34162','ff9290','ffddbb','fff582']:['4a2118','8c4524','bd6a32',gold];
+  const awake=mood==='awake'||mood==='run',lift=mood==='run'?4:awake?2:0;
+  const gape=awake?4+chomp:mood==='open'?4:mood==='peek'?3:0;
+  const v=new Voxels(),top=21-lift,lid=top-gape;
+  v.box(6,top,3,20,11,12,dark).box(7,top+1,2,18,9,1,wood)
+    .box(7,top+5,2,18,1,1,dark).box(7,top+1,2,18,1,1,lit);
+  for(const x of [8,21])v.box(x,top,1,3,11,2,'d9701b').box(x,top,1,1,11,1,trim);
+  if(gape)v.box(7,lid,5,18,gape,9,'2a0b26');
+  v.box(6,lid-5,3,20,5,12,dark).box(7,lid-7,4,18,2,10,wood)
+    .box(7,lid-4,2,18,3,1,wood).box(7,lid-4,2,18,1,1,lit).box(6,lid-1,2,20,1,1,trim);
+  for(const x of [8,21])v.box(x,lid-7,1,3,7,3,'d9701b').box(x,lid-7,1,1,7,1,trim);
+  if(mood==='peek'||awake){
+    const y=lid+(awake?1:0);
+    for(const x of [11,18])v.box(x,y,awake?4:2,3,awake?3:2,1,cream).box(x+1,y,awake?3:1,1,2,1,'f62f35');
+  }
+  if(awake){
+    for(let x=7;x<24;x+=3)v.box(x,lid,1,2,1,2,'ffffff').box(x+1,top-1,1,1,1,2,cream);
+    v.box(13,top-1,0,6,5,2,'f0355b').box(14,top-1,0,1,4,1,'ff8aa0');
+    for(const [x,d] of [[9,step],[20,-step]]){
+      v.box(x+1,top+11,5,2,lift-1,2,'ffb08a').box(x+d,31,3,4,1,5,ink);
+      if(lift>2)v.box(x+d,30,3,3,1,4,'d23b2a');
+    }
+  }else if(mood!=='open')v.box(14,top-1,0,4,5,2,trim).box(15,top+1,0,2,2,1,ink);
+  return v;
+}
+export function chest(a,x,y,t,f=-1,s=1,mood='shut',flash=false){
+  const step=mood==='run'?Math.round(2*Math.sin(t*.7)):0;
+  const chomp=mood==='awake'&&Math.sin(t*.13)>0?1:0;
+  const body=pose(['chest',mood,step,chomp,flash].join('/'),s,()=>chestModel(mood,step,chomp,flash));
+  stamp(a,body,x-f*16*s,y-32*s,f);
+}
 export function coin(a,x,y,t,s=1){
   const turn=Math.sin(t*.07);
   const w=Math.round(1+3*Math.abs(turn));

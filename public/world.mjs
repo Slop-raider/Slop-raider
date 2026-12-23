@@ -23,9 +23,11 @@ export const spells=[
   {name:'Fireball',cost:8,key:FIREBALL},
   {name:'Super Nova',cost:22,key:NOVA}
 ];
+// Take the gold, hit the chest, or walk away for now.
+export const CHEST=[8400,8401,8402];
 const actions=[ATTACK,DEFEND,...spells.map(s=>s.key)];
 export const validInput=k=>Number.isInteger(k)&&k>=0&&
-  (k<8||actions.includes(k)||k===CONTINUE||BUY.includes(k)||PICK.includes(k)||k===REVIVE||validOverworldInput(k));
+  (k<8||actions.includes(k)||k===CONTINUE||BUY.includes(k)||PICK.includes(k)||CHEST.includes(k)||k===REVIVE||validOverworldInput(k));
 
 export const stats=['Health','Power','Armour'];
 export const cost=(g,i)=>12+g.stats[i]*8;
@@ -83,9 +85,24 @@ const spawns=[
    [7,75,1,'Hex Pudding',168,17,18]],
   [[1,72,4,'Cinder Imp',195,19,20],[2,104,3,'Storm Jelly',230,21,22],
    [5,99,1,'Hex Fiend',252,23,24],[6,89,4,'Lava Imp',282,25,26],
-   [8,124,3,'Tempest',315,27,28],[12,112,4,'Inferno',356,30,30]],
+   [8,124,3,'Tempest',315,27,28],[12,64,4,'Inferno',356,30,30]],
   [[0,380,2,'Slop King',3400,56,100]]
 ];
+// One suspicious chest waits before each exit. It pays double if beaten.
+// Name, HP, power and the gold inside.
+export const chestType=5;
+const chests=[
+  [['Sleepy Chest',150,20,25],['Grumpy Chest',220,36,35],['Greedy Chest',300,52,50]],
+  [['Sleepy Chest',340,44,40],['Grumpy Chest',470,66,55],['Greedy Chest',620,94,80]]
+];
+// The lair owns its chest, so a retreat can't refill or replace it.
+export const chestOf=g=>g.raid?.kind==='lair'?g.ow.lairs[g.raid.lairIndex].chest??null:null;
+function placeChest(g,lairIndex){
+  const lair=g.ow.lairs[lairIndex];
+  if(!chests[lairIndex]||lair.chest)return;
+  const floor=levels[g.stage].length-1;
+  lair.chest={state:'shut',near:false,type:chestType,x:gate(g)-52,y:end(g)[1],floor};
+}
 function buildCoins(stage){
   const coins=[];
   if(stage===2) return coins;
@@ -109,6 +126,7 @@ function enter(g,stage,customEnemies=null) {
   g.wait=0;
   g.last=0;
   g.battle=null;
+  g.wager=false;
   const platforms=levels[stage];
   g.p={x:48,y:platforms[0][1],vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,airJumps:0,step:0};
   g.enemies=customEnemies||spawns[stage].map(([floor,dx,type,name,hp,power,reward])=>{
@@ -122,6 +140,7 @@ function enterLair(g,lairIndex,emit){
   g.hp=maxHP(g);
   g.mp=maxMP(g);
   enter(g,lairIndex);
+  placeChest(g,lairIndex);
   emit('descend');
 }
 function enterSkirmish(g,unit,emit){
@@ -149,14 +168,14 @@ export function create(seed=1){
   const g={view:'overworld',stage:0,hp:100,mp:36,level:1,exp:0,gold:35,score:0,coinsTaken:0,
     cleared:0,over:'',stats:[0,0,0],kills:0,deaths:0,ow,raid:null,
     time:0,wait:0,last:0,battle:null,p:{x:48,y:216,vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,airJumps:0,step:0},
-    seed,relics:{},offer:null,enemies:[],coins:[]};
+    seed,relics:{},offer:null,wager:false,enemies:[],coins:[]};
   return g;
 }
 const approach=(a,b,d)=>a+Math.sign(b-a)*Math.min(d,Math.abs(b-a));
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const noop=()=>{};
 
-export const foe=g=>g.enemies[g.battle.index];
+export const foe=g=>g.battle.chest?chestOf(g):g.enemies[g.battle.index];
 export const actionFrames=32;
 // Each enemy family cycles through a sequence of moves and power multipliers.
 const patterns=[
@@ -164,7 +183,8 @@ const patterns=[
   [['Hex',1],['Flare',2],['Rest',0]],
   [['Royal Claw',1],['Cataclysm',2.5],['Rest',0],['Dark Tide',1]],
   [['Dive',2],['Rest',0],['Gust',1]],
-  [['Scorch',1],['Eruption',3],['Rest',0]]
+  [['Scorch',1],['Eruption',3],['Rest',0]],
+  [['Nibble',1],['Big Bite',2],['Coin Cough',1],['Rest',0]]
 ];
 export function intent(g){
   const e=foe(g),pattern=patterns[e.type];
@@ -213,12 +233,79 @@ function clear(g,emit){
   else g.wait=60;
   emit('clear',g.p.x,g.p.y);
 }
+// Play the coming fight with only sword and shield, using the real hits and
+// the raider's current HP, MP and relics. Magic can always beat this forecast.
+export function chestForecast(g){
+  const c=chestOf(g);
+  const s={...g,battle:{chest:true,turn:1,charge:0}},b=s.battle;
+  let left=c.max;
+  const bite=intent(s).power;
+  b.turn=2;
+  const bigBite=intent(s).power;
+  for(b.turn=1;b.turn<=60;b.turn++){
+    const move=intent(s),key=move.heavy?DEFEND:ATTACK,hit=strike(s,key);
+    left-=hit.total;
+    if(left<=0)break;
+    if(key===DEFEND)b.charge+=g.relics.drum||0;
+    else b.charge=0;
+    s.mp=Math.min(maxMP(g),s.mp+hit.mana+(key===DEFEND?guardMP:0));
+    s.hp+=hit.heal-(key===DEFEND?Math.ceil(move.power/5):move.power);
+    if(s.hp<=0)break;
+  }
+  const spare=left<=0?s.hp/g.hp:0;
+  return {bite,bigBite,turns:b.turn,
+    rating:spare>.65?'Easy':spare>.35?'Fair':spare>0?'Tough':'Deadly'};
+}
+function meetChest(g,emit){
+  const c=chestOf(g),p=g.p;
+  if(c?.state!=='shut')return false;
+  const near=Math.abs(p.x-c.x)<18&&p.y>c.y-17&&p.y-knightHeight<c.y;
+  if(!near||c.near){c.near=near;return false;}
+  c.near=true;
+  if(!c.name){
+    // The raid clock varies between runs and, unlike the run seed, is always
+    // known to the client while a slow connection is still starting.
+    const list=chests[g.raid.lairIndex];
+    const [name,max,power,gold]=list[(g.time+g.coinsTaken)%list.length];
+    Object.assign(c,{name,max,hp:max,power,gold});
+  }
+  g.wager=true;
+  p.vx=0;
+  g.last=0;
+  emit('wager');
+  return true;
+}
+function chooseChest(g,key,emit){
+  const c=chestOf(g),choice=CHEST.indexOf(key);
+  if(choice===-1)return;
+  g.wager=false;
+  if(choice===0){
+    c.state='open';
+    g.gold+=c.gold;
+    g.score+=c.gold*10;
+    emit('chest_take',c.x,c.y-12,c.gold);
+  }else if(choice===1){
+    c.state='awake';
+    g.battle={chest:true,phase:'choose',turn:1,timer:0,turnRegen:0,charge:0,hp:g.hp,mp:g.mp};
+    emit('encounter');
+  }else emit('chest_leave');
+}
+// Losing costs only the gold in the chest. The raider gets back up as before.
+function chestEscape(g,b,emit){
+  foe(g).state='fled';
+  g.hp=b.hp;
+  g.mp=Math.max(g.mp,b.mp);
+  b.phase='escape';
+  emit('escape');
+}
 function victory(g,b,emit){
   const e=foe(g);
+  b.gold=b.chest?e.gold*2:e.reward;
   g.kills++;
-  g.score+=e.reward*10;
-  g.gold+=e.reward;
-  g.exp+=e.reward;
+  g.score+=b.gold*10;
+  g.gold+=b.gold;
+  if(b.chest)e.state='open';
+  else g.exp+=e.reward;
   b.recovery=Math.min(maxMP(g)-g.mp,6);
   g.mp+=b.recovery;
   while(g.exp>=nextLevel(g)){
@@ -234,7 +321,8 @@ function victory(g,b,emit){
 }
 function battleTick(g,key,emit){
   const b=g.battle,e=foe(g);
-  if(b.phase==='victory'){
+  if(b.phase==='victory'||b.phase==='escape'){
+    if(b.phase==='escape')b.timer++;
     if(key!==CONTINUE)return;
     // End even an airborne encounter safely on the defeated sentry's ledge.
     const p=g.p;
@@ -286,7 +374,10 @@ function battleTick(g,key,emit){
     if(!e.hp)return victory(g,b,emit);
     b.phase='enemy';
     b.hit=b.command===DEFEND?Math.ceil(b.intent.power/5):b.intent.power;
-  }else if(!g.hp)lose(g);
+  }else if(!g.hp){
+    if(b.chest)chestEscape(g,b,emit);
+    else lose(g);
+  }
   else{
     b.turn++;
     const regen=realmBonuses(g).mpRegen;
@@ -432,6 +523,7 @@ export function tick(g,keys,emit=noop) {
   if(keys===OW_RETREAT){
     g.view='overworld';
     g.raid=null;
+    g.wager=false;
     g.last=0;
     g.hp=maxHP(g);
     g.mp=maxMP(g);
@@ -440,6 +532,7 @@ export function tick(g,keys,emit=noop) {
   }
   const stat=BUY.indexOf(keys);
   if(stat!==-1)return buyStat(g,stat,emit);
+  if(g.wager)return chooseChest(g,keys,emit);
   if(keys>7)return;
   g.time++;
   const p=g.p, platforms=levels[g.stage], press=keys & ~g.last;
@@ -497,6 +590,6 @@ export function tick(g,keys,emit=noop) {
       emit(c.heart?'heal':'coin',c.x,c.y);
     }
   }
-  if(encounter(g,emit))return;
+  if(encounter(g,emit)||meetChest(g,emit))return;
   if(g.stage<2&&p.x>=gate(g)-10&&g.enemies.every(e=>!e.hp))clear(g,emit);
 }

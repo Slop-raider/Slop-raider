@@ -9,7 +9,7 @@ const tokenFile=process.env.SLOP_INTERNAL_TOKEN_FILE||'/etc/slop-game/internal.t
 const goal='Seal Lair 1 → Vote · Defeat the Slop King → Idea';
 const sessions=new Map();
 const assets=new Map();
-for(const file of ['index.html','app.mjs','world.mjs','map.mjs','overworld.mjs','art.mjs','pixels.mjs','voxels.mjs','island.mjs','render.mjs','night.mjs','battle.mjs','relics.mjs','relic-art.mjs']){
+for(const file of ['index.html','app.mjs','world.mjs','map.mjs','overworld.mjs','art.mjs','pixels.mjs','voxels.mjs','island.mjs','render.mjs','night.mjs','battle.mjs','chest.mjs','relics.mjs','relic-art.mjs']){
   assets.set('/'+file,await readFile(new URL('./public/'+file,import.meta.url)));
 }
 assets.set('/',assets.get('/index.html'));

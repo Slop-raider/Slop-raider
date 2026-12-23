@@ -1,10 +1,11 @@
 import {cube} from './voxels.mjs';
 import {drawRelics} from './relic-art.mjs';
 import {playerPanel,arena,battle} from './battle.mjs';
+import {drawWager} from './chest.mjs';
 import {drawOverworld} from './overworld.mjs';
-import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,greatsword,slime,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
+import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,greatsword,slime,chest,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
-import {names,levels,gate,width,raidFoeScale,LEFT,RIGHT,JUMP,stats,cost,maxHP,damage,defence,guardMP,spells,realmBonuses} from './world.mjs';
+import {names,levels,gate,width,raidFoeScale,LEFT,RIGHT,JUMP,stats,cost,maxHP,damage,defence,guardMP,spells,realmBonuses,chestOf} from './world.mjs';
 
 function panel(a,x,y,w,h,top='27243f',bot='100f26'){
   a.box(x,y+2,w,h,ink,3);
@@ -207,6 +208,13 @@ export class Renderer {
       drawRelics(a,ui,add,smallButton,ornament);
       return a;
     }
+    if(ui.mode==='play'&&ui.g.wager){
+      this.buttons=[];
+      drawWager(a,ui,add);
+      square(a,cx+122,cy-127,'pause',ui.hover==='pause');
+      add('pause','Pause',[cx+122,cy-127,24,25]);
+      return a;
+    }
     if(ui.mode==='guide')this.guide(ui,add);
     if(ui.mode==='shop')this.shop(ui,add);
     if(['paused','won','lost'].includes(ui.mode)){
@@ -282,6 +290,14 @@ export class Renderer {
       a.blit(this.terrain[i],x+off-8,y+dy-48);
     }
     if(g.stage<2)portal(a,gate(g)+off,levels[g.stage].at(-1)[1]+dy,t,g.enemies.some(e=>e.hp));
+    const box=chestOf(g);
+    if(box&&box.state!=='fled'){
+      const x=box.x+off,y=box.y+dy;
+      // It only peeks while the raider is close, or thinks nobody is looking.
+      const peek=box.state==='shut'&&t%150<(Math.abs(p.x-box.x)<150?46:14);
+      a.oval(x,y,11,2,'19273a');
+      chest(a,x,y,t,-1,1,box.state==='open'?'open':peek?'peek':'shut');
+    }
     for(const c of g.coins){
       if(!c.got && c.x+off>=-10 && c.x+off<w+10){
         const x=c.x+off,y=c.y+dy+Math.sin((t+c.x)*.063)*1.8;
@@ -366,14 +382,15 @@ export class Renderer {
     a.text('HOW TO PLAY',cx,y+13,gold,2);
     const line=(n,str,c=cream)=>a.text(str,cx,y+n,c);
     line(36,'OVERWORLD STRATEGY (TURN-BASED)',gold);
-    line(49,ui.touch?'TAP TILES TO BUILD, DESCEND OR END TURN':'ARROWS PICK TILE   1-4 BUILD   E END TURN',cyan);
-    line(62,'VILLAGE +HP  FORGE +ATK  SHRINE +MP  TOWER +DEF');
-    line(75,'MATCH TERRAIN FOR SYNERGIES! TOWERS WEAKEN FOES');
-    line(92,'RAIDS - DEFEAT ALL FOES TO EXIT',gold);
-    line(105,'BODY CONTACT STARTS BATTLE. JUMP TO DODGE!');
-    line(118,ui.touch?'MOVE, JUMP & TAP COMMANDS IN BATTLE':'A D MOVE  HOLD SPACE JUMP  1-3 BATTLE  B SHOP',cyan);
-    line(131,'DEFEND BLOCKS 80% ONCE AND RESTORES '+guardMP+' MP');
-    line(143,'LEVEL UP OR CLEAR A RAID TO PICK 1 OF 3 RELICS',cyan);
+    line(48,ui.touch?'TAP TILES TO BUILD, DESCEND OR END TURN':'ARROWS PICK TILE   1-4 BUILD   E END TURN',cyan);
+    line(59,'VILLAGE +HP  FORGE +ATK  SHRINE +MP  TOWER +DEF');
+    line(70,'MATCH TERRAIN FOR SYNERGIES! TOWERS WEAKEN FOES');
+    line(85,'RAIDS - DEFEAT ALL FOES TO EXIT',gold);
+    line(97,'BODY CONTACT STARTS BATTLE. JUMP TO DODGE!');
+    line(108,ui.touch?'MOVE, JUMP & TAP COMMANDS IN BATTLE':'A D MOVE  HOLD SPACE JUMP  1-3 BATTLE  B SHOP',cyan);
+    line(119,'DEFEND BLOCKS 80% ONCE AND RESTORES '+guardMP+' MP');
+    line(130,'LEVEL UP OR CLEAR A RAID TO PICK 1 OF 3 RELICS',cyan);
+    line(142,'EXIT CHESTS - TAKE THE GOLD OR FIGHT FOR DOUBLE',gold);
     line(158,'ABILITIES (BOOSTED BY SHRINES)',gold);
     spells.forEach((s,i)=>{
       const yy=y+170+i*11;

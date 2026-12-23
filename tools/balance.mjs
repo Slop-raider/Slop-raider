@@ -1,4 +1,4 @@
-// Offline only. Run with node tools/balance.mjs [seed count] [public directory].
+// Offline only. Run with node tools/balance.mjs [seed count] [public directory] [take|hit|leave].
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -8,9 +8,11 @@ const dir=process.argv[3]??'public';
 const rules=file=>import(pathToFileURL(resolve(dir,file)));
 const {create,tick,validInput,LEFT,RIGHT,JUMP,ATTACK,DEFEND,NOVA,FIREBALL,HEAL,CONTINUE,
   OW_SELECT_BASE,OW_DESCEND,OW_BUILD,BUY,cost,canBuild,levels,foe,potency,strike,maxHP,
-  intent,unavailable}=await rules('world.mjs');
+  intent,unavailable,CHEST,chestOf,chestForecast}=await rules('world.mjs');
 const {tileIndex}=await rules('map.mjs');
 const {PICK,relics}=await rules('relics.mjs');
+const chestChoice=['take','hit','leave'].indexOf(process.argv[4]??'take');
+if(chestChoice<0)throw Error('Expected take, hit or leave');
 
 const forge=[0,3,1],village=[1,1,0],shrine=[0,1,2],tower=[1,3,3];
 const sword={name:'Sword',moves:[ATTACK],build:[forge,village,tower],shop:[1,2,0],
@@ -69,13 +71,17 @@ function command(g,plan){
   }
   if(g.view==='overworld')return mapCommand(g,plan);
   if(g.wait)return 0;
-  if(!g.battle)return navigate(g);
-  if(g.battle.phase==='victory')return CONTINUE;
+  if(g.wager)return CHEST[chestChoice];
+  // Vary arrival by a few frames so every kind of chest turns up.
+  if(!g.battle)return g.time<(plan.delay||0)?0:navigate(g);
+  if(['victory','escape'].includes(g.battle.phase))return CONTINUE;
   return g.battle.phase==='choose'?fight(g,plan):0;
 }
 
+const foeName=g=>chestOf(g).name;
 function run(g,plan,inspect){
   let frames=0,dealt=0,taken=0,kingTurns=0;
+  const chests=[];
   while(!g.over){
     if(++frames>30000)throw Error('Unfinished '+plan.name+' '+JSON.stringify(g));
     if(g.offer&&g.view==='overworld'&&g.cleared===2)inspect?.(g);
@@ -83,12 +89,14 @@ function run(g,plan,inspect){
     if(!validInput(k))throw Error('Invalid input '+k);
     const heroHP=g.hp,e=g.battle&&foe(g),enemyHP=e?.hp;
     if(e&&g.stage===2)kingTurns=g.battle.turn;
+    if(g.wager&&chestForecast)chests.push({lair:g.stage,name:foeName(g),rating:chestForecast(g).rating});
     tick(g,k);
+    if(e&&g.battle?.chest&&['victory','escape'].includes(g.battle.phase))chests.at(-1).won=g.battle.phase==='victory';
     if(e)dealt+=enemyHP-e.hp;
     taken+=Math.max(0,heroHP-g.hp);
   }
   const won=g.over==='won';
-  return {won,frames,dealt,taken,kingTurns,death:won?null:g.battle?foe(g).name+' / '+g.battle.intent.name:'Fall'};
+  return {won,chests,gold:g.gold,frames,dealt,taken,kingTurns,death:won?null:g.battle?foe(g).name+' / '+g.battle.intent.name:'Fall'};
 }
 
 const sum=(rows,key)=>rows.reduce((n,r)=>n+r[key],0);
@@ -124,7 +132,7 @@ for(const plan of plans){
   for(let i=1;i<=count;i++){
     const seed=Math.imul(i,0x9e3779b9)>>>0;
     try{
-      rows.push(run(create(seed),plan,g=>compare(g,plan)));
+      rows.push(run(create(seed),{...plan,delay:i%3},g=>compare(g,plan)));
     }catch(error){
       throw Error(plan.name+' failed on seed '+seed,{cause:error});
     }
@@ -139,3 +147,15 @@ console.log('Final pick vs the two alternatives, win rate difference in percenta
 console.table(Object.fromEntries(Object.entries(cards).map(([id,rows])=>[id,{
   offers:rows.length,delta:mean(rows,'winDelta',100),soleWin:sum(rows,'saves'),fastestWin:sum(rows,'fastest')
 }])));
+
+const fights=all.flatMap(r=>r.chests).filter(c=>c.won!==undefined);
+if(fights.length){
+  const table={};
+  for(const {lair,name,rating,won} of fights)for(const key of ['Lair '+(lair+1)+' '+name,'Rated '+rating]){
+    const row=table[key]??={fights:0,won:0};
+    row.fights++;row.won+=won;
+  }
+  for(const row of Object.values(table))row.pct=+(100*row.won/row.fights).toFixed(1);
+  console.log('Chest fights');
+  console.table(table);
+}

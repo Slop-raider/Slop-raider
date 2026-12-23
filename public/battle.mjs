@@ -1,13 +1,13 @@
 import {cube} from './voxels.mjs';
 import {relicIcon} from './relic-art.mjs';
-import {ink,cream,gold,scenery,canopy,ground,hero,swordLength,slime,glint,coin,measure} from './art.mjs';
+import {ink,cream,gold,scenery,canopy,ground,hero,swordLength,slime,chest,glint,coin,measure} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
 import {ATTACK,DEFEND,HEAL,FIREBALL,NOVA,spells,unavailable,
-  maxHP,maxMP,nextLevel,foe,intent,potency,strike,actionFrames,realmBonuses} from './world.mjs';
+  maxHP,maxMP,nextLevel,foe,intent,potency,strike,actionFrames,realmBonuses,chestType} from './world.mjs';
 
 const cyan='66f7fa',pink='ff6582',green='8ef989',muted='9ba8da';
 
-function frame(a,x,y,w,h){
+export function frame(a,x,y,w,h){
   a.box(x,y+2,w,h,ink,4);
   a.box(x,y,w,h,ink,4);
   a.box(x+2,y+2,w-4,h-4,'7a86c8',2);
@@ -126,21 +126,37 @@ function message(a,ui,selected,x,y,w,h){
     choosing?(ui.touch?'Tap to choose':'Arrows + Enter'):'';
   a.text(detail,cx,mid+16,gold);
 }
-function victory(a,ui,add,x,y,w,h){
+function creature(a,x,y,t,f,s,type,flash){
+  if(type===chestType)chest(a,x,y,t,f,s,'awake',flash);
+  else slime(a,x,y,t,f,s,type,flash);
+}
+function proceed(a,ui,add,cx,mid,text,label){
+  a.box(cx-58,mid+14,116,24,ink);
+  a.box(cx-56,mid+15,112,20,ui.hover==='continue'?'ff9735':'e65329');
+  a.rect(cx-54,mid+15,108,1,gold);
+  a.text(text,cx,mid+22,cream,1,'center',2);
+  add('continue',label,[cx-58,mid+12,116,28]);
+}
+function result(a,ui,add,x,y,w,h){
   const {g,t}=ui,e=foe(g),b=g.battle,cx=x+w/2;
   const mid=y+Math.round(h/2);
   frame(a,x,y,w,h);
+  if(b.chest){
+    const won=b.phase==='victory';
+    a.text(won?'Double gold!':'It ran off!',cx,mid-36,won?gold:pink,2);
+    if(won){
+      coin(a,cx-38,mid-9,t);
+      a.text('+'+b.gold+' GOLD',cx+8,mid-12,gold);
+    }else a.text('IT KEPT THE '+e.gold+' GOLD INSIDE',cx,mid-12,cream);
+    a.text(won?'THE CHEST IS EMPTY NOW':'YOU KEEP THE REST. HP RESTORED',cx,mid+1,won?cream:green);
+    return proceed(a,ui,add,cx,mid,'CONTINUE','Continue');
+  }
   a.text(b.levelUp?'Level up!   LV '+g.level:'Victory!',cx,mid-36,gold,2);
   a.text('+'+e.reward+' EXP',cx-48,mid-12,cyan);
   coin(a,cx+14,mid-9,t);
   a.text('+'+e.reward+' GOLD',cx+51,mid-12,gold);
   a.text(b.levelUp?'HP AND MP REFILLED':b.recovery?'MP +'+b.recovery:'MP FULL',cx,mid+1,cream);
-  a.box(cx-58,mid+14,116,24,ink);
-  a.box(cx-56,mid+15,112,20,ui.hover==='continue'?'ff9735':'e65329');
-  a.rect(cx-54,mid+15,108,1,gold);
-  const label=b.levelUp?'PICK RELIC':'CONTINUE';
-  a.text(label,cx,mid+22,cream,1,'center',2);
-  add('continue',label==='CONTINUE'?'Continue':'Pick a relic',[cx-58,mid+12,116,28]);
+  proceed(a,ui,add,cx,mid,b.levelUp?'PICK RELIC':'CONTINUE',b.levelUp?'Pick a relic':'Continue');
 }
 function popup(a,x,y,label,c){
   const w=measure(label,2);
@@ -218,7 +234,7 @@ function slashFX(a,x,y,age,scale,length,angle){
 export function battle(a,ui,add,scene){
   const {g,t}=ui,{w}=a,cx=w/2,b=g.battle,e=foe(g);
   const {bg,base,bottom,height,stacked}=scene;
-  const choosing=b.phase==='choose',win=b.phase==='victory',enemy=b.phase==='enemy',acting=b.phase==='hero';
+  const choosing=b.phase==='choose',win=b.phase==='victory',fled=b.phase==='escape',enemy=b.phase==='enemy',acting=b.phase==='hero';
   const move=choosing?intent(g):b.intent;
   const k=b.command,age=b.timer,progress=age/actionFrames;
   const hit=age>=16&&age<26;
@@ -226,7 +242,7 @@ export function battle(a,ui,add,scene){
   const dx=Math.round(Math.min(w*.252,160));
   const x=cx-dx,tx=cx+dx;
   const scale=stacked?3:w<380?2:3;
-  const size=boss?(base>=200?5:4):scale+1;
+  const size=boss?(base>=200?5:4):b.chest?scale:scale+1;
   const dive=Math.sin(progress*Math.PI);
   const slash=acting&&k===ATTACK;
   const blast=enemy&&move.heavy;
@@ -248,16 +264,25 @@ export function battle(a,ui,add,scene){
   if(boss)embers(a,t,enraged?180:70);
   for(let i=0;i<24;i++)glint(a,(i*73+t*.21)%w,base-(i*33+t*.22)%(base-10),i%4?1:2);
   a.oval(hx,base+2,scale*10,3,'241c36');
-  if(!win){
+  if(fled){
+    // Tiny legs, big strides, and a trail of dropped dignity.
+    const u=tx+Math.max(0,age-22)*3.4,hop=Math.abs(Math.sin(age*.35))*3*size;
+    if(u<w+size*20){
+      a.oval(u,base,size*9,3,'241c36');
+      chest(a,u,base-hop,age,1,size,'run');
+      if(age>22)for(let i=1;i<5;i++)a.oval(u-size*(8+i*5),base-(age*2+i*5)%9,5-i,4-i>0?4-i:1,'b9a7c9');
+      else a.text('!',u-size*18,base-size*27,gold,3);
+    }
+  }else if(!win){
     a.oval(ex,base,size*11,4,'241c36');
     if(boss)aura(a,ex,fy,enraged?t*2:t,size);
-    if(!rush)slime(a,ex,fy,t,-1,size,e.type,flash);
+    if(!rush)creature(a,ex,fy,t,-1,size,e.type,flash);
   }else{
     for(let i=-1;i<=1;i++)coin(a,tx+i*24,base-35-Math.sin(t*.1+i)*6,t+i*5,2);
   }
   if(slash)slashFX(a,hx+11*scale,hy-10*scale,age,scale,length,angle);
   hero(a,hx,hy,t,1,scale,{flash:enemy&&b.hit>0&&hit,power,angle,swing});
-  if(rush)slime(a,ex,fy,t,-1,size,e.type);
+  if(rush)creature(a,ex,fy,t,-1,size,e.type);
   if(acting)spellFX(a,age,k,x,base,tx,base-40);
   if(blast){
     // The warning gathers above the hero before the heavy strike lands.
@@ -282,7 +307,7 @@ export function battle(a,ui,add,scene){
   if(choosing&&b.charge){
     for(let i=0;i<6;i++)glint(a,x+Math.sin(i*7+t*.03)*26,base-(i*11+t*.65)%63,2,gold);
   }
-  if(age>=16){
+  if(age>=16&&!fled){
     const self=k===HEAL||k===DEFEND;
     const yy=base-60-(age-16);
     if(enemy&&b.hit)popup(a,x,yy,'-'+b.hit,pink);
@@ -297,7 +322,7 @@ export function battle(a,ui,add,scene){
   frame(a,w-7-pw,7,pw,54);
   a.text(enraged?'Slop King - Rage':e.weakened?e.name+' (HIT)':e.name,w-7-pw/2,16,boss?pink:e.weakened?cyan:gold,1,'center',enraged||e.weakened?1:2);
   gauge(a,w-7-pw+10,29,pw-20,'HP',e.hp,e.max,pink);
-  const prediction=move.swordMult>1?'Rest - '+move.swordMult+'X sword ATK':
+  const prediction=fled?'Got away':move.swordMult>1?'Rest - '+move.swordMult+'X sword ATK':
     'Next '+move.name+' '+move.power+(pw>=150?' DMG':'');
   a.text(win?'Defeated':prediction,w-7-pw/2,42,win||!move.power?green:move.heavy?pink:cream);
   const rb=realmBonuses(g);
@@ -314,7 +339,7 @@ export function battle(a,ui,add,scene){
     a.text('TURN '+b.turn,cx,y+9,gold);
   }
   const panelW=Math.min(482,w-16),left=cx-panelW/2;
-  if(win)victory(a,ui,add,left,bottom,panelW,height);
+  if(win||fled)result(a,ui,add,left,bottom,panelW,height);
   else if(stacked&&choosing){
     const selected=commands(a,ui,add,left,bottom+94,panelW,height-94);
     message(a,ui,selected,left,bottom,panelW,90);

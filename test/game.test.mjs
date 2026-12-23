@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { Renderer } from '../public/render.mjs';
 import { color } from '../public/art.mjs';
 import {
-  create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,NOVA,HEAL,FIREBALL,CONTINUE,BUY,REVIVE,
+  create,tick,CHEST,LEFT,RIGHT,JUMP,ATTACK,DEFEND,NOVA,HEAL,FIREBALL,CONTINUE,BUY,REVIVE,
   OW_BUILD,OW_DESCEND,OW_END_TURN,OW_SELECT_BASE,LAIR_DEFS,BUILDINGS,SANCTUARY,
   levels,cost,foe,maxHP,intent,potency,realmBonuses
 } from '../public/world.mjs';
@@ -43,6 +43,7 @@ function play(seed=1){
 
   while(!game.over && inputs.length<14000){
     if(game.offer){push(PICK[0]);continue;}
+    if(game.wager){push(CHEST[0]);continue;}
     if(game.view==='overworld'){
       // 1. Execute strategic builds whenever affordable
       const nextBuild=buildPlan.find(([x,y,type])=>!buildingAt(game.ow,x,y)&&canBuild(game,x,y,type));
@@ -317,7 +318,7 @@ test('HTTP and ballot contract including authenticated, ordered, verified grants
   }
   assert.deepEqual(await request('/health'),{status:200,data:{status:'ok',online_players:0}});
   assert.match((await request('/')).data,/src=".\/app.mjs"/);
-  for(const file of ['app','world','map','overworld','render','art','pixels','voxels','island','night','battle','relics','relic-art'])assert.equal((await request('/'+file+'.mjs')).status,200);
+  for(const file of ['app','world','map','overworld','render','art','pixels','voxels','island','night','battle','chest','relics','relic-art'])assert.equal((await request('/'+file+'.mjs')).status,200);
   assert.equal((await request('/server.mjs')).status,404);
   const {data}=await request('/api/start',auth);
   assert.ok(Number.isInteger(data.seed)&&data.seed>=0&&data.seed<=0xffffffff);
