@@ -1,27 +1,11 @@
 import {cube} from './voxels.mjs';
 import {relicIcon} from './relic-art.mjs';
+import {frame,button,tipFor,cyan,pink,green,muted} from './ui.mjs';
 import {ink,cream,gold,scenery,canopy,ground,hero,swordLength,slime,chest,glint,coin,measure} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
 import {ATTACK,DEFEND,HEAL,FIREBALL,NOVA,spells,unavailable,
-  maxHP,maxMP,nextLevel,foe,intent,potency,strike,actionFrames,realmBonuses,chestType} from './world.mjs';
+  maxHP,maxMP,foe,intent,potency,strike,impactFrame,actionFrames,chestType} from './world.mjs';
 
-const cyan='66f7fa',pink='ff6582',green='8ef989',muted='9ba8da';
-
-export function frame(a,x,y,w,h){
-  a.box(x,y+2,w,h,ink,4);
-  a.box(x,y,w,h,ink,4);
-  a.box(x+2,y+2,w-4,h-4,'7a86c8',2);
-  a.rect(x+4,y+2,w-8,1,'e1eeff');
-  a.box(x+3,y+3,w-6,h-6,'141739',2);
-  a.box(x+4,y+4,w-8,h-8,'202354',2);
-  a.rect(x+5,y+4,w-10,Math.floor(h*.38),'282e68');
-  a.rect(x+5,y+4,w-10,2,'383d82');
-  for(const u of [x+2,x+w-5])for(const v of [y+2,y+h-5]){
-    a.rect(u,v,3,3,'ab7337');
-    a.rect(u,v,2,2,gold);
-    a.rect(u,v,1,1,cream);
-  }
-}
 function gauge(a,x,y,w,name,n,max,c){
   a.text(name,x,y,c,1,'left');
   const label=n+'/'+max,bar=w-(max>999?74:68);
@@ -32,15 +16,13 @@ function gauge(a,x,y,w,name,n,max,c){
   a.text(label,x+w,y,cream,1,'right');
 }
 export function playerPanel(a,g,x,y,w){
-  frame(a,x,y,w,54);
-  a.text('LV '+g.level,x+10,y+9,gold,1,'left');
-  a.text('EXP '+g.exp+'/'+nextLevel(g),x+w-10,y+9,muted,1,'right');
-  gauge(a,x+10,y+22,w-20,'HP',g.hp,maxHP(g),pink);
-  gauge(a,x+10,y+35,w-20,'MP',g.mp,maxMP(g),cyan);
+  frame(a,x,y,w,41);
+  gauge(a,x+10,y+11,w-20,'HP',g.hp,maxHP(g),pink);
+  gauge(a,x+10,y+24,w-20,'MP',g.mp,maxMP(g),cyan);
 }
 export function arena(w,h,stage){
   const stacked=h>=450;
-  const height=stacked?Math.min(266,Math.round(h*.40)):h>340?116:96;
+  const height=stacked?150:84;
   const bottom=h-height-10,base=bottom-Math.min(55,Math.round(bottom*.102));
   const boss=stage===2;
   const bg=boss?night(w,h,base,true):scenery(w,h,base,stage);
@@ -53,110 +35,56 @@ export function arena(w,h,stage){
   return {bg,base,bottom,height,stacked};
 }
 
-const icons=[
-  ['        www','       wwcc','      wwccc','     wwccc ',' y  wwccc  ','  ywwccc   ','  yoycc    ','  o yy     ',' y   y     ','yy         '],
-  ['     y     ','   yywyy   ',' yyccwccyy ',' ycccwcccy ',' ywwwwwwwy ',' ycccwcccy ','  yccwccy  ','  yccwccy  ','   yywyy   ','     y     '],
-  ['     w     ','  v  y  v  ','   v y v   ','    ywy    ','wyywwwwwyyw','    ywy    ','   v y v   ','  v  y  v  ','     w     '],
-  ['    ggg    ','    gwg    ','    gwg    ',' ggggwgggg ',' gwwwwwwwg ',' ggggwgggg ','    gwg    ','    gwg    ','    ggg    '],
-  ['       o   ','    o  o   ','    oo oo  ','  o ooooo  ','  ooooyyo  ',' ooooyyyoo ',' ooyyywyyo ','  oyywwwy  ','   oyyyy   '],
-  [' v   w   v ','  p  w  p  ','   v w v   ','    pwp    ','wwwwwwwwwww','    pwp    ','   v w v   ','  p  w  p  ',' v   w   v '],
-  ['   w       ','  ww       ',' www       ','wwwwwwwww  ',' www    ww ','  ww    ww ','   w    ww ','     wwww  ']
-];
+const icons={
+  attack:['        www','       wwcc','      wwccc','     wwccc ',' y  wwccc  ','  ywwccc   ','  yoycc    ','  o yy     ',' y   y     ','yy         '],
+  defend:['     y     ','   yywyy   ',' yyccwccyy ',' ycccwcccy ',' ywwwwwwwy ',' ycccwcccy ','  yccwccy  ','  yccwccy  ','   yywyy   ','     y     '],
+  abilities:['     w     ','  v  y  v  ','   v y v   ','    ywy    ','wyywwwwwyyw','    ywy    ','   v y v   ','  v  y  v  ','     w     '],
+  heal:['    ggg    ','    gwg    ','    gwg    ',' ggggwgggg ',' gwwwwwwwg ',' ggggwgggg ','    gwg    ','    gwg    ','    ggg    '],
+  fireball:['       o   ','    o  o   ','    oo oo  ','  o ooooo  ','  ooooyyo  ',' ooooyyyoo ',' ooyyywyyo ','  oyywwwy  ','   oyyyy   '],
+  nova:[' v   w   v ','  p  w  p  ','   v w v   ','    pwp    ','wwwwwwwwwww','    pwp    ','   v w v   ','  p  w  p  ',' v   w   v '],
+  back:['   w       ','  ww       ',' www       ','wwwwwwwww  ',' www    ww ','  ww    ww ','   w    ww ','     wwww  ']
+};
 const palette={w:'ffffff',c:'3cd5ff',y:gold,o:'ff7239',v:'975dff',p:'f497ff',g:green};
-function commands(a,ui,add,x,y,w,h){
-  const {g,magic,t}=ui;
-  const list=magic?[...spells,{name:'Back'}]:
-    [{name:'Attack',key:ATTACK},{name:'Defend',key:DEFEND},{name:'Abilities'}];
-  const selected=ui.cursor||0;
-  const row=Math.floor((h-12)/list.length);
-  frame(a,x,y,w,h);
-  for(const [i,s] of list.entries()){
-    const top=y+6+row*i,mid=top+Math.floor(row/2);
-    const on=i===selected,disabled=unavailable(g,s.key);
-    if(on){
-      a.box(x+6,top+1,w-12,row-2,'5247a8',2);
-      a.rect(x+8,top+1,w-16,1,'9e86f1');
-      for(let d=-4;d<=4;d++)a.rect(x+11+Math.round(Math.sin(t*.12)),mid+d,6-Math.abs(d),1,gold);
-    }
-    a.sprite(x+21,mid-5,icons[i+(magic?3:0)],palette);
-    const size=w>=(magic?200:180)?2:1;
-    const c=disabled?muted:on?'fff387':cream;
-    a.text(s.name,x+36,mid-3*size-(size-1),c,size,'left',size===1&&!magic?2:1);
-    if(s.cost)a.text(s.cost+' MP',x+w-10,mid-3,disabled?muted:cyan,1,'right');
-    else if(!ui.touch){
-      a.box(x+w-24,mid-7,14,14,ink);
-      a.text(String(i+1),x+w-17,mid-3,on?gold:muted);
-    }
-    const label=s.key===ATTACK?'Attack with greatsword, '+potency(g,ATTACK)+' damage':s.name;
-    add('command'+i,label+(s.cost?' '+s.cost+' MP':'')+(disabled?' - '+disabled:''),[x+5,top,w-10,row]);
-  }
-  return list[selected];
+export const moves={attack:ATTACK,defend:DEFEND,heal:HEAL,fireball:FIREBALL,nova:NOVA};
+const commands=[
+  [['attack','Attack'],['defend','Defend'],['abilities','Abilities']],
+  [['heal','Heal'],['fireball','Fireball'],['nova','Super Nova'],['back','Back']]
+];
+// What the selected command will do, in one line.
+function describe(g,id){
+  const key=moves[id],problem=key&&unavailable(g,key);
+  if(problem)return problem;
+  if(id==='abilities')return 'Spend MP on magic';
+  if(id==='back')return 'Back to attack and defend';
+  const n=potency(g,key);
+  if(id==='heal')return 'Restore '+n+' HP';
+  const {hits,total}=strike(g,key);
+  if(id==='defend')return 'Block 80%'+(n?' and get '+n+' MP':'')+(total?'. Hit back for '+total:'');
+  return (hits>1?hits+' hits for ':'Deal ')+total+' damage';
 }
-
-function message(a,ui,selected,x,y,w,h){
-  const {g}=ui,b=g.battle,cx=x+w/2;
-  const choosing=b.phase==='choose',enemy=b.phase==='enemy';
-  const key=choosing?selected.key:b.command;
-  const s=spells.find(s=>s.key===key);
-  const problem=choosing&&unavailable(g,key);
-  const title=choosing?'Your Turn':enemy?foe(g).name:s?.name||(key===ATTACK?'Attack':'Defend');
-  const mid=y+Math.round(h/2),color=enemy?pink:cyan;
+function drawCommands(a,ui,menu,x,y,w,h){
+  const {g}=ui,b=g.battle,choosing=b.phase==='choose',tip=tipFor(ui);
+  const list=commands[ui.magic?1:0],gap=4,top=y+20;
   frame(a,x,y,w,h);
-  a.text(title,cx,mid-32,color,measure(title,2)>w-18?1:2);
-  a.rect(x+13,mid-11,w-26,1,'5a609a');
-  const amount=choosing&&key?potency(g,key):b.amount;
-  const attack=choosing?(key&&key!==HEAL?strike(g,key):null):b.strike;
-  const guard=key===DEFEND&&(attack?.hits||g.relics.drum);
-  const line=enemy?b.intent.name:problem||(
-    guard?'Block 80%  +'+amount+' MP':
-    key===DEFEND?'Block 80% this turn':
-    key===HEAL?'Restore '+amount+' HP':
-    attack?.hits>1?attack.hits+' hits / '+amount+' DMG':
-    key?'Deal '+amount+' damage':
-    selected?.name==='Back'?'Return to commands':'Spend MP on magic');
-  a.text(line,cx,mid-1,problem?pink:cream);
-  const charge=b.charge+(choosing&&key===DEFEND?g.relics.drum||0:0);
-  const detail=enemy?(b.hit?b.hit+' damage':'No damage'):
-    guard?[attack.total?attack.total+' counter':'',charge?'+'+charge*100+'% next':''].filter(Boolean).join('  '):
-    key===DEFEND?(amount?'Recover '+amount+' MP':'MP full'):
-    problem?'Choose another spell':
-    attack?.heal||attack?.mana?[attack.heal?'+'+attack.heal+' HP':'',attack.mana?'+'+attack.mana+' MP':''].join('  '):
-    charge?'Charged +'+charge*100+'%':
-    choosing&&b.turnRegen?'Shrine +'+b.turnRegen+' MP':
-    choosing?(ui.touch?'Tap to choose':'Arrows + Enter'):'';
-  a.text(detail,cx,mid+16,gold);
+  const bw=Math.floor((w-12-gap*(list.length-1))/list.length),bh=h-28;
+  const size=list.every(([,name])=>measure(name,2)<=bw-10)?2:1;
+  list.forEach(([id,name],i)=>{
+    const cost=spells.find(s=>s.key===moves[id])?.cost;
+    const problem=moves[id]&&unavailable(g,moves[id]),bx=x+6+i*(bw+gap);
+    const on=choosing?menu(id,name+(cost?', '+cost+' MP. ':'. ')+describe(g,id),[bx,top,bw,bh]):b.command===moves[id];
+    button(a,on,'',bx,top,bw,bh,{disabled:!!problem||!choosing&&!on});
+    const mid=top+Math.floor(bh/2),big=bh>70?2:1;
+    a.sprite(bx+bw/2-5.5*big,mid-9-9*big,icons[id],palette,big);
+    a.text(name,bx+bw/2,mid,problem?muted:on?'fff387':cream,size);
+    if(cost)a.text(cost+' MP',bx+bw/2,mid+(size>1?16:11),problem?muted:cyan);
+  });
+  const id=list[Math.min(ui.slot||0,list.length-1)][0];
+  const line=!choosing?b.phase==='enemy'?foe(g).name+' uses '+b.intent.name:'':tip||describe(g,id);
+  a.text(line,x+w/2,y+9,tip&&choosing?gold:cream);
 }
 function creature(a,x,y,t,f,s,type,flash){
   if(type===chestType)chest(a,x,y,t,f,s,'awake',flash);
   else slime(a,x,y,t,f,s,type,flash);
-}
-function proceed(a,ui,add,cx,mid,text,label){
-  a.box(cx-58,mid+14,116,24,ink);
-  a.box(cx-56,mid+15,112,20,ui.hover==='continue'?'ff9735':'e65329');
-  a.rect(cx-54,mid+15,108,1,gold);
-  a.text(text,cx,mid+22,cream,1,'center',2);
-  add('continue',label,[cx-58,mid+12,116,28]);
-}
-function result(a,ui,add,x,y,w,h){
-  const {g,t}=ui,e=foe(g),b=g.battle,cx=x+w/2;
-  const mid=y+Math.round(h/2);
-  frame(a,x,y,w,h);
-  if(b.chest){
-    const won=b.phase==='victory';
-    a.text(won?'Double gold!':'It ran off!',cx,mid-36,won?gold:pink,2);
-    if(won){
-      coin(a,cx-38,mid-9,t);
-      a.text('+'+b.gold+' GOLD',cx+8,mid-12,gold);
-    }else a.text('IT KEPT THE '+e.gold+' GOLD INSIDE',cx,mid-12,cream);
-    a.text(won?'THE CHEST IS EMPTY NOW':'YOU KEEP THE REST. HP RESTORED',cx,mid+1,won?cream:green);
-    return proceed(a,ui,add,cx,mid,'CONTINUE','Continue');
-  }
-  a.text(b.levelUp?'Level up!   LV '+g.level:'Victory!',cx,mid-36,gold,2);
-  a.text('+'+e.reward+' EXP',cx-48,mid-12,cyan);
-  coin(a,cx+14,mid-9,t);
-  a.text('+'+e.reward+' GOLD',cx+51,mid-12,gold);
-  a.text(b.levelUp?'HP AND MP REFILLED':b.recovery?'MP +'+b.recovery:'MP FULL',cx,mid+1,cream);
-  proceed(a,ui,add,cx,mid,b.levelUp?'PICK RELIC':'CONTINUE',b.levelUp?'Pick a relic':'Continue');
 }
 function popup(a,x,y,label,c){
   const w=measure(label,2);
@@ -231,13 +159,19 @@ function slashFX(a,x,y,age,scale,length,angle){
     else glint(a,u+dx,v+dy,Math.round((9-n)*.45));
   }
 }
-export function battle(a,ui,add,scene){
+// Say what is coming, and what to do about it.
+function warning({name,power,heavy,swordMult}){
+  if(swordMult>1)return ['Resting: '+swordMult+'X sword',green];
+  if(heavy)return ['Big hit next: '+power,pink];
+  return [name+' next: '+power,cream];
+}
+export function battle(a,ui,menu,scene){
   const {g,t}=ui,{w}=a,cx=w/2,b=g.battle,e=foe(g);
   const {bg,base,bottom,height,stacked}=scene;
-  const choosing=b.phase==='choose',win=b.phase==='victory',fled=b.phase==='escape',enemy=b.phase==='enemy',acting=b.phase==='hero';
+  const choosing=b.phase==='choose',enemy=b.phase==='enemy',acting=b.phase==='hero';
   const move=choosing?intent(g):b.intent;
   const k=b.command,age=b.timer,progress=age/actionFrames;
-  const hit=age>=16&&age<26;
+  const hit=age>=impactFrame&&age<26;
   const boss=e.type===2;
   const dx=Math.round(Math.min(w*.252,160));
   const x=cx-dx,tx=cx+dx;
@@ -247,7 +181,7 @@ export function battle(a,ui,add,scene){
   const slash=acting&&k===ATTACK;
   const blast=enemy&&move.heavy;
   const rush=enemy&&b.hit&&!blast;
-  const power=g.stats[1],length=swordLength(power);
+  const power=g.ranks[1],length=swordLength(power);
   const headroom=base-(stacked?104:76)-8*scale;
   const rest=-Math.asin(Math.min(stacked?.82:.63,headroom/(length*scale)));
   // Wind up, cut across the target at frame 16, then recover.
@@ -260,25 +194,16 @@ export function battle(a,ui,add,scene){
   const ex=tx-(rush?dive*(2*dx-22*scale):0)+(flash?6:0);
   const fy=base-(rush?dive*28:0);
   a.blit(bg.a,0,0,true);
-  const enraged=boss&&e.hp<=e.max/2&&!win;
+  const enraged=boss&&e.hp<=e.max/2;
   if(boss)embers(a,t,enraged?180:70);
   for(let i=0;i<24;i++)glint(a,(i*73+t*.21)%w,base-(i*33+t*.22)%(base-10),i%4?1:2);
   a.oval(hx,base+2,scale*10,3,'241c36');
-  if(fled){
-    // Tiny legs, big strides, and a trail of dropped dignity.
-    const u=tx+Math.max(0,age-22)*3.4,hop=Math.abs(Math.sin(age*.35))*3*size;
-    if(u<w+size*20){
-      a.oval(u,base,size*9,3,'241c36');
-      chest(a,u,base-hop,age,1,size,'run');
-      if(age>22)for(let i=1;i<5;i++)a.oval(u-size*(8+i*5),base-(age*2+i*5)%9,5-i,4-i>0?4-i:1,'b9a7c9');
-      else a.text('!',u-size*18,base-size*27,gold,3);
-    }
-  }else if(!win){
+  if(e.hp||age<20){
     a.oval(ex,base,size*11,4,'241c36');
     if(boss)aura(a,ex,fy,enraged?t*2:t,size);
     if(!rush)creature(a,ex,fy,t,-1,size,e.type,flash);
   }else{
-    for(let i=-1;i<=1;i++)coin(a,tx+i*24,base-35-Math.sin(t*.1+i)*6,t+i*5,2);
+    for(let i=-1;i<=1;i++)coin(a,tx+i*(age-12)*2,base-20-(age-16)*3+i*i*8,t+i*5,2);
   }
   if(slash)slashFX(a,hx+11*scale,hy-10*scale,age,scale,length,angle);
   hero(a,hx,hy,t,1,scale,{flash:enemy&&b.hit>0&&hit,power,angle,swing});
@@ -301,13 +226,13 @@ export function battle(a,ui,add,scene){
   if((acting||enemy)&&k===DEFEND){
     const u=x+14*scale;
     a.oval(u,base-34,17,29,'2d70ea');a.oval(u,base-34,13,26,cyan);
-    a.sprite(u-11,base-45,icons[1],palette,2);
+    a.sprite(u-11,base-45,icons.defend,palette,2);
   }
   if(acting&&b.strike?.hits)relicFX(a,g,age,x,tx,base-36);
   if(choosing&&b.charge){
     for(let i=0;i<6;i++)glint(a,x+Math.sin(i*7+t*.03)*26,base-(i*11+t*.65)%63,2,gold);
   }
-  if(age>=16&&!fled){
+  if(age>=16){
     const self=k===HEAL||k===DEFEND;
     const yy=base-60-(age-16);
     if(enemy&&b.hit)popup(a,x,yy,'-'+b.hit,pink);
@@ -317,35 +242,15 @@ export function battle(a,ui,add,scene){
     if(acting&&b.strike?.mana)popup(a,x,yy+24,'+'+b.strike.mana,cyan);
   }
   if(ui.mode!=='play')return;
-  const pw=Math.min(155,Math.floor((w-58)/2));
+  // The top right corner belongs to the details and pause buttons.
+  const pw=Math.min(155,Math.floor((w-76)/2));
   playerPanel(a,g,7,7,pw);
-  frame(a,w-7-pw,7,pw,54);
-  a.text(enraged?'Slop King - Rage':e.weakened?e.name+' (HIT)':e.name,w-7-pw/2,16,boss?pink:e.weakened?cyan:gold,1,'center',enraged||e.weakened?1:2);
-  gauge(a,w-7-pw+10,29,pw-20,'HP',e.hp,e.max,pink);
-  const prediction=fled?'Got away':move.swordMult>1?'Rest - '+move.swordMult+'X sword ATK':
-    'Next '+move.name+' '+move.power+(pw>=150?' DMG':'');
-  a.text(win?'Defeated':prediction,w-7-pw/2,42,win||!move.power?green:move.heavy?pink:cream);
-  const rb=realmBonuses(g);
-  if(rb.buildings>0&&(w>=382||stacked)){
-    const text='REALM +'+rb.hp+'HP +'+rb.atk+'ATK +'+rb.def+'DEF'+(rb.spellPct?' +'+rb.spellPct+'%SPL':'');
-    const bw=measure(text)+14,by=65;
-    a.box(cx-Math.floor(bw/2),by-3,bw,13,ink,2);
-    a.box(cx-Math.floor(bw/2)+1,by-2,bw-2,11,'1c204a',1);
-    a.text(text,cx,by,green);
-  }
-  if(w>=382||stacked){
-    const y=w>=382?7:72;
-    frame(a,cx-29,y,58,26);
-    a.text('TURN '+b.turn,cx,y+9,gold);
-  }
-  const panelW=Math.min(482,w-16),left=cx-panelW/2;
-  if(win||fled)result(a,ui,add,left,bottom,panelW,height);
-  else if(stacked&&choosing){
-    const selected=commands(a,ui,add,left,bottom+94,panelW,height-94);
-    message(a,ui,selected,left,bottom,panelW,90);
-  }else if(choosing){
-    const commandW=Math.min(203,Math.round(panelW*.49));
-    const selected=commands(a,ui,add,left,bottom,commandW,height);
-    message(a,ui,selected,left+commandW+4,bottom,panelW-commandW-4,height);
-  }else message(a,ui,null,cx-112,bottom,224,height);
+  const left=pw+11,wide=measure(e.name,2)<pw-16;
+  frame(a,left,7,pw,54);
+  a.text(e.name,left+pw/2,wide?12:17,boss?pink:gold,wide?2:1);
+  gauge(a,left+10,31,pw-20,'HP',e.hp,e.max,pink);
+  const [text,color]=warning(move);
+  a.text(text,left+pw/2,45,color);
+  const panelW=Math.min(482,w-16);
+  drawCommands(a,ui,menu,Math.round(cx-panelW/2),bottom,panelW,height);
 }

@@ -7,11 +7,13 @@ import { readFile } from 'node:fs/promises';
 import { Renderer } from '../public/render.mjs';
 import { color } from '../public/art.mjs';
 import {
-  create,tick,CHEST,LEFT,RIGHT,JUMP,ATTACK,DEFEND,NOVA,HEAL,FIREBALL,CONTINUE,BUY,REVIVE,
-  OW_BUILD,OW_DESCEND,OW_END_TURN,OW_SELECT_BASE,LAIR_DEFS,BUILDINGS,SANCTUARY,
-  levels,cost,foe,maxHP,intent,potency,realmBonuses
+  create,tick,CHEST,LEFT,RIGHT,JUMP,ATTACK,DEFEND,NOVA,HEAL,FIREBALL,REVIVE,
+  levels,foe,maxHP,intent,potency,impactFrame
 } from '../public/world.mjs';
-import {tileIndex,buildingAt,canBuild} from '../public/map.mjs';
+import {
+  OW_BUILD,OW_DESCEND,OW_END_TURN,OW_UPGRADE,OW_SELECT_BASE,LAIR_DEFS,SANCTUARY,
+  tileIndex,buildingAt,canBuild,canUpgrade,realmBonuses,hasSynergy
+} from '../public/map.mjs';
 
 function command(g){
   const e=foe(g);
@@ -65,10 +67,14 @@ function play(seed=1){
         else {skirmished=true;push(OW_DESCEND);}
         continue;
       }
-      // 4. Buy Gold Shop upgrades when all planned buildings are up or gold is abundant
+      // 4. Upgrade the buildings once most of them are up
       if(game.ow.buildings.length>=4){
-        const stat=[1,2,0].find(i=>game.stats[i]<5&&game.gold>=cost(game,i));
-        if(stat!=null){push(BUY[stat]);continue;}
+        const b=[1,3,0].map(type=>game.ow.buildings.find(b=>b.type===type)).find(b=>b&&canUpgrade(game,b.x,b.y));
+        if(b){
+          if(game.ow.cx!==b.x||game.ow.cy!==b.y)push(OW_SELECT_BASE+tileIndex(b.x,b.y));
+          else push(OW_UPGRADE);
+          continue;
+        }
       }
       // 5. Descend into the next unsealed Lair (0 -> 1 -> 2)
       const nextLair=game.ow.lairs.find(l=>!l.sealed);
@@ -84,7 +90,6 @@ function play(seed=1){
     const {p,stage,last,battle:b}=game;
     let k=0;
     if(b){
-      if(b.phase==='victory')k=CONTINUE;
       if(b.phase==='choose')k=command(game);
     }else if(!game.wait){
       k=RIGHT;
@@ -111,7 +116,7 @@ test('A complete ActRaiser overworld + zoomed-in raid can be won and replayed de
   assert.equal(Object.values(game.relics).reduce((sum,n)=>sum+n,0),picks);
   assert.ok(game.kills>=12);
   assert.ok(game.ow.buildings.length>=5);
-  assert.ok(realmBonuses(game).synergies>=4);
+  assert.ok(game.ow.buildings.filter(b=>hasSynergy(game.ow,b.x,b.y,b.type)).length>=4);
   assert.equal(realmBonuses(game).sunlit,true);
   assert.equal(realmBonuses(game).ember,true);
   assert.ok(game.level>=7);
@@ -140,7 +145,7 @@ test('Ignoring the Slop King’s announced attacks loses and revives safely to t
   assert.equal(g.cleared,2);
   assert.equal(g.battle,null);
   assert.equal(g.hp,maxHP(g));
-  assert.deepEqual(g.stats,end.stats);
+  assert.deepEqual(g.ranks,end.ranks);
   assert.equal(g.gold,end.gold);
   assert.equal(g.level,end.level);
   assert.equal(g.ow.buildings.length,end.ow.buildings.length);
@@ -153,7 +158,7 @@ test('A fall costs 20 HP and respawns the raider. A held jump goes higher.',()=>
   for(let i=0;i<80;i++)tick(g,RIGHT);
   tick(g,NOVA);
   for(let i=0;i<40;i++)tick(g,0);
-  tick(g,CONTINUE);
+  assert.equal(g.battle,null);
   for(let i=0;i<80&&g.p.x<309;i++)tick(g,RIGHT);
   for(let i=0;i<30;i++)tick(g,0);
   assert.equal(g.hp,80);
@@ -170,32 +175,41 @@ test('A fall costs 20 HP and respawns the raider. A held jump goes higher.',()=>
   assert.ok(high.p.y+30<low.p.y);
 });
 
-test('Power extends the greatsword in raids and the shop, and attacks reach the foe on impact',()=>{
+test('Forge upgrades extend the greatsword in raids and on the map, and attacks reach the foe on impact',()=>{
   // Measure the lit face of the blade in the actual game frames.
   const steel=color('8effff');
-  function reach(renderer,g,mode='play'){
-    const {w,data}=renderer.draw({mode,g,t:0,particles:[],best:0});
+  function reach(renderer,g){
+    const {w,data}=renderer.draw({mode:'play',g,t:0,particles:[],best:0});
     let right=-1;
     for(let i=0;i<data.length;i++)if(data[i]===steel)right=Math.max(right,i%w);
     return right;
   }
   const g=create(),r=new Renderer(512,288);
+  tick(g,OW_SELECT_BASE+tileIndex(0,3));
+  tick(g,OW_BUILD[1]);
+  const map=structuredClone(g);
   tick(g,OW_SELECT_BASE+tileIndex(LAIR_DEFS[0].x,LAIR_DEFS[0].y));
   tick(g,OW_DESCEND);
-  g.gold=200;
   let raid=g.p.x+25,preview=0;
   for(let rank=0;rank<=5;rank++){
-    if(rank)tick(g,BUY[1]);
-    const next=reach(r,g),shop=reach(r,g,'shop');
-    assert.ok(next>raid&&shop>preview,'blade grows at rank '+rank);
-    assert.equal(r.buttons.some(b=>b.id==='buy1'),rank<5);
-    raid=next;preview=shop;
+    if(rank){
+      map.gold=200;
+      tick(map,OW_SELECT_BASE+tileIndex(0,3));
+      tick(map,OW_UPGRADE);
+      assert.equal(map.ranks[1],rank);
+      g.ranks=[...map.ranks];
+    }
+    tick(map,OW_SELECT_BASE+tileIndex(0,3));
+    const next=reach(r,g),shown=reach(r,map);
+    assert.ok(next>raid&&shown>preview,'blade grows at rank '+rank);
+    assert.equal(r.buttons.some(b=>b.id==='upgrade'),rank<5);
+    raid=next;preview=shown;
     if(rank!==0&&rank!==5)continue;
     const fight=structuredClone(g);
     for(let i=0;i<100;i++)tick(fight,RIGHT);
     const before=foe(fight).hp,amount=potency(fight,ATTACK);
     tick(fight,ATTACK);
-    for(let i=0;i<15;i++)tick(fight,0);
+    for(let i=2;i<impactFrame;i+=2)tick(fight,0);
     assert.equal(foe(fight).hp,before);
     tick(fight,0);
     assert.equal(foe(fight).hp,Math.max(0,before-amount));
@@ -218,15 +232,12 @@ test('Render overworld, skirmishes, battle menus, and overlays with opaque pixel
     if(g.view==='overworld'&&g.ow.fxTimer===34&&!states.some(s=>s.name==='ow_fx')){
       states.push({name:'ow_fx',mode:'play',g:structuredClone(g)});
     }
-    if(g.view==='overworld'&&g.ow.banner&&!states.some(s=>s.name==='ow_banner')){
-      states.push({name:'ow_banner',mode:'play',g:structuredClone(g)});
-    }
     if(g.view==='raid'&&g.stage===3&&!b&&!states.some(s=>s.name==='skirmish')){
       states.push({name:'skirmish',mode:'play',g:structuredClone(g)});
     }
     if(!b)continue;
     const choosing=b.phase==='choose';
-    const name=choosing?'choice'+g.stage:b.phase==='victory'?'victory':
+    const name=choosing?'choice'+g.stage:
       b.timer===18?b.phase+(b.phase==='hero'?b.command:b.intent.name):'';
     if(name&&!states.some(state=>state.name===name)){
       states.push({name,mode:'play',g:structuredClone(g)});
@@ -247,11 +258,11 @@ test('Render overworld, skirmishes, battle menus, and overlays with opaque pixel
 
   for(const k of [ATTACK,DEFEND,NOVA,HEAL,FIREBALL])assert.ok(states.some(s=>s.name==='hero'+k));
   assert.ok(states.some(s=>s.name==='enemyCataclysm'));
-  states.push({...states.find(s=>s.name==='choice0'),magic:true,cursor:2});
-  for(const mode of ['title','play','shop','guide','paused','lost','won']){
+  states.push({...states.find(s=>s.name==='choice0'),magic:true,slot:2});
+  for(const mode of ['title','play','details','paused','lost','won']){
     states.push({mode,g:mode==='won'?game:create()});
   }
-  // Paused during raid (shows OVERWORLD retreat button)
+  // Paused during raid (shows the way out)
   const raidPaused=create();
   tick(raidPaused,OW_SELECT_BASE+tileIndex(LAIR_DEFS[0].x,LAIR_DEFS[0].y));
   tick(raidPaused,OW_DESCEND);
@@ -266,7 +277,7 @@ test('Render overworld, skirmishes, battle menus, and overlays with opaque pixel
         assert.ok(x>=0&&y>=0&&x+bw<=w&&y+bh<=h,
           'button out of bounds: '+id+' ['+[x,y,bw,bh]+'] in '+w+'x'+h+' ('+(state.name||state.mode)+')');
       }
-      if(state.magic)assert.ok(r.buttons.some(button=>button.label==='Back'));
+      if(state.magic)assert.ok(r.buttons.some(button=>button.id==='back'));
     }
   }
 });
@@ -318,7 +329,7 @@ test('HTTP and ballot contract including authenticated, ordered, verified grants
   }
   assert.deepEqual(await request('/health'),{status:200,data:{status:'ok',online_players:0}});
   assert.match((await request('/')).data,/src=".\/app.mjs"/);
-  for(const file of ['app','world','map','overworld','render','art','pixels','voxels','island','night','battle','chest','relics','relic-art'])assert.equal((await request('/'+file+'.mjs')).status,200);
+  for(const file of ['app','world','map','overworld','render','art','pixels','voxels','island','night','battle','chest','relics','relic-art','ui','details'])assert.equal((await request('/'+file+'.mjs')).status,200);
   assert.equal((await request('/server.mjs')).status,404);
   const {data}=await request('/api/start',auth);
   assert.ok(Number.isInteger(data.seed)&&data.seed>=0&&data.seed<=0xffffffff);

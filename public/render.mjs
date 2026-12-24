@@ -1,11 +1,13 @@
 import {cube} from './voxels.mjs';
-import {drawRelics} from './relic-art.mjs';
+import {drawOffer} from './relic-art.mjs';
+import {frame,button,tipFor,drawTip} from './ui.mjs';
 import {playerPanel,arena,battle} from './battle.mjs';
 import {drawWager} from './chest.mjs';
 import {drawOverworld} from './overworld.mjs';
-import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,greatsword,slime,chest,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
+import {drawDetails} from './details.mjs';
+import {Art,ink,cream,gold,random,scenery,canopy,ground,hero,slime,chest,glint,coin,heart,makeLogo,measure,tuft} from './art.mjs';
 import {night,ledge,embers,aura} from './night.mjs';
-import {names,levels,gate,width,raidFoeScale,LEFT,RIGHT,JUMP,stats,cost,maxHP,damage,defence,guardMP,spells,realmBonuses,chestOf} from './world.mjs';
+import {names,levels,gate,width,raidFoeScale,LEFT,RIGHT,JUMP,chestOf} from './world.mjs';
 
 function panel(a,x,y,w,h,top='27243f',bot='100f26'){
   a.box(x,y+2,w,h,ink,3);
@@ -14,7 +16,7 @@ function panel(a,x,y,w,h,top='27243f',bot='100f26'){
   a.box(x+2,y+2,w-4,h-7,top,2);
   a.rect(x+4,y+2,w-8,1,'635b7b');
 }
-function button(a,x,y,str,active,down=false){
+function startButton(a,x,y,str,active,down=false){
   const w=measure(str,2)+str.length+40,h=34;
   x-=Math.floor(w/2);
   const area=[x,y,w,h+4];
@@ -42,7 +44,7 @@ function button(a,x,y,str,active,down=false){
 function trophy(a,x,y){
   a.sprite(x,y,['  yyyyyyyyy  ','oooyyyyyyyooo','y oyhyyyyoo y','y oyhyyyooo y',' yyoyyyyoyyy ','   oyyyyo    ','    oooo     ','     yy      ','     yo      ','    yyyy     ','   oooooo    '],{o:'df8b17',y:gold,h:cream});
 }
-const cyan='64fff2',lilac='bb9cf5',cherry='ff5771';
+const lilac='bb9cf5',cherry='ff5771';
 function ornament(a,cx,y,text){
   const w=Math.round(measure(text,1,3)/2);
   for(const d of [-1,1]){
@@ -54,18 +56,14 @@ function ornament(a,cx,y,text){
   for(let i=-1;i<=1;i++)for(let j=-1;j<=2;j++)a.text(text,cx+i,y-4+j,ink,1,'center',3);
   a.text(text,cx,y-4,'ffe487',1,'center',3);
 }
-function smallButton(a,ui,add,id,label,x,y,w=114){
-  const on=ui.hover===id;
-  panel(a,x-w/2,y,w,23,on?'423959':'241f40','100f26');
-  a.text(label,x,y+8,on?gold:cream,1,'center',2);
-  add(id,label,[x-w/2,y,w,25]);
-}
 function square(a,x,y,kind,on){
   panel(a,x,y,24,23,on?'483b5d':'27243f');
   const c=on?gold:cream;
   x+=12; y+=11;
   if(kind==='pause'){
     a.rect(x-5,y-5,4,10,c);a.rect(x+2,y-5,4,10,c);
+  }else if(kind==='details'){
+    a.rect(x-1,y-6,3,3,c);a.rect(x-1,y-1,3,7,c);a.rect(x-3,y-1,3,2,c);a.rect(x-3,y+4,7,2,c);
   } else if(kind==='full'){
     for(const i of [1,-1]) for(const j of [1,-1]){
       a.rect(x+(i>0?2:-6),y+(j>0?4:-6),5,2,c);
@@ -153,118 +151,107 @@ export class Renderer {
     }
   }
   draw(ui){
-    this.buttons=[];
-    const a=this.a,{w,h}=a,cx=Math.round(w/2),cy=Math.round(h/2), t=ui.t;
+    this.clear();
+    const a=this.a,{w,h}=a,{g,t}=ui;
     const add=(id,label,area)=>this.buttons.push({id,label,area});
-    const action=(id,label,y)=>add(id,label,button(a,cx,y,label,ui.hover===id,ui.down===id));
-    const title=ui.mode==='title'||(ui.mode==='guide'&&ui.back!=='paused');
-    if(title){
-      const base=218+Math.round((h-288)*.72);
-      this.background(0,base,true);
-      a.blit(this.bg.a,0,0,true);
-      const e=this.edge,scale=w>=500?3:h>=550?2.5:w>=360||h>470?2:1.5;
-      const sx=Math.round(e*(h>=550?.52:.37)),tx=w-Math.round(e*(w<375?.48:.54));
-      a.blit(this.terrain[0],-24,base-48);
-      a.blit(this.terrain[1],w-e-8,base-48);
-      a.oval(sx,base+2,Math.round(scale*10),3,'201432');
-      // Stand the blade upright beside the logo on compact screens.
-      const upright=scale===3?w<650:w<378&&h<470;
-      hero(a,sx,base,t,1,scale,{angle:upright?-1.22:-.96});
-      a.oval(tx,base,Math.round(scale*13),4,'201432');
-      aura(a,tx,base-1,t,scale+.5);
-      slime(a,tx,base,t,-1,scale+.5,2);
-      embers(a,t,w*.18);
-      const ly=Math.round((w<590?31:16)+(h-288)*.31);
-      a.blit(this.logo,cx-Math.floor(this.logo.w/2),ly);
-      const s=(this.logo.h-7)/22;
-      for(const [x,y,i] of [[-16,2,0],[16,8,1],[-24,16,3],[24,12,2],[13,21,4]]){
-        glint(a,cx+x*s,ly+y*s,3+Math.round(1.7*Math.sin(t*.07+i*3)));
-      }
-      const sub=ly+this.logo.h+10;
-      ornament(a,cx,sub,'RELIC HUNT');
-      if(ui.mode==='title'){
-        const by=sub+19+Math.round((h-288)*.085);
-        action('start','START RAID',by);
-        smallButton(a,ui,add,'guide','HOW TO PLAY',cx,by+48);
-      }
-      const best=String(ui.best).padStart(5,'0'),bw=measure(best)+61;
-      panel(a,10,10,bw,23);
-      trophy(a,16,15);
-      a.text('BEST',34,18,gold,1,'left');
-      a.text(best,64,18,cream,1,'left');
-    }else if(ui.g.view==='overworld'){
-      this.playerY=200;
-      drawOverworld(a,ui,add);
-    }else if(ui.g.battle){
-      const theme=ui.g.raid?.theme??ui.g.stage;
+    // Menu buttons can also be picked with the arrows. True for the current one.
+    const menu=(id,label,area)=>{
+      add(id,label,area);
+      return this.menu.push(id)-1===(ui.slot||0);
+    };
+    if(ui.mode==='title')this.title(ui,menu);
+    else if(g.view==='overworld')drawOverworld(a,ui,add,menu);
+    else if(g.battle){
+      const {theme}=g.raid;
       if(this.sceneStage!==theme){
         this.sceneStage=theme;
-        this.arena=arena(w,h,this.sceneStage);
+        this.arena=arena(w,h,theme);
       }
-      battle(a,ui,add,this.arena);
+      battle(a,ui,menu,this.arena);
     }else this.play(ui,add);
-    if(ui.mode==='relics'||(ui.mode==='play'&&ui.g.offer)){
-      this.buttons=[];
-      drawRelics(a,ui,add,smallButton,ornament);
+    if(ui.mode==='details'){
+      this.clear();
+      drawDetails(a,ui,menu,ornament);
       return a;
     }
-    if(ui.mode==='play'&&ui.g.wager){
-      this.buttons=[];
-      drawWager(a,ui,add);
-      square(a,cx+122,cy-127,'pause',ui.hover==='pause');
-      add('pause','Pause',[cx+122,cy-127,24,25]);
-      return a;
-    }
-    if(ui.mode==='guide')this.guide(ui,add);
-    if(ui.mode==='shop')this.shop(ui,add);
     if(['paused','won','lost'].includes(ui.mode)){
-      const pause=ui.mode==='paused',win=ui.mode==='won';
-      a.shade(0,0,w,h,.58);
-      panel(a,cx-133,cy-124,266,244);
-      a.text(pause?'PAUSED':win?'RAID COMPLETE!':'YOU DIED',cx,cy-109,win||pause?gold:cherry,2);
-      a.text('SCORE '+ui.g.score+'   BEST '+ui.best,cx,cy-86,cream);
-      const count=Object.values(ui.g.relics).reduce((a,b)=>a+b,0);
-      smallButton(a,ui,add,'relics','MY RELICS  '+count,cx,cy-70,148);
-      if(pause){
-        const shop=!ui.g.battle&&!ui.g.wait&&!ui.g.offer;
-        smallButton(a,ui,add,'guide','HOW TO PLAY',shop?cx-60:cx,cy-38);
-        if(shop)smallButton(a,ui,add,'shop','GOLD SHOP',cx+60,cy-38);
-      }else{
-        a.text('LV '+ui.g.level+'   '+ui.g.gold+' GOLD   '+ui.g.kills+' KILLS   '+ui.g.deaths+' DEATHS',cx,cy-40,cyan);
-        const reward=ui.g.enemies[0]?.reward??100;
-        a.text(win?'SLOP KING  +'+reward+' EXP  +'+reward+' GOLD':'RETURN TO OVERWORLD WITH STATS',cx,cy-22,lilac);
+      this.clear();
+      this.over(ui,menu);
+    }else if(ui.mode==='play'){
+      if(g.offer){
+        this.clear();
+        drawOffer(a,ui,menu,ornament);
+      }else if(g.wager){
+        this.clear();
+        drawWager(a,ui,menu);
       }
-      const canRetreat=pause&&ui.g.view==='raid'&&!ui.g.battle&&!ui.g.wait&&!ui.g.offer;
-      action('retry',pause?'RESUME':win?'RAID AGAIN':'REVIVE',cy+1);
-      if(canRetreat){
-        smallButton(a,ui,add,'retreat','OVERWORLD',cx-60,cy+53);
-        smallButton(a,ui,add,'menu','MAIN MENU',cx+60,cy+53);
-      }else smallButton(a,ui,add,'menu','MAIN MENU',cx,cy+53);
-      if(ui.offline)a.text('LOCAL PLAY - BALLOT OFFLINE',cx,cy+96,lilac);
-      else if(ui.toast?.endsWith('EARNED'))a.text(ui.toast,cx,cy+96,gold);
     }
-    if(['guide','shop'].includes(ui.mode))return a;
-    if(ui.mode==='play'&&ui.g.battle){
-      const x=cx-12,y=w>=382?36:8;
-      square(a,x,y,'pause',ui.hover==='pause');
-      add('pause','Pause',[x,y,24,25]);
-      return a;
-    }
-    let right=w-34;
-    for(const [id,label,kind] of [['full','Toggle fullscreen','full'],['sound',ui.mute?'Enable sound':'Mute sound',ui.mute?'mute':'sound'],['pause','Pause','pause']]){
-      if(id==='full'&&!ui.full)continue;
-      if(id==='pause'&&ui.mode!=='play')continue;
-      if(ui.mode==='play'&&w<400&&id!=='pause')continue;
-      square(a,right,10,kind,ui.hover===id);
-      add(id,label,[right,10,24,25]);
-      right-=29;
-    }
-    if(ui.toast&&ui.mode==='play'&&this.playerY>135){
-      const width=measure(ui.toast)+20,top=ui.g.view==='overworld'&&ui.g.ow.banner?108:ui.g.stage===2?76:61;
-      panel(a,cx-Math.round(width/2),top,width,21);
-      a.text(ui.toast,cx,top+7,gold);
+    const icons=ui.mode==='play'?[['pause','Pause','pause'],['details','Details','details']]:
+      [['sound',ui.mute?'Enable sound':'Mute sound',ui.mute?'mute':'sound'],...ui.full?[['full','Toggle fullscreen','full']]:[]];
+    icons.forEach(([id,label,kind],i)=>{
+      const x=w-34-i*29;
+      square(a,x,10,kind,ui.hover===id);
+      add(id,label,[x,10,24,25]);
+    });
+    if(ui.toast&&ui.mode==='play'&&!g.battle&&!g.offer&&!g.wager){
+      const width=measure(ui.toast)+20,top=g.view==='overworld'?38:64;
+      panel(a,Math.round((w-width)/2),top,width,21);
+      a.text(ui.toast,w/2,top+7,gold);
     }
     return a;
+  }
+  clear(){this.buttons=[];this.menu=[];}
+  title(ui,menu){
+    const a=this.a,{w,h}=a,cx=Math.round(w/2),t=ui.t;
+    const base=218+Math.round((h-288)*.72);
+    this.background(0,base,true);
+    a.blit(this.bg.a,0,0,true);
+    const e=this.edge,scale=w>=500?3:h>=550?2.5:w>=360||h>470?2:1.5;
+    const sx=Math.round(e*(h>=550?.52:.37)),tx=w-Math.round(e*(w<375?.48:.54));
+    a.blit(this.terrain[0],-24,base-48);
+    a.blit(this.terrain[1],w-e-8,base-48);
+    a.oval(sx,base+2,Math.round(scale*10),3,'201432');
+    // Stand the blade upright beside the logo on compact screens.
+    const upright=scale===3?w<650:w<378&&h<470;
+    hero(a,sx,base,t,1,scale,{angle:upright?-1.22:-.96});
+    a.oval(tx,base,Math.round(scale*13),4,'201432');
+    aura(a,tx,base-1,t,scale+.5);
+    slime(a,tx,base,t,-1,scale+.5,2);
+    embers(a,t,w*.18);
+    const ly=Math.round((w<590?31:16)+(h-288)*.31);
+    a.blit(this.logo,cx-Math.floor(this.logo.w/2),ly);
+    const s=(this.logo.h-7)/22;
+    for(const [x,y,i] of [[-16,2,0],[16,8,1],[-24,16,3],[24,12,2],[13,21,4]]){
+      glint(a,cx+x*s,ly+y*s,3+Math.round(1.7*Math.sin(t*.07+i*3)));
+    }
+    const sub=ly+this.logo.h+10;
+    ornament(a,cx,sub,'RELIC HUNT');
+    const by=sub+25+Math.round((h-288)*.085);
+    menu('start','START RAID',startButton(a,cx,by,'START RAID',true,ui.down==='start'));
+    const best=String(ui.best).padStart(5,'0'),bw=measure(best)+61;
+    panel(a,10,10,bw,23);
+    trophy(a,16,15);
+    a.text('BEST',34,18,gold,1,'left');
+    a.text(best,64,18,cream,1,'left');
+  }
+  // Pause and both endings share one short list of buttons.
+  over(ui,menu){
+    const a=this.a,{w,h}=a,{g,mode}=ui,cx=Math.round(w/2);
+    const items=[['resume',{paused:'RESUME',won:'RAID AGAIN',lost:'REVIVE'}[mode]],['details','DETAILS']];
+    if(mode==='paused'&&g.view==='raid'&&!g.battle&&!g.wait&&!g.offer)items.push(['leave','LEAVE LAIR']);
+    items.push(['menu','MAIN MENU']);
+    const height=78+items.length*32,y=Math.round((h-height)/2);
+    a.shade(0,0,w,h,.58);
+    frame(a,cx-133,y,266,height);
+    a.text({paused:'PAUSED',won:'RAID COMPLETE!',lost:g.ow.sanctuaryHp?'YOU DIED':'YOUR KEEP FELL'}[mode],cx,y+15,mode==='lost'?cherry:gold,2);
+    const line=mode==='lost'?'YOU KEEP YOUR GOLD, RELICS AND BUILDINGS':'SCORE '+g.score+'   BEST '+ui.best;
+    a.text(line,cx,y+38,cream);
+    const note=ui.offline?'OFFLINE. NO VOTES OR IDEAS THIS RUN':ui.toast?.endsWith('EARNED')?ui.toast:'';
+    a.text(note,cx,y+52,ui.offline?lilac:gold);
+    items.forEach(([id,label],i)=>{
+      const area=[cx-90,y+66+i*32,180,27];
+      button(a,menu(id,label,area),label,...area,{primary:!i});
+    });
   }
   play(ui,add){
     const {g,t}=ui,p=g.p,a=this.a,{w,h}=a,cx=w/2;
@@ -272,7 +259,6 @@ export class Renderer {
     const bottom=ui.touch?Math.max(0,24-Math.floor((h-288)/3)):0;
     const base=216+Math.round((h-288)*.67)-bottom;
     const dy=Math.max(base-216,Math.round((g.stage===2?105:88)-p.y));
-    this.playerY=p.y+dy;
     const theme=g.raid?.theme??g.stage;
     this.background(g.stage,base,false,theme);
     const target=Math.max(0,Math.min(width(g)-w,p.x-w*.36));
@@ -291,7 +277,13 @@ export class Renderer {
     }
     if(g.stage<2)portal(a,gate(g)+off,levels[g.stage].at(-1)[1]+dy,t,g.enemies.some(e=>e.hp));
     const box=chestOf(g);
-    if(box&&box.state!=='fled'){
+    const fleeing=box?.state==='fled'?g.time-box.fled:0;
+    if(fleeing>0&&fleeing<200){
+      // Tiny legs, big strides, and a trail of dropped dignity.
+      const x=box.x+off+fleeing*2.6,y=box.y+dy-Math.abs(Math.sin(fleeing*.35))*5;
+      for(let i=1;i<5;i++)a.oval(x-8-i*6,box.y+dy-(fleeing*2+i*5)%8,Math.max(1,4-i),Math.max(1,3-i),'b9a7c9');
+      chest(a,x,y,t,1,1,'run');
+    }else if(box&&box.state!=='fled'){
       const x=box.x+off,y=box.y+dy;
       // It only peeks while the raider is close, or thinks nobody is looking.
       const peek=box.state==='shut'&&t%150<(Math.abs(p.x-box.x)<150?46:14);
@@ -318,115 +310,46 @@ export class Renderer {
     }
     if(p.floor>=0)a.oval(p.x+off,p.y+dy,9,2,'19273a');
     hero(a,p.x+off,p.y+dy,p.floor<0?t:p.vx?p.step:t,p.face,1,{
-      moving:!!p.vx,air:p.floor<0,power:g.stats[1]
+      moving:!!p.vx,air:p.floor<0,power:g.ranks[1]
     });
     for(const f of ui.particles)cube(a,f.x+off,f.y+dy,f.size,f.color);
+    // Rewards rise from the raider without stopping the raid.
+    for(const [i,f] of ui.pops?.entries()??[]){
+      const y=p.y+dy-52-(ui.pops.length-1-i)*11-(70-f.age)*.25;
+      for(const [u,v] of [[-1,0],[1,0],[0,-1],[0,1]])a.text(f.text,p.x+off+u,y+v,ink);
+      a.text(f.text,p.x+off,y,f.color);
+    }
     this.hud(ui,add);
-    if(this.playerY>138&&!ui.toast&&((!g.stage && p.x<125&&g.time<240)||g.wait||(g.time<90 && g.stage>0))){
-      const text=g.wait?(g.stage===3?'SKIRMISH WON!':'LAIR SEALED!'):g.stage===2?'DEFEAT THE KING':names[g.stage]+' ';
-      const ww=measure(text,2)+26,yy=Math.max(76,Math.round(dy*.5)+76);
-      panel(a,cx-ww/2,yy,ww,33);
-      a.text(text,cx,yy+9,gold,2);
-      if(!g.wait && g.stage!==2){
-        for(let i=-5;i<=5;i++)a.rect(cx+ww/2-12-Math.abs(i),yy+16+i,3,1,gold);
-      }
+    const tip=ui.mode==='play'&&!ui.toast&&!g.offer?tipFor(ui):'';
+    if(tip)drawTip(a,tip,cx,66);
+    else if(!ui.toast&&(g.wait||g.time<90)){
+      const text=g.wait?(g.stage===3?'SKIRMISH WON!':'LAIR SEALED!'):names[g.stage],ww=measure(text,2)+26;
+      panel(a,cx-ww/2,90,ww,33);
+      a.text(text,cx,99,gold,2);
     }
   }
+  // Health, magic, gold, and how many foes still lock the gate.
   hud(ui,add){
-    const {g,t,touch}=ui,a=this.a,{w,h}=a,cx=w/2;
-    const play=ui.mode==='play'&&!g.wait;
+    const {g,t}=ui,a=this.a,{w,h}=a;
     playerPanel(a,g,7,7,130);
-    const mid=Math.max(182,cx);
-    panel(a,mid-42,9,84,36);
-    a.text(g.stage===3?'SKIRMISH':'LAIR '+(g.stage+1)+'/3',mid,16,cream);
-    a.text(g.enemies.filter(e=>!e.hp).length+'/'+g.enemies.length+' FOES',mid,29,gold);
-    if(g.enemies.some(e=>e.hp&&e.x<g.p.x)){
-      for(let i=-4;i<=4;i++)a.rect(mid-35+Math.abs(i),32+i,3,1,gold);
-    }
-    const rb=realmBonuses(g);
-    if(rb.buildings>0&&w>=400){
-      const buff='REALM +'+rb.hp+'HP +'+rb.atk+'ATK +'+rb.def+'DEF';
-      const bw=measure(buff)+16;
-      panel(a,mid-Math.floor(bw/2),48,bw,18);
-      a.text(buff,mid,54,'8ef989');
-    }
-    const canBuy=g.stats.some((level,i)=>level<5&&g.gold>=cost(g,i));
-    const sx=w-96;
-    panel(a,sx,38,86,24,ui.hover==='shop'?'484168':canBuy?'18404b':'27243f');
-    coin(a,sx+11,50,12);
-    a.text(String(g.gold),sx+30,47,gold);
-    a.box(sx+44,44,37,13,canBuy?gold:cream,2);
-    a.text(touch?'SHOP':'SHOP B',sx+62,47,ink);
-    if(play)add('shop','Gold shop (B)',[sx,38,86,26]);
-    if(!touch){
-      panel(a,cx-138,h-37,276,24);
-      a.text('A D  MOVE     HOLD SPACE  JUMP     B  SHOP',cx,h-29,cream);
-    }else{
-      const controls=[['left','Left',LEFT,10],['right','Right',RIGHT,62],['jump','Jump',JUMP,w-58]];
-      for(const [id,label,bit,x] of controls){
-        const y=h-54,on=ui.keys&bit;
-        panel(a,x,y,48,42,on?'674066':'27243f');
-        const c=on?gold:cream;
-        for(let i=-8;i<=8;i++){
-          if(bit===JUMP)a.rect(x+24+i,y+13+Math.abs(i),1,6,c);
-          else a.rect(x+21+(bit===LEFT?1:-1)*(Math.abs(i)-4),y+20+i,6,1,c);
-        }
-        if(play)add(id,label,[x,y,48,44]);
+    const left=g.enemies.filter(e=>e.hp),mid=Math.max(196,Math.round(w/2));
+    if(left.length||g.stage!==2)panel(a,mid-50,10,100,23);
+    if(left.length||g.stage!==2)a.text(left.length?left.length+(left.length>1?' FOES LEFT':' FOE LEFT'):'GO TO THE EXIT',mid,18,left.length?cream:gold);
+    if(left.some(e=>e.x<g.p.x))for(let i=-4;i<=4;i++)a.rect(mid-44+Math.abs(i),21+i,3,1,gold);
+    const gw=measure(String(g.gold))+27;
+    panel(a,w-10-gw,38,gw,22);
+    coin(a,w-gw+2,49,t);
+    a.text(String(g.gold),w-17,46,gold,1,'right');
+    if(!ui.touch||ui.mode!=='play'||g.wait)return;
+    for(const [id,label,bit,x] of [['left','Left',LEFT,10],['right','Right',RIGHT,62],['jump','Jump',JUMP,w-58]]){
+      const y=h-54,on=ui.keys&bit;
+      panel(a,x,y,48,42,on?'674066':'27243f');
+      const c=on?gold:cream;
+      for(let i=-8;i<=8;i++){
+        if(bit===JUMP)a.rect(x+24+i,y+13+Math.abs(i),1,6,c);
+        else a.rect(x+21+(bit===LEFT?1:-1)*(Math.abs(i)-4),y+20+i,6,1,c);
       }
+      add(id,label,[x,y,48,44]);
     }
-  }
-  guide(ui,add){
-    const a=this.a,cx=a.w/2,y=a.h/2-134;
-    a.shade(0,0,a.w,a.h,.67);
-    panel(a,cx-153,y,306,267);
-    a.text('HOW TO PLAY',cx,y+13,gold,2);
-    const line=(n,str,c=cream)=>a.text(str,cx,y+n,c);
-    line(36,'OVERWORLD STRATEGY (TURN-BASED)',gold);
-    line(48,ui.touch?'TAP TILES TO BUILD, DESCEND OR END TURN':'ARROWS PICK TILE   1-4 BUILD   E END TURN',cyan);
-    line(59,'VILLAGE +HP  FORGE +ATK  SHRINE +MP  TOWER +DEF');
-    line(70,'MATCH TERRAIN FOR SYNERGIES! TOWERS WEAKEN FOES');
-    line(85,'RAIDS - DEFEAT ALL FOES TO EXIT',gold);
-    line(97,'BODY CONTACT STARTS BATTLE. JUMP TO DODGE!');
-    line(108,ui.touch?'MOVE, JUMP & TAP COMMANDS IN BATTLE':'A D MOVE  HOLD SPACE JUMP  1-3 BATTLE  B SHOP',cyan);
-    line(119,'DEFEND BLOCKS 80% ONCE AND RESTORES '+guardMP+' MP');
-    line(130,'LEVEL UP OR CLEAR A RAID TO PICK 1 OF 3 RELICS',cyan);
-    line(142,'EXIT CHESTS - TAKE THE GOLD OR FIGHT FOR DOUBLE',gold);
-    line(158,'ABILITIES (BOOSTED BY SHRINES)',gold);
-    spells.forEach((s,i)=>{
-      const yy=y+170+i*11;
-      a.text(s.name,cx-116,yy,cream,1,'left');
-      a.text(s.cost+' MP',cx-20,yy,cyan);
-      a.text(['HEAL 45%+ HP','2.1X+ DMG','4X+ DMG'][i],cx+116,yy,cream,1,'right');
-    });
-    line(205,'RELICS STACK THIS RUN. SEE THEM IN PAUSE OR I',gold);
-    line(217,'SEAL LAIR 1 FOR A VOTE / SLOP KING FOR AN IDEA',cyan);
-    smallButton(a,ui,add,'back','BACK',cx,y+234);
-  }
-  shop(ui,add){
-    const a=this.a,g=ui.g,cx=a.w/2,y=a.h/2-131;
-    a.shade(0,0,a.w,a.h,.66);
-    panel(a,cx-144,y,288,262);
-    a.text('GOLD SHOP',cx,y+14,gold,2);
-    a.text(g.gold+' GOLD AVAILABLE',cx,y+38,cyan);
-    const values=[maxHP(g)+' HP',damage(g)+' ATK',defence(g)+' DEF'];
-    let yy=y+55;
-    stats.forEach((name,i)=>{
-      const height=i===1?76:32,id='buy'+i,n=g.stats[i],price=cost(g,i);
-      const ok=n<5&&g.gold>=price;
-      panel(a,cx-130,yy,260,height,ok&&ui.hover===id?'4a4165':'1b1933');
-      a.text((i+1)+' '+name,cx-121,yy+7,cream,1,'left');
-      for(let j=0;j<5;j++)a.rect(cx-110+j*10,yy+20,8,4,j<n?cyan:'514969');
-      a.text(values[i],cx-24,yy+13,cream);
-      a.text(n===5?'MAX':(['+20','+5','+3'][i]+' / '+price+' GOLD'),cx+120,yy+13,ok?gold:'9992ac',1,'right');
-      if(i===1){
-        greatsword(a,cx-109,yy+51,ui.t,1,2,n);
-        a.text('GREATSWORD',cx+60,yy+40,cyan,1,'center',2);
-        a.text(n===5?'MAX SIZE':'POWER GROWS THE BLADE',cx+60,yy+55,gold);
-      }
-      if(ok)add(id,'Upgrade '+name+(i===1?' and grow your sword':'')+' for '+price+' gold',[cx-130,yy,260,height+2]);
-      yy+=height+4;
-    });
-    a.text('EACH DEF POINT BLOCKS 1 DAMAGE PER HIT',cx,y+212,lilac);
-    smallButton(a,ui,add,'back','BACK',cx,y+227);
   }
 }

@@ -4,7 +4,8 @@ import {Art,color} from '../public/pixels.mjs';
 import {Voxels,stamp} from '../public/voxels.mjs';
 import {miniature} from '../public/island.mjs';
 import {Renderer} from '../public/render.mjs';
-import {create,BUILDINGS} from '../public/world.mjs';
+import {create} from '../public/world.mjs';
+import {BUILDINGS} from '../public/map.mjs';
 
 test('Voxel models use independent 32x32x1 planes and air reveals deeper cells',()=>{
   const v=new Voxels().box(30,31,0,2,1,3,'fede87')
@@ -60,7 +61,7 @@ test('Voxel board preserves all tile and build targets on short and tall screens
     assert.deepEqual(g,before);
     const tiles=r.buttons.filter(b=>b.id.startsWith('tile'));
     assert.equal(tiles.length,48);
-    const builds=r.buttons.filter(b=>b.id.startsWith('ow_build'));
+    const builds=r.buttons.filter(b=>b.id.startsWith('build'));
     assert.equal(builds.length,4);
     for(const {area:[x,y,bw,bh]} of [...tiles,...builds]){
       assert.ok(x>=0&&y>=0&&x+bw<=w&&y+bh<=h&&bh>=22);

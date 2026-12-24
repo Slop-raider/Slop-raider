@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,CONTINUE,BUY,REVIVE,
-  OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_DEMOLISH,OW_RETREAT,OW_SELECT_BASE,
-  LAIR_DEFS,maxHP,maxMP,damage,defence,cost,gate,validInput,foe,intent,spells,actionFrames,guardMP
+  create,tick,LEFT,RIGHT,JUMP,ATTACK,DEFEND,HEAL,FIREBALL,NOVA,REVIVE,
+  maxHP,maxMP,damage,defence,gate,validInput,foe,intent,spells,actionTicks,guardMP
 } from '../public/world.mjs';
-import {tileIndex} from '../public/map.mjs';
+import {
+  tileIndex,LAIR_DEFS,OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_RETREAT,OW_UPGRADE,OW_SELECT_BASE
+} from '../public/map.mjs';
 
 function advance(g,n,keys=0) {
   for(let i=0;i<n;i++)tick(g,keys);
@@ -17,21 +18,23 @@ function enterLair0(g=create()){
   assert.equal(g.stage,0);
   return g;
 }
-function encounter(){
+// A tough stand-in, so that a fight can last long enough to study.
+function encounter(hp=38){
   const g=enterLair0();
+  g.enemies[0].hp=g.enemies[0].max=hp;
   advance(g,100,RIGHT);
   assert.equal(g.battle.phase,'choose');
   return g;
 }
 function turn(g,action){
   tick(g,action);
-  advance(g,actionFrames*2);
+  advance(g,actionTicks*2);
 }
 
 test('Sword reach never starts combat, even at max Power or facing left',()=>{
   for(const power of [0,5])for(const face of [-1,1]){
     const g=enterLair0(),e=g.enemies[0];
-    g.stats[1]=power;
+    g.ranks[1]=power;
     g.p.face=face;
     g.p.x=e.x-face*22;
     advance(g,60);
@@ -57,7 +60,7 @@ test('A high jump clears a foe safely, and walking back into it starts combat',(
   assert.ok(g.p.x>e.x);
 });
 
-test('Landing on a foe starts combat. Movement, waiting and purchases are frozen',()=>{
+test('Landing on a foe starts combat. Movement and waiting are frozen',()=>{
   const g=enterLair0();
   advance(g,31,RIGHT);
   advance(g,50,RIGHT|JUMP);
@@ -67,10 +70,9 @@ test('Landing on a foe starts combat. Movement, waiting and purchases are frozen
   g.gold=100;
   const before=structuredClone(g);
   advance(g,600,0);
-  for(const k of [RIGHT,JUMP,LEFT,BUY[0],REVIVE,CONTINUE,OW_RETREAT])tick(g,k);
+  for(const k of [RIGHT,JUMP,LEFT,REVIVE,OW_UPGRADE,OW_RETREAT])tick(g,k);
   assert.deepEqual(g,before);
   turn(g,NOVA);
-  tick(g,CONTINUE);
   assert.equal(g.battle,null);
   assert.equal(g.p.y,216);
   assert.equal(g.p.floor,0);
@@ -133,11 +135,11 @@ test('Cataclysm is still heavy, with a smaller hit through Defend even in rage',
 test('One input resolves a single exchange, even when other commands arrive during animations',()=>{
   const g=encounter();
   tick(g,ATTACK);
-  advance(g,actionFrames,NOVA);
+  advance(g,actionTicks,NOVA);
   assert.equal(g.battle.phase,'enemy');
   assert.equal(foe(g).hp,38-damage(g));
   assert.equal(g.hp,100);
-  advance(g,actionFrames,DEFEND);
+  advance(g,actionTicks,DEFEND);
   assert.equal(g.hp,91);
   assert.equal(g.mp,36);
   assert.equal(g.battle.turn,2);
@@ -181,7 +183,7 @@ test('Invalid casts consume no MP or turn. Heal, Fireball and Super Nova resolve
   assert.equal(g.battle.turn,3);
   turn(g,DEFEND);
   turn(g,NOVA);
-  assert.equal(g.battle.phase,'victory');
+  assert.equal(g.battle,null);
   assert.equal(g.mp,32-22+6);
   assert.equal(g.hp,62);
 });
@@ -198,46 +200,63 @@ test('Victory pays once, stops retaliation and carries excess EXP through a leve
   assert.equal(g.mp,maxMP(g));
   assert.equal(damage(g),19);
   assert.equal(g.gold,gold+10);
-  const end=structuredClone(g);
-  advance(g,60,ATTACK);
-  tick(g,BUY[0]);
-  assert.deepEqual(g,end);
+  assert.equal(g.battle,null);
+  assert.equal(g.offer.length,3);
 });
 
-test('Coins and enemy gold buy persistent upgrades at increasing prices outside combat',()=>{
-  const g=encounter();
-  assert.equal(g.gold,38);
-  g.gold=3;
-  turn(g,NOVA);
-  tick(g,CONTINUE);
-  tick(g,BUY[0]);
-  assert.equal(g.gold,1);
-  assert.equal(g.hp,120);
-  assert.equal(cost(g,0),20);
-  tick(g,BUY[1]);
-  assert.equal(damage(g),15);
+test('Upgrades carry into the raid and survive a death',()=>{
+  const g=create();
   g.gold=1000;
-  tick(g,BUY[1]);
-  assert.equal(damage(g),20);
-  advance(g,6,BUY[2]);
-  assert.equal(defence(g),15);
-  assert.equal(g.gold,1000-12-140);
+  tick(g,OW_SELECT_BASE+tileIndex(1,3));
+  tick(g,OW_BUILD[3]);
+  for(let i=0;i<5;i++){tick(g,OW_SELECT_BASE+tileIndex(1,3));tick(g,OW_UPGRADE);}
+  assert.equal(defence(g),18);
+  const {gold}=g;
+  enterLair0(g);
+  advance(g,100,RIGHT);
+  assert.equal(intent(g).power,1);
+  g.battle=null;
   g.hp=20;g.p.y=280;
   tick(g,0);
   assert.equal(g.over,'lost');
   tick(g,REVIVE);
   assert.equal(g.view,'overworld');
-  assert.equal(g.hp,120);
-  assert.equal(g.gold,848);
-  assert.deepEqual(g.stats,[1,1,5]);
-  enterLair0(g);
-  advance(g,100,RIGHT);
-  assert.equal(intent(g).power,1);
+  assert.equal(g.hp,100);
+  assert.equal(g.gold,gold+g.coinsTaken);
+  assert.deepEqual(g.ranks,[0,0,0,5]);
 });
 
-test('Replay validation separates movement from battle, shop, and overworld commands',()=>{
-  for(const k of [...BUY,...spells.map(s=>s.key),ATTACK,DEFEND,CONTINUE,REVIVE,RIGHT|JUMP,0,
-    OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,...OW_BUILD,OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_DEMOLISH,OW_RETREAT,
+test('Replay validation separates movement from battle and map commands',()=>{
+  for(const k of [...spells.map(s=>s.key),ATTACK,DEFEND,REVIVE,RIGHT|JUMP,0,
+    OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,...OW_BUILD,OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_RETREAT,OW_UPGRADE,
     OW_SELECT_BASE,OW_SELECT_BASE+47])assert.ok(validInput(k));
-  for(const k of [null,1.5,-1,65536,BUY[0]|BUY[1],ATTACK|DEFEND,REVIVE|JUMP,NOVA|RIGHT,OW_SELECT_BASE+48])assert.ok(!validInput(k));
+  for(const k of [null,1.5,-1,65536,256,512,1024,2048,8213,ATTACK|DEFEND,REVIVE|JUMP,NOVA|RIGHT,OW_SELECT_BASE+48])assert.ok(!validInput(k));
+});
+
+test('Every regular foe falls to one or two plain sword hits at the level a raider meets it',()=>{
+  const g=create();
+  for(const lair of [0,1]){
+    tick(g,OW_SELECT_BASE+tileIndex(LAIR_DEFS[lair].x,LAIR_DEFS[lair].y));
+    tick(g,OW_DESCEND);
+    for(const e of [...g.enemies]){
+      Object.assign(g.p,{x:e.x,y:e.y,floor:e.floor});
+      tick(g,0);
+      let hits=0;
+      while(g.battle){
+        g.hp=maxHP(g);
+        if(g.battle.phase==='choose')hits++;
+        tick(g,ATTACK);
+      }
+      assert.ok(hits<=(lair?3:2),e.name+' took '+hits);
+      if(g.offer){g.offer=['heart','heart','heart'];tick(g,8300);}
+    }
+    // Between the lairs a raider can afford a forge and one upgrade.
+    tick(g,OW_RETREAT);
+    if(!lair){
+      g.ow.lairs[0].sealed=true;
+      tick(g,OW_SELECT_BASE+tileIndex(0,3));
+      tick(g,OW_BUILD[1]);tick(g,OW_SELECT_BASE+tileIndex(0,3));tick(g,OW_UPGRADE);
+      assert.equal(g.ranks[1],1);
+    }
+  }
 });

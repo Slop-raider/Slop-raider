@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-23",
+  "round_number": 10,
+  "locked_at_utc": "2026-12-24T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_63084b3d5f50",
+    "title": "Make the game simple again",
+    "text": "Streamline the whole game, but keep everything players voted for. A new player should be in a fight within 10 seconds and never need How to play.\n\n- Start a new player's first run directly in level 1. Show the map after that, with one clear next step highlighted.\n- Introduce one thing at a time: moving, fighting, relics, the map, buildings. Explain each in one short line when it first appears.\n- Move the gold shop's upgrades into the map's buildings, so there is one place to spend gold.\n- Make fights faster. Weak enemies fall in one or two hits. Replace the victory screen with rewards that pop up while I keep moving.\n- Show only what I need right now. Hide synergies, bonuses and other numbers behind a details button.\n- Use the same few buttons everywhere, on keyboard and phone.\n\nClean up menus and code that are no longer needed. Keep how players earn votes and ideas exactly the same. Play a full run from start to finish to check that it feels simple and still works.",
+    "author_name": "Dot-F692"
+  },
+  "tally": {
+    "votes": 1,
+    "total_ballot_votes": 1,
+    "total_proposals": 1
+  },
+  "built_by": "opus"
+}

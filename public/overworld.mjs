@@ -1,54 +1,12 @@
-import {relics} from './relics.mjs';
 import {miniature} from './island.mjs';
 import {cube} from './voxels.mjs';
-import {ink,cream,gold,glint,coin,slime,measure,random} from './art.mjs';
+import {frame,button,tipFor,cyan,pink,green,muted,amber} from './ui.mjs';
+import {ink,cream,gold,glint,coin,slime,greatsword,measure,random} from './art.mjs';
 import {
-  MAP_W,MAP_H,SANCTUARY,LAIR_DEFS,BUILDINGS,REPAIR_COST,
-  terrainAt,tileIndex,buildingAt,unitAt,lairAt,buildingSynergy,
-  realmBonuses,canBuild,canDescend,canRepair,canDemolish,enemyNextTarget
+  MAP_W,MAP_H,SANCTUARY,LAIR_DEFS,BUILDINGS,MAX_RANK,REPAIR_COST,
+  terrainAt,tileIndex,buildingAt,unitAt,lairAt,hasSynergy,buildingValue,upgradeCost,
+  realmBonuses,canBuild,canDescend,canRepair,canUpgrade,enemyNextTarget,nextStep
 } from './map.mjs';
-
-const cyan='66f7fa',pink='ff6582',green='8ef989',muted='9ba8da',lilac='bb9cf5',amber='ff9d3b';
-
-function frame(a,x,y,w,h,top='282e68',bot='181b44'){
-  a.box(x,y+2,w,h,ink,3);
-  a.box(x,y,w,h,ink,3);
-  a.box(x+2,y+2,w-4,h-4,'6f7cc0',2);
-  a.rect(x+4,y+2,w-8,1,'d9e8ff');
-  a.box(x+3,y+3,w-6,h-6,bot,2);
-  a.rect(x+4,y+3,w-8,Math.max(4,Math.floor(h*.36)),top);
-  for(const u of [x+2,x+w-5])for(const v of [y+2,y+h-5]){
-    a.rect(u,v,3,3,'9e6830');
-    a.rect(u,v,2,2,gold);
-  }
-}
-
-function btn(a,ui,add,id,label,x,y,w,h,opts={}){
-  const {disabled=false,primary=false,accent=false,sub='',tag='',small=false,icon}=opts;
-  const hover=!disabled&&ui.hover===id;
-  const bgTop=disabled?'1f1d38':primary?(hover?'ff8e26':'e64e24'):accent?(hover?'2e6c6f':'1d5257'):(hover?'4a4288':'2c2860');
-  const bgBot=disabled?'141328':primary?'99261b':accent?'12353d':'18173c';
-  a.box(x,y+1,w,h,ink,2);
-  a.box(x+1,y+1,w-2,h-2,bgBot,2);
-  a.box(x+1,y+1,w-2,Math.max(4,h-5),bgTop,2);
-  if(!disabled)a.rect(x+3,y+1,w-6,1,primary?'ffe680':accent?cyan:'9d95e8');
-  const c=disabled?muted:primary||hover?'fff6a8':cream;
-  if(sub){
-    const inset=icon?32:6;
-    if(icon)miniature(a,icon,x+1,y+Math.floor((h-26)/2),26,26);
-    a.text(label,x+inset,y+4,c,1,'left');
-    a.text(sub,x+inset,y+h-10,disabled?muted:accent?green:gold,1,'left');
-    if(tag)a.text(tag,x+w-5,y+4,disabled?muted:gold,1,'right');
-  }else if(tag){
-    if(icon)miniature(a,icon,x+1,y+1,20,20);
-    a.text(label,x+(icon?24:5),y+Math.floor((h-7)/2),c,1,'left');
-    a.text(tag,x+w-5,y+Math.floor((h-7)/2),disabled?muted:accent?green:gold,1,'right');
-  }else{
-    const sz=!small&&h>=28&&measure(label,2)<=w-14?2:1;
-    a.text(label,x+w/2,y+Math.floor((h-7*sz)/2),c,sz,'center');
-  }
-  if(!disabled)add(id,label+(tag?' '+tag:''),[x,y,w,h]);
-}
 
 function drawOcean(a,t){
   a.gradient(0,a.h,'113264','174a85','16629e','124b82','0d2b57');
@@ -87,16 +45,12 @@ function drawTile(a,ow,ch,tx,ty,x,y,w,h,t,l,b){
       const rise=Math.floor(t*.1)%5;
       cube(a,x+Math.floor(w*.75)+Math.floor(rise/2),y+4-rise,2,b.type?'ff9238':'d2f3ff');
     }
-    if(buildingSynergy(ow,tx,ty,b.type).active&&t%36<22)glint(a,x+w-5,y+5,2,gold);
+    if(hasSynergy(ow,tx,ty,b.type)&&t%36<22)glint(a,x+w-5,y+5,2,gold);
   }
   if(ch==='S'||l?.sealed)glint(a,cx,y+Math.round(h*.24),t%30<15?2:1,cyan);
   if(l&&!l.sealed){
-    if(l.id<2){
-      glint(a,cx+3,cy+3,t%24<12?2:1);
-      const bw=measure(String(l.spawnIn))+4;
-      a.box(x+w-bw-1,y+1,bw,10,ink,1);
-      a.text(String(l.spawnIn),x+w-1-bw/2,y+2,l.spawnIn<=1?pink:gold);
-    }else if(!ow.lairs[0].sealed||!ow.lairs[1].sealed){
+    if(l.id<2)glint(a,cx+3,cy+3,t%24<12?2:1);
+    else if(!ow.lairs[0].sealed||!ow.lairs[1].sealed){
       a.box(cx-4,cy-5,9,10,ink,1);
       a.box(cx-2,cy-4,5,6,cream,1);
       a.rect(cx-1,cy-3,3,4,ink);
@@ -138,11 +92,10 @@ function drawMap(a,ui,add,mx,my,tw,th){
   a.rect(mx-3,my+mh+2,mw+6,4,'38292b');
   a.rect(mx-2,my-2,mw+4,2,'89725e');
 
-  // Check if selected tile is a Tower (or empty plains with Tower hover) to show range preview!
+  // Show the reach of the selected tower, or of one about to be built.
   const selB=buildingAt(ow,ow.cx,ow.cy);
-  const showRange=selB?.type===3? (buildingSynergy(ow,ow.cx,ow.cy,3).active?3:2) :
-    (ui.hover==='ow_build3'&&terrainAt(ow.cx,ow.cy)==='.'&&!selB&&!unitAt(ow,ow.cx,ow.cy)?
-      (buildingSynergy(ow,ow.cx,ow.cy,3).active?3:2):0);
+  const towers=selB?selB.type===3:ui.open&&ui.slot===3&&terrainAt(ow.cx,ow.cy)==='.';
+  const showRange=towers?hasSynergy(ow,ow.cx,ow.cy,3)?3:2:0;
 
   for(let ty=0;ty<MAP_H;ty++){
     for(let tx=0;tx<MAP_W;tx++){
@@ -171,13 +124,9 @@ function drawMap(a,ui,add,mx,my,tw,th){
       const u=unitAt(ow,tx,ty);
       if(u)drawUnit(a,u,ow,x,y,tw,th,t);
 
-      // Clickable tile hit area
-      if(ui.mode==='play'){
-        const idx=tileIndex(tx,ty);
-        const label=l?LAIR_DEFS[l.id].name:u?u.name:b?BUILDINGS[b.type].name:
-          ch==='S'?'Sanctuary':ch==='R'?'River':ch==='B'?'Bridge':ch==='F'?'Forest':ch==='M'?'Mountain':'Plains';
-        add('tile'+idx,label+' ('+(tx+1)+','+(ty+1)+')',[x,y,tw,th]);
-      }
+      const label=u?u.name:l?LAIR_DEFS[l.id].name:b?BUILDINGS[b.type].name:
+        {S:'Your keep',R:'River',B:'Bridge',F:'Forest',M:'Mountain'}[ch]||'Build site';
+      add('tile'+tileIndex(tx,ty),label+' ('+(tx+1)+','+(ty+1)+')',[x,y,tw,th]);
     }
   }
 
@@ -198,270 +147,153 @@ function drawMap(a,ui,add,mx,my,tw,th){
         const hx=mx+(f.x+.5)*tw,hy=my+(f.y+.4)*th;
         a.oval(hx,hy,6,6,'ff425c');
         a.text('-'+f.dmg,hx,hy-8,cream);
-      }else if(f.kind==='build'||f.kind==='repair'){
+      }else if(['build','upgrade','repair'].includes(f.kind)){
         const bx=mx+(f.x+.5)*tw,by=my+(f.y+.4)*th;
         glint(a,bx,by,Math.max(1,Math.round(5*(1-p))),f.kind==='repair'?green:gold);
       }
     }
   }
 
-  // The chosen block rises inside the golden brackets.
+  // The chosen block rises inside the brackets.
   const sx=mx+ow.cx*tw,sy=my+ow.cy*th;
-  const pulse=t%28<14?gold:'fff7b0';
-  a.rect(sx,sy,tw,1,gold);a.rect(sx,sy+th-2,tw,1,gold);
-  a.rect(sx,sy,1,th,gold);a.rect(sx+tw-1,sy,1,th,gold);
+  const pulse=t%28<14?cream:'9fe8ff';
   const len=Math.max(4,Math.floor(tw*.26));
   // Corner brackets
   a.rect(sx,sy,len,2,pulse);a.rect(sx,sy,2,len,pulse);
   a.rect(sx+tw-len,sy,len,2,pulse);a.rect(sx+tw-2,sy,2,len,pulse);
   a.rect(sx,sy+th-2,len,2,pulse);a.rect(sx,sy+th-len,2,len,pulse);
   a.rect(sx+tw-len,sy+th-2,len,2,pulse);a.rect(sx+tw-2,sy+th-len,2,len,pulse);
-  // A floating gold block marks the cursor.
-  const ay=sy-4+Math.round(Math.sin(t*.16)*1.5),ax=sx+Math.floor(tw/2);
-  a.rect(ax-5,ay,3,2,cream);a.rect(ax+3,ay,3,2,cream);
-  cube(a,ax-1,ay-1,4,gold);
+  // One big arrow points at the next step.
+  const next=nextStep(g),ax=mx+Math.floor((next.x+.5)*tw),ay=my+next.y*th-3+Math.round(Math.sin(t*.13)*3);
+  if(!next.wait)for(const [c,d] of [[ink,2],[gold,0]]){
+    a.rect(ax-3-d,ay-11-d,7+2*d,7+2*d,c);
+    for(let i=0;i<8+d;i++)a.rect(ax-7-d+i,ay-4-d+i,15+2*d-2*i,1+d,c);
+  }
+  if(!next.wait)a.rect(ax-3,ay-11,2,7,cream);
 }
 
-function tileSummary(g){
-  const ow=g.ow,x=ow.cx,y=ow.cy;
-  const ch=terrainAt(x,y);
-  const u=unitAt(ow,x,y);
-  if(u){
-    const weak=u.owHp<u.maxOwHp;
-    return {
-      kind:'unit',title:u.name,color:pink,
-      line1:'HP '+u.owHp+'/'+u.maxOwHp+(weak?'  TOWER HIT!':'  BOUNTY '+u.bounty+'G'),
-      line2:weak?'STARTS WEAKENED IN BATTLE!':'RAID FOR GOLD + LAIR DELAY'
-    };
+// What the selected square is and what can be done there, most useful first.
+function inspect(g){
+  const ow=g.ow,x=ow.cx,y=ow.cy,ch=terrainAt(x,y);
+  const target=canDescend(g,x,y),l=lairAt(ow,x,y),b=buildingAt(ow,x,y);
+  const actions=[];
+  if(target?.unit){
+    const u=target.unit;
+    return {title:u.name,color:pink,line:u.owHp<u.maxOwHp?'WOUNDED BY YOUR TOWER':'WIN '+u.bounty+' GOLD AND A RELIC',
+      actions:[{id:'fight',name:'Fight',primary:true}]};
   }
-  const l=lairAt(ow,x,y);
   if(l){
-    const def=LAIR_DEFS[l.id];
-    const locked=l.id===2&&!(ow.lairs[0].sealed&&ow.lairs[1].sealed);
-    return {
-      kind:l.sealed?'sealed':'lair',title:def.name,color:l.sealed?green:locked?lilac:amber,
-      line1:l.sealed?'SEALED  +'+def.income+'G/T':locked?'SEAL RUINS & EMBER FIRST':
-        (l.id===2?'FINAL BOSS - IDEA REWARD':'SPAWNS IN '+l.spawnIn+'T  +'+def.bounty+'G'),
-      line2:l.sealed?def.desc:locked?'SEALED BY DARK BARRIER':def.blessing
-    };
+    const def=LAIR_DEFS[l.id],title='Lair '+(l.id+1)+': '+def.name;
+    if(l.sealed)return {title,color:green,line:'SEALED. '+def.blessing,actions};
+    if(target.locked)return {title,color:muted,line:'SEAL LAIRS 1 AND 2 FIRST',actions};
+    return {title,color:amber,line:['WIN A VOTE AND A RELIC','WIN 35 GOLD AND A RELIC','BEAT THE SLOP KING FOR AN IDEA'][l.id],
+      actions:[{id:'fight',name:'Fight',primary:true}]};
   }
-  if(x===SANCTUARY.x&&y===SANCTUARY.y){
-    const b=realmBonuses(g);
-    return {
-      kind:'sanctuary',title:'Sanctuary Keep',color:cyan,
-      line1:'HP '+ow.sanctuaryHp+'/'+ow.sanctuaryMaxHp+'  +'+b.goldPerTurn+'G/T',
-      line2:'ADJ VILLAGES & SHRINES BONUS'
-    };
+  const repair=hp=>{
+    if(hp)actions.push({id:'repair',name:'Repair',tag:REPAIR_COST+'G',disabled:!canRepair(g,x,y)});
+  };
+  if(ch==='S'){
+    repair(ow.sanctuaryHp<ow.sanctuaryMaxHp);
+    return {title:'Your keep',color:cyan,line:'PROTECT IT. HP '+ow.sanctuaryHp+'/'+ow.sanctuaryMaxHp,actions};
   }
-  const b=buildingAt(ow,x,y);
   if(b){
-    const def=BUILDINGS[b.type],syn=buildingSynergy(ow,x,y,b.type);
-    return {
-      kind:'building',title:def.name+(syn.active?' *'+syn.name:''),color:syn.active?gold:cream,
-      line1:'HP '+b.hp+'/'+b.maxHp+'  '+def.base,
-      line2:syn.active?'SYNERGY: '+syn.bonus:'TIP: '+syn.rule
-    };
+    const def=BUILDINGS[b.type],rank=g.ranks[b.type];
+    if(rank<MAX_RANK)actions.push({id:'upgrade',name:'Upgrade',tag:upgradeCost(g,b.type)+'G',disabled:!canUpgrade(g,x,y),
+      sub:'+'+def.rank+' '+def.stat+(b.type===1?', BIGGER SWORD':'')});
+    repair(b.hp<b.maxHp);
+    return {title:def.name+(rank?' +'+rank:''),color:gold,
+      line:'+'+(buildingValue(ow,x,y,b.type)+rank*def.rank)+' '+def.stat+(rank<MAX_RANK?'':'. FULLY UPGRADED'),actions};
   }
-  if(ch==='.'){
-    const hits=BUILDINGS.filter(d=>buildingSynergy(ow,x,y,d.id).active).map(d=>d.name);
-    return {
-      kind:'plains',title:'Build Site',color:green,
-      line1:hits.length?'SYNERGY: '+hits.join(' / '):'OPEN PLAINS - BUILD STRUCTURE',
-      line2:'BUILDINGS BOOST YOUR RAIDER!'
-    };
-  }
-  const tInfo={
-    R:['River','ADJ VILLAGE: +10HP +3G/T'],
-    B:['Bridge','ENEMY MARCH CROSSING'],
-    F:['Forest','ADJ SHRINE: +6MP +2MP/T'],
-    M:['Mountain','ADJ FORGE: +3ATK +10%SPD']
-  }[ch]||['Terrain',''];
-  return {kind:'terrain',title:tInfo[0],color:muted,line1:tInfo[1],line2:'PICK PLAINS, FOE OR LAIR'};
+  if(ch==='.')return {title:'Build here',color:green,line:'',actions:BUILDINGS.map((def,i)=>({
+    id:'build'+i,name:def.name,sub:'+'+buildingValue(ow,x,y,i)+' '+def.stat,
+    tag:def.cost+'G',icon:def.key,disabled:!canBuild(g,x,y,i)}))};
+  return {title:{R:'River',B:'Bridge',F:'Forest',M:'Mountain'}[ch],color:muted,line:'NOTHING TO DO HERE',actions};
 }
 
-function drawActionContent(a,ui,add,px,py,pw,ph,compact){
-  const {g}=ui,ow=g.ow,b=realmBonuses(g);
-  const info=tileSummary(g);
-  const play=ui.mode==='play';
-
-  // Header & info text
-  a.text(info.title,px+8,py+7,info.color,1,'left');
-  if(!compact){
-    a.rect(px+8,py+18,pw-16,1,'4a528a');
-    a.text(info.line1,px+8,py+23,cream,1,'left');
-    a.text(info.line2,px+8,py+35,info.kind==='plains'&&info.line1.startsWith('SYNERGY')?gold:muted,1,'left');
+function drawPanel(a,ui,add,menu,px,py,pw,ph,compact){
+  const {g}=ui,{ow}=g,first=ui.learned&&!ui.learned.has('map');
+  const info=first?{title:'The map',color:gold,line:'',actions:[]}:inspect(g);
+  const {actions}=info,{wait}=nextStep(g);
+  if(wait&&ow.cx===SANCTUARY.x&&ow.cy===SANCTUARY.y)info.line='EARN GOLD FOR THE NEXT UPGRADE';
+  if(!actions.length&&!(wait&&ow.cx===SANCTUARY.x&&ow.cy===SANCTUARY.y))actions.push({id:'go',name:first?'Go':'Go to next step',primary:true});
+  const building=['build0','upgrade'].includes(actions[0]?.id);
+  const tip=first||building?tipFor(ui):'';
+  const line=tip||info.line;
+  frame(a,px,py,pw,ph);
+  // Long lines wrap once in the narrow side panel.
+  const rows=[''];
+  for(const word of line.split(' ')){
+    const longer=(rows.at(-1)+' '+word).trim();
+    if(measure(longer)<=pw-18)rows[rows.length-1]=longer;
+    else rows.push(word);
+  }
+  let y=py+(compact?8:10);
+  a.text(info.title,px+9,y,info.color,1,'left');
+  if(compact&&measure(info.title+line)<pw-34){
+    a.text(line,px+pw-9,y,tip?gold:cream,1,'right');
+    y+=12;
   }else{
-    a.text(info.line1,px+pw-8,py+7,cream,1,'right');
+    y+=13;
+    if(line)for(const row of rows){a.text(row,px+9,y,tip?gold:cream,1,'left');y+=11;}
+    y+=compact?-1:3;
   }
 
-  let bodyY=compact?py+18:py+50;
-  const footH=compact?22:28;
-  const footY=py+ph-footH-6;
-
-  // Give individual pieces a close-up where the inspector has room.
-  if(!compact&&info.kind!=='plains'&&footY-bodyY>=150){
-    const x=ow.cx,y=ow.cy,unit=unitAt(ow,x,y),building=buildingAt(ow,x,y);
-    const kind=building?BUILDINGS[building.type].key:info.kind==='sealed'?'sealed':terrainAt(x,y);
-    const cx=px+Math.floor(pw/2),top=bodyY+Math.round(2*Math.sin(ui.t*.065));
-    a.oval(cx,bodyY+64,29,3,ink);
-    miniature(a,kind==='R'||kind==='B'?'water':'plinth',cx-32,top,64,64);
-    if(unit)slime(a,cx,top+48,ui.t,-1,2,unit.type);
-    else if(kind!=='R')miniature(a,kind,cx-32,top,64,64,0,building?construction(ow,building):4);
-    bodyY+=66;
+  const foot=py+ph-(compact?27:36),room=foot-y-4;
+  const cols=compact&&actions.length>2?2:1,lines=Math.ceil(actions.length/cols);
+  const bh=Math.min(compact?28:a.w<480?44:34,Math.floor(room/lines)-3),bw=Math.floor((pw-14-(cols-1)*4)/cols);
+  // Give the selected piece a close-up where there is space to spare.
+  if(room-lines*(bh+3)>=78&&!building||room-lines*(bh+3)>=100){
+    const x=ow.cx,ty=ow.cy,unit=unitAt(ow,x,ty),b=buildingAt(ow,x,ty),ch=terrainAt(x,ty);
+    const kind=b?BUILDINGS[b.type].key:lairAt(ow,x,ty)?.sealed?'sealed':ch;
+    if(kind!=='.'||unit){
+      const cx=px+Math.floor(pw/2),bob=Math.round(2*Math.sin(ui.t*.065));
+      if(b?.type===1){
+        // The blade itself shows what the forge has done so far.
+        greatsword(a,px+28,y+48,ui.t,1,2,g.ranks[1]);
+        y+=82;
+      }else{
+        a.oval(cx,y+66,29,3,ink);
+        miniature(a,kind==='R'||kind==='B'?'water':'plinth',cx-32,y+bob,64,64);
+        if(unit)slime(a,cx,y+bob+48,ui.t,-1,2,unit.type);
+        else if(kind!=='R')miniature(a,kind,cx-32,y+bob,64,64,0,b?construction(ow,b):4);
+        y+=74;
+      }
+    }
   }
-  if(info.kind==='plains'){
-    if(compact){
-      // 2x2 compact build buttons
-      const bw=Math.floor((pw-20)/2),bh=22;
-      BUILDINGS.forEach((def,i)=>{
-        const col=i%2,row=(i-col)/2;
-        const bx=px+7+col*(bw+6),by=bodyY+row*(bh+4);
-        const syn=buildingSynergy(ow,ow.cx,ow.cy,i).active;
-        const ok=canBuild(g,ow.cx,ow.cy,i);
-        btn(a,ui,play?add:()=>{},'ow_build'+i,(i+1)+' '+def.name+(syn?'*':''),bx,by,bw,bh,
-          {icon:def.key,disabled:!ok,accent:syn&&ok,tag:def.cost+'G',small:true});
-      });
-    }else{
-      // 4 crisp vertical rows showing stat & synergy!
-      const avail=footY-bodyY-6;
-      const rh=Math.min(34,Math.floor((avail-9)/4));
-      BUILDINGS.forEach((def,i)=>{
-        const by=bodyY+i*(rh+3);
-        const syn=buildingSynergy(ow,ow.cx,ow.cy,i);
-        const ok=canBuild(g,ow.cx,ow.cy,i);
-        const name=(i+1)+' '+def.name;
-        const full=name+' *'+syn.name;
-        const label=!syn.active?name:measure(full)<pw-75?full:name+' *';
-        btn(a,ui,play?add:()=>{},'ow_build'+i,label,px+7,by,pw-14,rh,
-          {icon:def.key,disabled:!ok,accent:syn.active&&ok,sub:rh>=26?(syn.active?syn.bonus:def.base):'',tag:def.cost+'G'});
-      });
-    }
-  }else if(info.kind==='lair'||info.kind==='unit'){
-    const desc=canDescend(g,ow.cx,ow.cy);
-    const locked=desc?.locked;
-    const bh=compact?30:38;
-    const by=bodyY+(compact?6:12);
-    const label=locked?'SEAL 2 LAIRS FIRST':info.kind==='unit'?'DESCEND & FIGHT':'DESCEND & RAID';
-    btn(a,ui,play?add:()=>{},'ow_descend',label,px+7,by,pw-14,bh,{disabled:locked,primary:!locked,small:compact});
-    if(!compact){
-      a.text(desc?.lair?.id===2?'FINAL BATTLE':'WIN A RELIC',px+pw/2,by+bh+10,cyan);
-      a.text('FULL HP/MP + REALM BUFFS',px+pw/2,by+bh+22,gold);
-    }else{
-      a.text(info.line2,px+pw/2,by+bh+5,gold);
-    }
-  }else if(info.kind==='building'||info.kind==='sanctuary'){
-    const rep=canRepair(g,ow.cx,ow.cy),dem=canDemolish(g,ow.cx,ow.cy);
-    const bh=compact?24:30;
-    const by=bodyY+(compact?6:10);
-    if(compact){
-      const bw=Math.floor((pw-20)/2);
-      btn(a,ui,play?add:()=>{},'ow_repair','REPAIR',px+7,by,bw,bh,{disabled:!rep,accent:rep,tag:REPAIR_COST+'G',small:true});
-      if(dem)btn(a,ui,play?add:()=>{},'ow_demolish','DEMOLISH',px+13+bw,by,bw,bh,{small:true});
-      else a.text('KEEP SAFE',px+13+bw+bw/2,by+8,cyan);
-    }else{
-      btn(a,ui,play?add:()=>{},'ow_repair','REPAIR +50 HP',px+7,by,pw-14,bh,{disabled:!rep,accent:rep,tag:REPAIR_COST+'G'});
-      if(dem)btn(a,ui,play?add:()=>{},'ow_demolish','DEMOLISH (+50% G)',px+7,by+bh+8,pw-14,bh);
-    }
-  }else{
-    const mid=bodyY+Math.floor((footY-bodyY)/2)-12;
-    a.text('PICK PLAINS TO BUILD',px+pw/2,mid,cream);
-    a.text('OR LAIR/FOE TO RAID',px+pw/2,mid+13,gold);
-  }
-
-  // Footer: Shop (B) + End Turn (E)
-  const shopW=Math.floor((pw-18)*.42);
-  const turnW=pw-18-shopW;
-  const canBuy=g.stats.some((lvl,i)=>lvl<5&&g.gold>=12+lvl*8);
-  btn(a,ui,play?add:()=>{},'shop',compact?'SHOP B':'SHOP (B)',px+7,footY,shopW,footH,{accent:canBuy,small:true});
-  btn(a,ui,play?add:()=>{},'ow_end','END TURN +'+b.goldPerTurn+'G',px+11+shopW,footY,turnW,footH,{primary:true,small:true});
+  actions.forEach((o,i)=>{
+    const col=i%cols,area=[px+7+col*(bw+4),y+Math.floor(i/cols)*(bh+3),bw,bh];
+    const label=o.name+(o.sub?', '+o.sub:'')+(o.tag?', '+o.tag.replace('G',' gold'):'');
+    const chosen=menu(o.id,label,area);
+    const on=!ui.end&&chosen&&(ui.open||actions.length===1);
+    button(a,on,o.name,...area,{...o,sub:bh<24?'':o.sub});
+  });
+  if(first)return;
+  const area=[px+7,foot,pw-14,compact?21:27];
+  button(a,ui.end||ui.hover==='end','END TURN  +'+realmBonuses(g).goldPerTurn+' GOLD',...area,{small:true,primary:!!wait});
+  add('end','End turn, +'+realmBonuses(g).goldPerTurn+' gold. Enemies move',area);
 }
 
-export function drawOverworld(a,ui,add){
-  const {g,t}=ui,{w,h}=a,ow=g.ow,b=realmBonuses(g);
+export function drawOverworld(a,ui,add,menu){
+  const {g,t}=ui,{w,h}=a;
   drawOcean(a,t);
-
-  const wide=w>=480;
-  const tall=!wide&&h>=450;
-
-  // Top HUD bar (leaves top-right icons clear: 98px on w>=400, 38px on w<400)
-  const iconPad=w>=400?100:38;
-  const topW=w-12-iconPad;
+  const wide=w>=480,tall=!wide&&h>=450;
+  // Only the gold to spend and how far there is to go.
+  const topW=w-76;
   frame(a,6,6,topW,28);
-  a.text('LV '+g.level,14,17,gold,1,'left');
-  coin(a,56,20,t);
-  a.text(String(g.gold),66,17,gold,1,'left');
-  a.text('T'+ow.turn,topW-4,17,cyan,1,'right');
-  const lairStr='LAIRS '+g.cleared+'/3';
-  if(topW>=240){
-    a.text('POP '+b.pop,108,17,green,1,'left');
-    a.text(lairStr,topW-34,17,b.citadelOpen?pink:cream,1,'right');
-  }else{
-    a.text(lairStr,Math.round(topW*.56),17,b.citadelOpen?pink:cream);
-  }
-
+  coin(a,20,20,t);
+  a.text(g.gold+' GOLD',32,17,gold,1,'left');
+  a.text(g.cleared+'/3 LAIRS SEALED',topW-6,17,cream,1,'right');
   if(wide){
     const panelW=Math.min(208,Math.max(188,Math.floor(w*.38)));
-    const tw=Math.min(38,Math.floor((w-panelW-32)/MAP_W));
-    const th=Math.min(34,Math.floor((h-78)/MAP_H));
-    const mw=tw*MAP_W,mh=th*MAP_H;
-    const groupW=mw+12+panelW;
-    const mx=Math.max(10,Math.floor((w-groupW)/2));
-    const my=40;
-    drawMap(a,ui,add,mx,my,tw,th);
-    // Realm bonuses strip below the map
-    const by=my+mh+8,bh=Math.max(26,h-by-6);
-    frame(a,mx-2,by,mw+4,bh);
-    a.text('REALM BUFFS',mx+8,by+6,gold,1,'left');
-    a.text('SYN '+b.synergies+(b.sunlit?' *SUN':'')+(b.ember?' *EMB':''),mx+mw-6,by+6,cyan,1,'right');
-    const buffLine='+'+b.hp+'HP  +'+b.atk+'ATK  +'+b.def+'DEF  +'+b.mp+'MP'+(b.spellPct?'  +'+b.spellPct+'%SPL':'');
-    a.text(buffLine,mx+mw/2,by+bh-11,green);
-
-    // Right side inspector & action panel
-    const px=mx+mw+12,ph=h-46;
-    frame(a,px,40,panelW,ph);
-    drawActionContent(a,ui,add,px,40,panelW,ph,false);
-  }else if(tall){
-    // Portrait touch layout (e.g. 320x680)
-    frame(a,6,38,w-12,26);
-    a.text('+'+b.hp+'HP +'+b.atk+'ATK +'+b.def+'DEF +'+b.mp+'MP',w/2,47,green);
-    const tw=Math.floor((w-24)/MAP_W),th=Math.min(tw,Math.floor((h-300)/MAP_H));
-    const mw=tw*MAP_W,mh=th*MAP_H;
-    const mx=Math.floor((w-mw)/2),my=72;
-    drawMap(a,ui,add,mx,my,tw,th);
-
-    const py=my+mh+10,ph=Math.min(256,h-py-8);
-    frame(a,6,py,w-12,ph);
-    drawActionContent(a,ui,add,6,py,w-12,ph,false);
-
-    if(h-(py+ph)>=70){
-      const oy=py+ph+6,oh=h-oy-6;
-      frame(a,6,oy,w-12,oh);
-      a.text('OBJECTIVES',w/2,oy+8,gold);
-      LAIR_DEFS.forEach((d,i)=>{
-        const sealed=ow.lairs[i].sealed;
-        const txt=(sealed?'OK: ':'- ')+d.name+(i===0?' (VOTE)':i===2?' (IDEA)':'');
-        a.text(txt,16,oy+21+i*12,sealed?green:cream,1,'left');
-      });
-    }
+    const tw=Math.min(38,Math.floor((w-panelW-32)/MAP_W)),th=Math.min(36,Math.floor((h-68)/MAP_H));
+    const mw=tw*MAP_W,mx=Math.max(10,Math.floor((w-mw-12-panelW)/2));
+    drawMap(a,ui,add,mx,52,tw,th);
+    drawPanel(a,ui,add,menu,mx+mw+12,42,panelW,h-48,false);
   }else{
-    // Compact small landscape (320x288, 384x288)
-    const tw=Math.min(36,Math.floor((w-20)/MAP_W)),th=Math.min(36,Math.floor((h-150)/MAP_H));
-    const mw=tw*MAP_W,mh=th*MAP_H;
-    const mx=Math.floor((w-mw)/2),my=38;
-    drawMap(a,ui,add,mx,my,tw,th);
-    const py=my+mh+6,ph=h-py-4;
-    frame(a,6,py,w-12,ph);
-    drawActionContent(a,ui,add,6,py,w-12,ph,true);
-  }
-
-  // Celebratory banner when returning from a Lair or Skirmish victory
-  if(ow.banner&&ui.mode==='play'){
-    const id=ow.banner.relic;
-    const bw=Math.min(w-24,274),bh=id?59:46,bx=Math.round((w-bw)/2),by=44;
-    frame(a,bx,by,bw,bh,'3d357a','1b1642');
-    a.text(ow.banner.title,w/2,by+7,gold);
-    a.text(ow.banner.sub,w/2,by+19,cyan);
-    a.text(ow.banner.detail,w/2,by+31,green);
-    if(id)a.text(relics[id].name+' x'+g.relics[id]+' EQUIPPED',w/2,by+43,gold);
+    const tw=Math.min(tall?99:36,Math.floor((w-(tall?24:20))/MAP_W));
+    const th=Math.min(tw,Math.floor((h-(tall?260:154))/MAP_H));
+    const mw=tw*MAP_W,my=tall?54:41,py=my+th*MAP_H+(tall?12:6);
+    drawMap(a,ui,add,Math.floor((w-mw)/2),my,tw,th);
+    drawPanel(a,ui,add,menu,6,py,w-12,Math.min(tall?280:120,h-py-6),!tall);
   }
 }

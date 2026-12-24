@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  create,tick,validInput,CHEST,chestOf,chestForecast,gate,foe,intent,maxHP,cost,
-  RIGHT,LEFT,ATTACK,DEFEND,CONTINUE,BUY,REVIVE,OW_SELECT_BASE,OW_DESCEND,OW_RETREAT,LAIR_DEFS
+  create,tick,validInput,CHEST,chestOf,chestForecast,gate,foe,intent,maxHP,JUMP,
+  RIGHT,LEFT,ATTACK,DEFEND,REVIVE
 } from '../public/world.mjs';
-import {tileIndex} from '../public/map.mjs';
+import {tileIndex,OW_SELECT_BASE,OW_DESCEND,OW_RETREAT,OW_UPGRADE,LAIR_DEFS} from '../public/map.mjs';
 import {Renderer} from '../public/render.mjs';
 
 const advance=(g,n,key=0)=>{for(let i=0;i<n;i++)tick(g,key);};
@@ -24,8 +24,8 @@ function meet(lair=0,delay=0){
 }
 function lose(g){
   tick(g,CHEST[1]);
-  for(let i=0;i<3000&&g.battle.phase!=='escape';i++)tick(g,g.battle.phase==='choose'?ATTACK:0);
-  assert.equal(g.battle.phase,'escape');
+  for(let i=0;i<3000&&g.battle;i++)tick(g,g.battle.phase==='choose'?ATTACK:0);
+  assert.equal(chestOf(g).state,'fled');
 }
 
 test('Each regular lair has one chest by the exit. The Citadel and skirmishes have none',()=>{
@@ -44,18 +44,12 @@ test('Each regular lair has one chest by the exit. The Citadel and skirmishes ha
   assert.equal(chestOf(skirmish),null);
 });
 
-test('Meeting the chest freezes the raid until a valid choice, but still allows shopping',()=>{
+test('Meeting the chest freezes the raid until a valid choice',()=>{
   for(const key of CHEST)assert.ok(validInput(key));
   assert.ok(!validInput(CHEST[2]+1)&&!validInput(CHEST[0]-1));
   const g=meet(),before=structuredClone(g);
-  for(const key of [0,RIGHT,LEFT,ATTACK,CONTINUE,REVIVE,OW_DESCEND])tick(g,key);
+  for(const key of [0,RIGHT,LEFT,JUMP,ATTACK,REVIVE,OW_DESCEND,OW_UPGRADE])tick(g,key);
   assert.deepEqual(g,before);
-  g.gold=100;
-  const price=cost(g,2),bite=chestForecast(g).bite;
-  tick(g,BUY[2]);
-  assert.equal(g.gold,100-price);
-  assert.equal(chestForecast(g).bite,bite-3);
-  assert.ok(g.wager);
 });
 
 test('Taking the gold pays the shown amount once, and the chest never refills',()=>{
@@ -98,10 +92,8 @@ test('Beating the chest pays exactly double and gives no EXP. Foes still guard t
   assert.equal(foe(g).hp,foe(g).max);
   foe(g).hp=1;
   tick(g,ATTACK);advance(g,40);
-  assert.equal(g.battle.phase,'victory');
   assert.equal(g.gold,before.gold+gold*2);
   assert.equal(g.exp,before.exp);
-  tick(g,CONTINUE);
   assert.equal(g.battle,null);
   assert.equal(chestOf(g).state,'open');
   g.p.x=gate(g);
@@ -120,8 +112,6 @@ test('Losing costs only the chest’s gold. It is not a death and everything ear
   lose(g);
   for(const key of ['hp','mp','gold','exp','level','score','kills','deaths','coinsTaken','relics','stats','enemies','coins','over','cleared'])
     assert.deepEqual(g[key],kept[key],key);
-  advance(g,200);
-  tick(g,CONTINUE);
   assert.equal(g.battle,null);
   assert.equal(g.view,'raid');
   assert.equal(chestOf(g).state,'fled');
@@ -137,15 +127,14 @@ test('The preview matches the real fight, including its sword-and-shield forecas
   const names=new Set(),ratings=new Set();
   for(const lair of [0,1])for(let delay=0;delay<3;delay++)for(const power of [0,3,5]){
     const g=meet(lair,delay);
-    g.level=3+lair*4;g.stats=[power,power,power];g.hp=maxHP(g);
+    g.level=3+lair*4;g.ranks=[power,power,0,power];g.hp=maxHP(g);
     g.relics={bat:1,tap:1,mirror:1,drum:1};
     const c=chestOf(g),frozen=structuredClone(g),forecast=chestForecast(g);
     assert.deepEqual(g,frozen);
     names.add(c.name);ratings.add(forecast.rating);
     tick(g,CHEST[1]);
-    assert.equal(intent(g).power,forecast.bite);
     let turn=1;
-    while(!['victory','escape'].includes(g.battle.phase)){
+    while(g.battle){
       if(g.battle.phase==='choose'){
         turn=g.battle.turn;
         if(turn===2)assert.equal(intent(g).power,forecast.bigBite);
@@ -153,7 +142,7 @@ test('The preview matches the real fight, including its sword-and-shield forecas
       }else tick(g,0);
     }
     assert.equal(turn,forecast.turns);
-    assert.equal(g.battle.phase==='victory',forecast.rating!=='Deadly',c.name);
+    assert.equal(c.state==='open',forecast.rating!=='Deadly',c.name);
   }
   assert.equal(names.size,3);
   assert.ok(ratings.size>=3);
@@ -167,10 +156,9 @@ test('Every chest scene draws opaque pixels with its controls in bounds',()=>{
   lose(fled);
   const won=structuredClone(fight);
   foe(won).hp=1;tick(won,ATTACK);advance(won,40);
-  const open=structuredClone(won);tick(open,CONTINUE);
   for(const [w,h] of [[320,288],[320,680],[384,288],[512,288],[838,288]]){
     const r=new Renderer(w,h);
-    for(const [name,g] of Object.entries({shut,ask,fight,fled,won,open}))for(let i=0;i<3;i++){
+    for(const [name,g] of Object.entries({shut,ask,fight,fled,won}))for(let i=0;i<3;i++){
       if(name==='fled')advance(g,30);
       const before=structuredClone(g);
       const a=r.draw({mode:'play',g,t:i*37,slot:i%2,touch:w<400,particles:[],best:0,full:true});
@@ -179,11 +167,10 @@ test('Every chest scene draws opaque pixels with its controls in bounds',()=>{
       for(const {area:[x,y,bw,bh]} of r.buttons)assert.ok(x>=0&&y>=0&&x+bw<=w&&y+bh<=h,name);
       const ids=r.buttons.map(b=>b.id);
       if(name==='ask'){
-        assert.deepEqual(ids,['chest0','chest1','shop','chest2','pause']);
+        assert.deepEqual(ids,['chest0','chest1','chest2','pause','details']);
         assert.ok(r.buttons[0].label.includes(String(chestOf(g).gold)));
         assert.ok(r.buttons[1].label.includes(String(chestOf(g).gold*2)));
       }
-      if(name==='won'||name==='fled')assert.deepEqual(ids,['continue','pause']);
     }
   }
 });

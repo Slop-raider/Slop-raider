@@ -1,6 +1,7 @@
 import {Voxels,stamp} from './voxels.mjs';
 import {blend,glint,ink,cream,gold,measure} from './pixels.mjs';
 import {relics} from './relics.mjs';
+import {drawTip,tipFor} from './ui.mjs';
 
 const palette={
   w:'ffffed',c:'94ffff',b:'389ff5',B:'5751bd',p:'f987ff',v:'a159f2',V:'6330a6',
@@ -97,12 +98,12 @@ export function relicIcon(a,id,x,y,scale=1){
 }
 
 const colors={Blade:'5aeaff',Magic:'d39aff',Guard:'69f5ad',Wild:'ffcd52',Curse:'ff7788'};
-function card(a,ui,id,index,x,y,w,h,vertical,review,add){
+function card(a,ui,id,index,x,y,w,h,vertical,review,menu){
   const r=relics[id],accent=colors[r.kind],cx=x+w/2,cy=y+h/2;
-  const slot='pick'+index,on=!review&&(ui.slot??0)===index;
   const count=(ui.g.relics[id]||0)+(review?0:1);
   const title=r.name,lines=r.lines(count);
   const tag=review?'x'+count:count>1?'STACK x'+count:'NEW';
+  const on=!review&&menu('pick'+index,title+', '+tag+'. '+lines.join(' '),[x,y,w,h]);
   const rim=on?gold:blend(accent,ink,.35);
   const body=blend('171837',accent,on?.15:.04);
   const top=blend(body,accent,.13);
@@ -130,7 +131,7 @@ function card(a,ui,id,index,x,y,w,h,vertical,review,add){
     a.text(title,cx,y+98,cream,2);
     lines.forEach((s,i)=>a.text(s,cx,y+124+i*11,r.kind==='Curse'&&i?accent:cream));
     a.box(cx-40,y+h-25,80,18,on?gold:top,3);
-    a.text((index+1)+'  PICK',cx,y+h-19,on?ink:accent,1,'center',2);
+    a.text('PICK',cx,y+h-19,on?ink:accent,1,'center',2);
   }else{
     const tall=h>=80,ix=x+(tall?43:27);
     a.oval(ix,cy,tall?34:18,tall?34:18,blend(body,accent,.2));
@@ -144,17 +145,14 @@ function card(a,ui,id,index,x,y,w,h,vertical,review,add){
     }
     const spacing=tall?13:9;
     const ty=cy-Math.floor(((tall?24:11)+(rows.length-1)*spacing+7)/2);
-    a.text((review?'':(index+1)+'  ')+title,tx,ty,accent,tall?2:1,'left',tall?1:2);
+    a.text(title,tx,ty,accent,tall?2:1,'left',tall?1:2);
     a.text(tag,x+w-10,ty+(tall?4:0),count>1?gold:cream,1,'right');
     rows.forEach((s,i)=>a.text(s,tx,ty+(tall?24:11)+i*spacing,r.kind==='Curse'&&i?accent:cream,1,'left'));
   }
-  if(!review)add(slot,(index+1)+'. '+title+', '+tag+'. '+lines.join(' '),[x,y,w,h]);
 }
-export function drawRelics(a,ui,add,smallButton,ornament){
-  const {w,h}=a,cx=w/2,cy=h/2,{g}=ui;
-  const review=ui.mode==='relics',page=ui.page||0;
-  const owned=Object.keys(g.relics),pages=Math.ceil(owned.length/4);
-  const ids=review?owned.slice(page*4,page*4+4):g.offer;
+// Three cards on offer, or up to four owned ones to look over.
+export function drawCards(a,ui,ids,heading,label,menu,ornament){
+  const {w,h}=a,cx=w/2,cy=h/2,review=!menu;
   const vertical=!review&&w>=454;
   const cw=vertical?Math.min(174,Math.floor((w-34)/3)):Math.min(w-20,360);
   const ch=vertical?186:Math.min(110,Math.floor((h-(h>=430?120:105))/(review?4:3)));
@@ -162,29 +160,20 @@ export function drawRelics(a,ui,add,smallButton,ornament){
   const groupH=vertical?ch:Math.max(1,ids.length)*(ch+gap)-gap;
   const top=Math.round(cy-groupH/2)+4;
   a.shade(0,0,w,h,.84);
-  const label=review?'MY RELICS':g.view==='raid'?'LEVEL '+g.level:g.stage===3?'SKIRMISH WON':
-    ui.toast?.endsWith('EARNED')?'LAIR SEALED  '+ui.toast:'LAIR SEALED';
   ornament(a,cx,top-39,label);
-  const heading=review?'THIS RUN':ids.length?'CHOOSE A RELIC':'ROLLING RELICS';
   a.text(heading,cx,top-25,ink,2,'center',2);
   a.text(heading,cx,top-27,cream,2,'center',2);
-  if(review&&!ids.length){
-    a.text('NO RELICS YET',cx,cy-5,gold);
-    a.text('LEVEL UP OR CLEAR A RAID TO CHOOSE ONE',cx,cy+10,cream);
-  }
   ids.forEach((id,i)=>{
     const x=Math.floor(cx-cw/2)+(vertical?(i-1)*(cw+gap):0);
-    card(a,ui,id,i,x,top+(vertical?0:i*(ch+gap)),cw,ch,vertical,review,add);
+    card(a,ui,id,i,x,top+(vertical?0:i*(ch+gap)),cw,ch,vertical,review,menu);
   });
-  const y=top+groupH+11;
-  if(review){
-    if(pages>1){
-      smallButton(a,ui,add,'prev','PREV',cx-99,y,82);
-      smallButton(a,ui,add,'next','NEXT',cx+99,y,82);
-    }
-    smallButton(a,ui,add,'back',pages>1?'BACK '+(page+1)+'/'+pages:'BACK',cx,y,92);
-  }else{
-    a.text(ui.touch?'TAP ONE TO EQUIP':'1-3 PICK   ARROWS + ENTER',cx-57,y+8,cream);
-    smallButton(a,ui,add,'relics',ui.touch?'MY RELICS':'RELICS I',cx+84,y,104);
-  }
+  return top+groupH+9;
+}
+export function drawOffer(a,ui,menu,ornament){
+  const {g}=ui,sealed=g.stage===3?'SKIRMISH WON':'LAIR SEALED';
+  const label=g.view==='raid'?'LEVEL '+g.level:ui.toast?.endsWith('EARNED')?sealed+'  '+ui.toast:sealed;
+  const y=drawCards(a,ui,g.offer,g.offer.length?'CHOOSE A RELIC':'ROLLING RELICS',label,menu,ornament);
+  const tip=tipFor(ui);
+  if(tip)drawTip(a,tip,a.w/2,y);
+  else a.text(ui.touch?'TAP ONE':'ARROWS + SPACE',a.w/2,y+7,cream);
 }

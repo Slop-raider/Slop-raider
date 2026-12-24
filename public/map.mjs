@@ -1,22 +1,22 @@
-// Turn-based overworld strategy map, buildings, synergies, units, and realm bonuses.
+// Turn-based map: buildings and their upgrades, enemy units, and realm bonuses.
 export const MAP_W=8, MAP_H=6, MAP_SIZE=MAP_W*MAP_H;
 
-// Overworld input commands (disjoint from platform/battle/shop codes 0..4096).
+// Overworld input commands (disjoint from platform/battle codes 0..4096).
 export const OW_UP=8192, OW_DOWN=8193, OW_LEFT=8194, OW_RIGHT=8195;
 export const OW_BUILD=[8200,8201,8202,8203];
-export const OW_DESCEND=8210, OW_END_TURN=8211, OW_REPAIR=8212, OW_DEMOLISH=8213, OW_RETREAT=8214;
+export const OW_DESCEND=8210, OW_END_TURN=8211, OW_REPAIR=8212, OW_RETREAT=8214, OW_UPGRADE=8215;
 export const OW_SELECT_BASE=10000;
 
-export const OW_ACTIONS=[
+const OW_ACTIONS=[
   OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,
   ...OW_BUILD,
-  OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_DEMOLISH,OW_RETREAT
+  OW_DESCEND,OW_END_TURN,OW_REPAIR,OW_RETREAT,OW_UPGRADE
 ];
 export const validOverworldInput=k=>OW_ACTIONS.includes(k)||
   (k>=OW_SELECT_BASE&&k<OW_SELECT_BASE+MAP_SIZE);
 
 // Terrain tile kinds: '.' plains, 'F' forest, 'M' mountain, 'R' river, 'B' bridge, 'S' sanctuary, '0'/'1'/'2' lairs.
-export const MAP_ROWS=[
+const MAP_ROWS=[
   'F.RMM.FM',
   '..R0...M',
   'S.B....2',
@@ -26,32 +26,31 @@ export const MAP_ROWS=[
 ];
 export const terrainAt=(x,y)=>MAP_ROWS[y]?.[x]??'M';
 export const tileIndex=(x,y)=>y*MAP_W+x;
-export const inBounds=(x,y)=>x>=0&&x<MAP_W&&y>=0&&y<MAP_H;
+const inBounds=(x,y)=>x>=0&&x<MAP_W&&y>=0&&y<MAP_H;
 export const SANCTUARY={x:0,y:2};
 
 export const LAIR_DEFS=[
-  {id:0,x:3,y:1,stage:0,name:'Sunlit Ruins',short:'Ruins',blessing:'Sunlit Blessing',
-    desc:'Villages +50% Gold, +10% HP',bounty:25,income:8,spawnEvery:4,unitName:'Slime Pack',unitType:0,unitHp:3,unitBounty:18},
-  {id:1,x:5,y:4,stage:1,name:'Ember Falls',short:'Ember',blessing:'Ember Blessing',
-    desc:'+20% ATK & Magic, Towers +1',bounty:35,income:10,spawnEvery:5,unitName:'Cinder Pack',unitType:4,unitHp:4,unitBounty:28},
-  {id:2,x:7,y:2,stage:2,name:'Slop Citadel',short:'Citadel',blessing:'Peace Restored',
-    desc:'Defeat the Slop King',bounty:100,income:0,spawnEvery:99,unitName:'Royal Guard',unitType:2,unitHp:5,unitBounty:40}
+  {id:0,x:3,y:1,stage:0,name:'Sunlit Ruins',blessing:'VILLAGES GIVE MORE GOLD AND HP',
+    bounty:25,income:8,spawnEvery:4,unitName:'Slime Pack',unitType:0,unitHp:3,unitBounty:18},
+  {id:1,x:5,y:4,stage:1,name:'Ember Falls',blessing:'+20% ATTACK AND SPELLS',
+    bounty:35,income:10,spawnEvery:5,unitName:'Cinder Pack',unitType:4,unitHp:4,unitBounty:28},
+  {id:2,x:7,y:2,stage:2,name:'Slop Citadel',bounty:100}
 ];
 
+// Each type raises one stat. It gives more beside the terrain or building in
+// its rule. Every rank bought there adds the same amount again, for the run.
 export const BUILDINGS=[
-  {id:0,key:'village',name:'Village',cost:15,maxHp:60,
-    base:'+15 HP  +4G/T',synName:'Fertile',synRule:'Near River/Keep',synBonus:'+10 HP  +3G/T'},
-  {id:1,key:'forge',name:'Forge',cost:20,maxHp:70,
-    base:'+4 ATK  +Gold',synName:'Masterwork',synRule:'Near Peak/Village',synBonus:'+3 ATK  +10% Spd'},
-  {id:2,key:'shrine',name:'Shrine',cost:20,maxHp:60,
-    base:'+8 MP  +12% Spl',synName:'Sacred',synRule:'Near Wood/Keep',synBonus:'+6 MP  +2 MP/Turn'},
-  {id:3,key:'tower',name:'Tower',cost:25,maxHp:90,
-    base:'+3 DEF  Rng 2',synName:'Bastion',synRule:'Near Tower/Forge',synBonus:'+2 DEF  Rng 3'}
+  {key:'village',name:'Village',cost:15,maxHp:60,stat:'MAX HP',base:15,near:25,rank:20,rule:'RIVER OR THE KEEP'},
+  {key:'forge',name:'Forge',cost:20,maxHp:70,stat:'ATTACK',base:4,near:7,rank:5,rule:'MOUNTAIN OR VILLAGE'},
+  {key:'shrine',name:'Shrine',cost:20,maxHp:60,stat:'MAX MP',base:8,near:14,rank:8,rule:'FOREST OR THE KEEP'},
+  {key:'tower',name:'Tower',cost:25,maxHp:90,stat:'ARMOUR',base:3,near:5,rank:3,rule:'FORGE OR TOWER'}
 ];
+export const MAX_RANK=5;
+export const upgradeCost=(g,type)=>12+8*g.ranks[type];
 
 export const REPAIR_COST=8;
 
-export function neighbors(x,y){
+function neighbors(x,y){
   const list=[];
   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
     const nx=x+dx,ny=y+dy;
@@ -70,30 +69,20 @@ export function lairAt(ow,x,y){
   return ow.lairs.find(l=>l.x===x&&l.y===y)||null;
 }
 
-export function buildingSynergy(ow,x,y,type){
-  const adj=neighbors(x,y);
-  const hasTerrain=ch=>adj.some(([nx,ny])=>terrainAt(nx,ny)===ch);
-  const hasBuild=id=>adj.some(([nx,ny])=>{
-    const b=buildingAt(ow,nx,ny);
-    return b&&b.type===id;
-  });
-  const def=BUILDINGS[type];
-  let active=false;
-  if(type===0) active=hasTerrain('R')||hasTerrain('B')||hasTerrain('S');
-  else if(type===1) active=hasTerrain('M')||hasBuild(0);
-  else if(type===2) active=hasTerrain('F')||hasTerrain('S');
-  else if(type===3) active=hasBuild(3)||hasBuild(1);
-  return {active,name:def.synName,rule:def.synRule,bonus:def.synBonus};
+export function hasSynergy(ow,x,y,type){
+  const terrain=['RBS','M','FS',''][type],types=[[],[0],[],[1,3]][type];
+  return neighbors(x,y).some(([nx,ny])=>terrain.includes(terrainAt(nx,ny))||
+    types.includes(buildingAt(ow,nx,ny)?.type));
 }
+export const buildingValue=(ow,x,y,type)=>BUILDINGS[type][hasSynergy(ow,x,y,type)?'near':'base'];
 
 export function createOverworld(){
   return {
     turn:1,
-    cx:1,
-    cy:1,
+    cx:SANCTUARY.x,
+    cy:SANCTUARY.y,
     sanctuaryHp:100,
     sanctuaryMaxHp:100,
-    prosperity:0,
     nextUnitId:2,
     buildings:[],
     lairs:LAIR_DEFS.map(d=>({
@@ -104,62 +93,39 @@ export function createOverworld(){
       {id:1,lair:0,x:3,y:2,type:0,name:'Slime Pack',owHp:3,maxOwHp:3,bounty:18}
     ],
     fx:[],
-    fxTimer:0,
-    banner:null
+    fxTimer:0
   };
 }
 
 export function realmBonuses(g){
-  const ow=g.ow;
-  if(!ow){
-    return {hp:0,mp:0,atk:0,def:0,spellPct:0,mpRegen:0,speedPct:0,coinBonus:0,
-      goldPerTurn:6,pop:10,towerDmg:1,sunlit:false,ember:false,citadelOpen:false,
-      buildings:0,synergies:0};
-  }
-  const sunlit=ow.lairs[0].sealed;
-  const ember=ow.lairs[1].sealed;
-  const citadelOpen=sunlit&&ember;
-  let hp=0,mp=0,atk=0,def=0,spellPct=0,mpRegen=0,speedPct=0,forges=0,masterForge=0;
-  let villageGold=0,pop=10+ow.prosperity+(sunlit?15:0)+(ember?20:0),synergies=0;
-
+  const ow=g.ow,sunlit=ow.lairs[0].sealed,ember=ow.lairs[1].sealed;
+  const sum=[0,0,0,0];
+  let spellPct=0,mpRegen=0,speedPct=0,forges=0,villageGold=0;
   for(const b of ow.buildings){
-    const syn=buildingSynergy(ow,b.x,b.y,b.type).active;
-    if(syn)synergies++;
-    if(b.type===0){
-      hp+=syn?25:15;
-      villageGold+=syn?7:4;
-      pop+=syn?15:10;
-    }else if(b.type===1){
-      atk+=syn?7:4;
+    const near=hasSynergy(ow,b.x,b.y,b.type);
+    sum[b.type]+=BUILDINGS[b.type][near?'near':'base'];
+    if(b.type===0)villageGold+=near?7:4;
+    else if(b.type===1){
       forges++;
-      if(syn)masterForge++;
+      if(near)speedPct=10;
     }else if(b.type===2){
-      mp+=syn?14:8;
-      spellPct+=syn?20:12;
-      if(syn)mpRegen+=2;
-    }else if(b.type===3){
-      def+=syn?5:3;
+      spellPct+=near?20:12;
+      if(near)mpRegen+=2;
     }
   }
+  let [hp,atk,mp,def]=sum;
   if(sunlit){
     hp=Math.round(hp*1.1)+10;
     villageGold=Math.round(villageGold*1.5);
     speedPct+=5;
   }
-  if(masterForge>0) speedPct+=10;
-  if(ember){
-    spellPct+=20;
-  }
-  mpRegen=Math.min(6,mpRegen);
-  const baseIncome=6+g.level*2;
-  const blessingIncome=(sunlit?LAIR_DEFS[0].income:0)+(ember?LAIR_DEFS[1].income:0);
-  const goldPerTurn=baseIncome+villageGold+blessingIncome;
-  const towerDmg=1+(ember?1:0)+(g.level>=5?1:0);
-  const coinBonus=Math.min(2,forges);
+  if(ember)spellPct+=20;
   return {
-    hp,mp,atk,def,spellPct,mpRegen,speedPct,coinBonus,
-    goldPerTurn,pop,towerDmg,sunlit,ember,citadelOpen,
-    buildings:ow.buildings.length,synergies
+    hp,mp,atk,def,spellPct,speedPct,sunlit,ember,
+    mpRegen:Math.min(6,mpRegen),
+    coinBonus:Math.min(2,forges),
+    goldPerTurn:6+g.level*2+villageGold+(sunlit?LAIR_DEFS[0].income:0)+(ember?LAIR_DEFS[1].income:0),
+    towerDmg:1+(ember?1:0)+(g.level>=5?1:0)
   };
 }
 
@@ -175,8 +141,7 @@ export function canDescend(g,x,y){
   if(u)return {kind:'unit',unit:u,locked:false};
   const l=lairAt(g.ow,x,y);
   if(l&&!l.sealed){
-    const locked=l.id===2&&!(g.ow.lairs[0].sealed&&g.ow.lairs[1].sealed);
-    return {kind:'lair',lair:l,locked};
+    return {kind:'lair',lair:l,locked:l.id===2&&!(g.ow.lairs[0].sealed&&g.ow.lairs[1].sealed)};
   }
   return null;
 }
@@ -188,8 +153,9 @@ export function canRepair(g,x,y){
   return !!(b&&b.hp<b.maxHp);
 }
 
-export function canDemolish(g,x,y){
-  return !!buildingAt(g.ow,x,y);
+export function canUpgrade(g,x,y){
+  const b=buildingAt(g.ow,x,y);
+  return !!b&&g.ranks[b.type]<MAX_RANK&&g.gold>=upgradeCost(g,b.type);
 }
 
 function passableForEnemy(x,y){
@@ -235,13 +201,44 @@ export function enemyNextTarget(ow,u){
   return bfsNextStep(ow,u.x,u.y,targets);
 }
 
+// The one step to highlight: stop an attack, spend some gold, then raid.
+// A repeated type in the plan is an upgrade. Sealing a lair opens more of it. So
+// does a loss to the King, and then it is worth ending turns to pay for it.
+const plan=[1,1,0,3,2,0,3,1,1,3,0,1,3,0,1,3,0,3,0,2,2,2,2,2],planned=[2,5,12];
+export function nextStep(g){
+  const {ow}=g;
+  for(const u of ow.units){
+    const step=enemyNextTarget(ow,u);
+    if(step&&((step[0]===SANCTUARY.x&&step[1]===SANCTUARY.y)||buildingAt(ow,...step)))return {x:u.x,y:u.y};
+  }
+  const seen=[0,0,0,0];
+  for(const type of plan.slice(0,planned[g.cleared]+3*g.kingLosses)){
+    const b=ow.buildings.find(b=>b.type===type);
+    if(b&&g.ranks[type]>=Math.min(MAX_RANK,seen[type]++))continue;
+    if(g.gold<(b?upgradeCost(g,type):BUILDINGS[type].cost)){
+      if(g.kingLosses)return {...SANCTUARY,wait:true};
+      break;
+    }
+    if(b)return {x:b.x,y:b.y};
+    const sites=[];
+    for(let i=0;i<MAP_SIZE;i++){
+      const x=i%MAP_W,y=(i-x)/MAP_W;
+      if(!canBuild(g,x,y,type))continue;
+      const far=Math.abs(x-SANCTUARY.x)+Math.abs(y-SANCTUARY.y);
+      sites.push({x,y,build:type,rank:far+(hasSynergy(ow,x,y,type)?0:MAP_SIZE)});
+    }
+    if(sites.length)return sites.reduce((a,b)=>b.rank<a.rank?b:a);
+  }
+  const {x,y}=ow.lairs.find(l=>!l.sealed)??SANCTUARY;
+  return {x,y};
+}
+
 export function endOverworldTurn(g,emit,lose){
   const ow=g.ow;
   const bonus=realmBonuses(g);
   ow.turn++;
   ow.fx=[];
   ow.fxTimer=34;
-  ow.banner=null;
 
   // 1. Collect Gold income
   g.gold+=bonus.goldPerTurn;
@@ -251,8 +248,7 @@ export function endOverworldTurn(g,emit,lose){
   // 2. Watchtower artillery phase
   for(const b of ow.buildings){
     if(b.type!==3)continue;
-    const syn=buildingSynergy(ow,b.x,b.y,3).active;
-    const range=syn?3:2;
+    const range=hasSynergy(ow,b.x,b.y,3)?3:2;
     let best=null,bestDist=99;
     for(const u of ow.units){
       if(u.owHp<=0)continue;
@@ -331,56 +327,28 @@ export function endOverworldTurn(g,emit,lose){
   }
 }
 
-export function applyRaidVictoryToOverworld(g,raid,emit){
-  const ow=g.ow;
-  const coinsEarned=Math.max(0,g.coinsTaken-(raid?.coinsStart??0));
-  const coinProsp=Math.floor(coinsEarned/10)*5;
-  const coinHeal=Math.floor(coinsEarned/10)*15;
-  if(coinProsp>0){
-    ow.prosperity+=coinProsp;
-    ow.sanctuaryHp=Math.min(ow.sanctuaryMaxHp,ow.sanctuaryHp+coinHeal);
-    for(const b of ow.buildings)b.hp=Math.min(b.maxHp,b.hp+coinHeal);
-  }
-  if(raid?.kind==='lair'){
-    const l=ow.lairs[raid.lairIndex];
-    const def=LAIR_DEFS[raid.lairIndex];
-    if(l&&!l.sealed){
-      l.sealed=true;
-      g.gold+=def.bounty;
-      // Purifying a lair restores buildings and delays remaining lair spawns.
-      ow.sanctuaryHp=ow.sanctuaryMaxHp;
-      for(const b of ow.buildings)b.hp=b.maxHp;
-      for(const other of ow.lairs)if(!other.sealed&&other.id<2)other.spawnIn+=2;
-      const unlocked=ow.lairs[0].sealed&&ow.lairs[1].sealed&&raid.lairIndex<2;
-      ow.banner={
-        title:def.name+' Sealed!',
-        sub:'+'+def.bounty+'G  '+def.blessing,
-        detail:unlocked?'CITADEL BARRIER SHATTERED!':def.desc,
-        timer:240
-      };
-      // Move cursor to Citadel if just unlocked, else stay on sealed lair.
-      if(unlocked){ow.cx=LAIR_DEFS[2].x;ow.cy=LAIR_DEFS[2].y;}
+// Bring the raid's winnings home. Coins patch up the realm. Returns the bounty.
+export function applyRaidVictoryToOverworld(g){
+  const {ow,raid}=g;
+  const heal=Math.floor((g.coinsTaken-raid.coinsStart)/10)*15;
+  ow.sanctuaryHp=Math.min(ow.sanctuaryMaxHp,ow.sanctuaryHp+heal);
+  for(const b of ow.buildings)b.hp=Math.min(b.maxHp,b.hp+heal);
+  let bounty;
+  if(raid.kind==='lair'){
+    // Sealing a lair repairs everything and slows down the other one.
+    ow.lairs[raid.lairIndex].sealed=true;
+    ow.sanctuaryHp=ow.sanctuaryMaxHp;
+    for(const b of ow.buildings)b.hp=b.maxHp;
+    bounty=LAIR_DEFS[raid.lairIndex].bounty;
+  }else{
+    const [u]=ow.units.splice(ow.units.findIndex(u=>u.id===raid.unitId),1);
+    for(const b of ow.buildings){
+      if(Math.abs(b.x-u.x)+Math.abs(b.y-u.y)<=2)b.hp=Math.min(b.maxHp,b.hp+30);
     }
-  }else if(raid?.kind==='unit'){
-    const idx=ow.units.findIndex(u=>u.id===raid.unitId);
-    const u=idx>=0?ow.units[idx]:null;
-    if(u){
-      ow.units.splice(idx,1);
-      g.gold+=u.bounty;
-      g.score+=150;
-      ow.prosperity+=5;
-      for(const l of ow.lairs)if(!l.sealed&&l.id<2)l.spawnIn+=2;
-      // Repair nearby buildings on skirmish victory.
-      for(const b of ow.buildings){
-        if(Math.abs(b.x-u.x)+Math.abs(b.y-u.y)<=2)b.hp=Math.min(b.maxHp,b.hp+30);
-      }
-      ow.banner={
-        title:u.name+' Routed!',
-        sub:'+'+u.bounty+'G  +5 POP  LAIRS +2T',
-        detail:coinProsp?'+'+coinProsp+' BONUS PROSPERITY FROM COINS':'NEARBY BUILDINGS REPAIRED',
-        timer:210
-      };
-    }
+    g.score+=150;
+    bounty=u.bounty;
   }
-  emit('ow_return');
+  for(const l of ow.lairs)if(!l.sealed&&l.id<2)l.spawnIn+=2;
+  g.gold+=bounty;
+  return bounty;
 }

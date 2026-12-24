@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  create,tick,validInput,OW_SELECT_BASE,OW_DESCEND,OW_RETREAT,OW_END_TURN,OW_BUILD,
-  ATTACK,DEFEND,NOVA,HEAL,BUY,CONTINUE,REVIVE,JUMP,RIGHT,gate,
-  foe,maxHP,maxMP,intent,strike,potency,actionFrames
+  create,tick,validInput,
+  ATTACK,DEFEND,NOVA,HEAL,REVIVE,JUMP,RIGHT,gate,
+  foe,maxHP,maxMP,intent,strike,potency,actionTicks,impactFrame
 } from '../public/world.mjs';
+import {OW_SELECT_BASE,OW_DESCEND,OW_RETREAT,OW_END_TURN,OW_UPGRADE,OW_BUILD} from '../public/map.mjs';
 import {PICK,rollRelics,relics} from '../public/relics.mjs';
 import {Renderer} from '../public/render.mjs';
 
@@ -19,12 +20,13 @@ function raid(seed){
 }
 function encounter(seed){
   const g=raid(seed);
+  g.enemies[0].hp=g.enemies[0].max=38;
   advance(g,100,RIGHT);
   return g;
 }
 function turn(g,key){
   tick(g,key);
-  advance(g,actionFrames*2);
+  advance(g,actionTicks*2);
 }
 
 test('Clear a lair, freeze the world for three distinct choices, take exactly one',()=>{
@@ -42,7 +44,7 @@ test('Clear a lair, freeze the world for three distinct choices, take exactly on
   assert.equal(g.offer.length,3);
   assert.equal(new Set(g.offer).size,3);
   const snapshot=structuredClone(g);
-  for(const key of [0,RIGHT,NOVA,CONTINUE,BUY[1],REVIVE,OW_END_TURN,OW_DESCEND,OW_RETREAT,PICK[2]+1])tick(g,key);
+  for(const key of [0,RIGHT,NOVA,OW_UPGRADE,REVIVE,OW_END_TURN,OW_DESCEND,OW_RETREAT,PICK[2]+1])tick(g,key);
   assert.deepEqual(g,snapshot);
   for(const [i,key] of PICK.entries()){
     const copy=structuredClone(g);
@@ -57,14 +59,12 @@ test('Clear a lair, freeze the world for three distinct choices, take exactly on
   }
 });
 
-test('Level-up offers are seeded and wait for Continue. A slow start cannot consume a provisional pick',()=>{
+test('Level-up offers are seeded and follow the last blow. A slow start cannot consume a provisional pick',()=>{
   const levelUp=seed=>{
     const g=encounter(seed);
     g.exp=15;
     turn(g,NOVA);
-    assert.equal(g.offer,null);
-    assert.equal(g.battle.levelUp,true);
-    tick(g,CONTINUE);
+    assert.equal(g.battle,null);
     return g;
   };
   const g=levelUp(1),late=levelUp(null);
@@ -91,6 +91,7 @@ test('Repeats stack, survive a retreat or revive, and reset with a new run',()=>
     assert.equal(maxHP(g),g.hp);
   }
   tick(g,OW_RETREAT);
+  tick(g,OW_SELECT_BASE+11);
   tick(g,OW_DESCEND);
   assert.equal(g.hp,180);
   g.hp=1;g.p.y=280;
@@ -111,13 +112,13 @@ test('Twin Fang multiplies duck and gold damage, lifesteal and mana, all capped 
   assert.deepEqual(strike(g,ATTACK),{hits:3,total:amount,heal:10,mana:15});
   assert.equal(potency(g,ATTACK),amount);
   tick(g,ATTACK);
-  advance(g,15);
+  advance(g,impactFrame/2-1);
   assert.equal(g.hp,90);
   tick(g,0);
   assert.equal(foe(g).hp,1000-amount);
   assert.equal(g.hp,maxHP(g));
   assert.equal(g.mp,17);
-  advance(g,48);
+  advance(g,actionTicks*2-impactFrame/2);
   assert.equal(g.hp,91);
   assert.equal(g.mp,17);
 });
@@ -213,19 +214,19 @@ test('Frog Boots grant one more midair jump per stack and a first-turn bonus',()
   assert.equal(potency(g,ATTACK),15);
 });
 
-test('Relic cards, pages and effects render across screen sizes without exposing underlying controls',()=>{
+test('Relic cards, details pages and effects render across screen sizes without exposing underlying controls',()=>{
   const ids=Object.keys(relics);
   const g=raid();
   g.relics=Object.fromEntries(ids.map(id=>[id,1]));
   const fight=encounter();
   fight.relics=g.relics;
   tick(fight,ATTACK);
-  advance(fight,12);
+  advance(fight,6);
   for(const [w,h] of [[320,288],[320,430],[320,680],[454,288],[512,288],[820,288]]){
     const r=new Renderer(w,h);
     const draw=(state,mode,page)=>{
       const before=structuredClone(state);
-      const a=r.draw({g:state,mode,page,t:100,touch:w===320,particles:[],best:0,full:true});
+      const a=r.draw({g:state,mode,page,slot:0,t:100,touch:w===320,particles:[],best:0,full:true});
       assert.ok(a.data.every(p=>p>>>24===255));
       assert.deepEqual(state,before);
       for(const {area:[x,y,bw,bh]} of r.buttons)assert.ok(x>=0&&y>=0&&x+bw<=w&&y+bh<=h);
@@ -233,10 +234,10 @@ test('Relic cards, pages and effects render across screen sizes without exposing
     };
     for(let i=0;i<ids.length;i+=3){
       g.offer=ids.slice(i,i+3);
-      assert.deepEqual(draw(g,'play'),['pick0','pick1','pick2','relics']);
+      assert.deepEqual(draw(g,'play'),['pick0','pick1','pick2','pause','details']);
       assert.ok(r.buttons[0].label.includes('STACK x2'));
     }
-    for(let i=0;i<3;i++)assert.deepEqual(draw(g,'relics',i),['prev','next','back']);
+    for(let i=0;i<4;i++)assert.deepEqual(draw(g,'details',i),['next','back']);
     draw(fight,'play');
   }
 });
