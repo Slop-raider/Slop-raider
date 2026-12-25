@@ -1,539 +1,451 @@
-// Fixed 60 Hz simulation. The server replays the same inputs for ballot rewards.
-import {PICK,rollRelics} from './relics.mjs';
-import {
-  MAP_W,MAP_H,MAP_SIZE,SANCTUARY,BUILDINGS,REPAIR_COST,
-  OW_UP,OW_DOWN,OW_LEFT,OW_RIGHT,OW_BUILD,OW_DESCEND,OW_END_TURN,
-  OW_REPAIR,OW_RETREAT,OW_UPGRADE,OW_SELECT_BASE,
-  validOverworldInput,createOverworld,realmBonuses,buildingAt,upgradeCost,nextStep,
-  canBuild,canDescend,canRepair,canUpgrade,endOverworldTurn,applyRaidVictoryToOverworld
-} from './map.mjs';
+// Fixed 60 Hz simulation. The server replays the same inputs for ballot rewards,
+// so only use arithmetic that every engine rounds alike: + - * / and Math.sqrt.
 
-export const LEFT=1, RIGHT=2, JUMP=4;
-export const ATTACK=8, DEFEND=16, HEAL=32, FIREBALL=64, NOVA=128, REVIVE=4096;
-export const spells=[
-  {name:'Heal',cost:10,key:HEAL},
-  {name:'Fireball',cost:8,key:FIREBALL},
-  {name:'Super Nova',cost:22,key:NOVA}
-];
-// Take the gold, hit the chest, or walk away for now.
-export const CHEST=[8400,8401,8402];
-const actions=[ATTACK,DEFEND,...spells.map(s=>s.key)];
-export const validInput=k=>Number.isInteger(k)&&k>=0&&
-  (k<8||actions.includes(k)||PICK.includes(k)||CHEST.includes(k)||k===REVIVE||validOverworldInput(k));
+// One input per tick: 0 rests, 1 to 64 steer clockwise from east.
+export const DIRS=64;
+const round=n=>Math.round(n*1e6)/1e6;
+export const heading=[[0,0],...Array.from({length:DIRS},(_,i)=>{
+  const a=i*2*Math.PI/DIRS;
+  return [round(Math.cos(a)),round(Math.sin(a))];
+})];
+export const validInput=k=>Number.isInteger(k)&&k>=0&&k<=DIRS;
 
-// g.ranks holds the upgrades bought at each building type.
-const ranked=(g,type)=>g.ranks[type]*BUILDINGS[type].rank;
-export const maxHP=g=>100+12*(g.level-1)+ranked(g,0)+realmBonuses(g).hp+40*(g.relics.heart||0);
-export const maxMP=g=>36+4*(g.level-1)+ranked(g,2)+realmBonuses(g).mp;
-export function damage(g){
-  const b=realmBonuses(g);
-  const base=15+4*(g.level-1)+ranked(g,1)+b.atk;
-  return b.ember?Math.round(base*1.2):base;
-}
-export const defence=g=>ranked(g,3)+realmBonuses(g).def;
-export const nextLevel=g=>10+10*g.level;
-export const guardMP=14;
-// Preview and resolve the same bundle of hits. On-hit bonuses apply to
-// echoes and counters too, but never recursively trigger more hits.
-export function strike(g,key){
-  const {fang=0,tap=0,bat=0,echo=0,star=0,sauce=0,mirror=0,boots=0,duck=0,pig=0}=g.relics;
-  const b=g.battle;
-  const sword=key===ATTACK,guard=key===DEFEND;
-  const hits=guard?mirror:sword?1+fang:1+echo;
-  // Rest exposes the foe to the blade, before flat on-hit bonuses.
-  // Realm, Star and Echo each add a share of the original spell.
-  const base=guard?(mirror?intent(g).power*mirror:0):
-    sword?damage(g)*hits*(b?intent(g).swordMult:1):
-    damage(g)*(key===NOVA?4:2.1)*(1+realmBonuses(g).spellPct/100+.8*star+.5*echo);
-  const manaBonus=sword?tap*Math.floor(g.mp/4):0;
-  const bonus=hits*(manaBonus+12*duck+pig*Math.min(25,8+Math.floor(g.gold/10)));
-  const boost=(1+.5*sauce)*(b?.turn===1?1+.35*boots:1)*(guard?1:1+(b?.charge||0));
-  return {
-    hits,total:Math.round((base+bonus)*boost),
-    heal:sword&&bat?Math.min(maxHP(g)-g.hp,hits*8*bat):0,
-    mana:sword&&tap?Math.min(maxMP(g)-g.mp,hits*5*tap):0
-  };
-}
-export function potency(g,key){
-  if(key===DEFEND)return Math.min(maxMP(g)-g.mp,guardMP);
-  if(key===HEAL)return Math.min(maxHP(g)-g.hp,Math.ceil(maxHP(g)*Math.min(.75,.45*(1+realmBonuses(g).spellPct/100))));
-  return strike(g,key).total;
-}
-export const names=['Sunlit ruins','Ember falls','The Slop King','Skirmish'];
-export const levels=[
-  // Left edge, surface, width, optional floating ledge
-  [[0,216,290],[334,193,166],[544,214,220],[620,156,78,1],[812,180,144],[1000,213,225],[1100,159,74,1],[1268,180,130],[1442,208,270]],
-  [[0,216,188],[236,177,104],[394,211,182],[620,170,114],[778,133,98,1],[920,179,174],[1140,214,145],[1328,170,102],[1474,208,196],[1536,150,84,1],[1718,173,104],[1865,138,88,1],[1992,201,240]],
-  [[0,220,500],[86,160,80,1],[334,160,80,1]],
-  [[0,216,185],[225,188,165],[260,136,76,1],[430,212,175]]
+// The menu, smallest first. Things are r to r*spread in radius, and the slop
+// can eat whatever is smaller than itself. Cells are the grid they grow on.
+export const kinds=[
+  {id:'coin',plural:'COINS',r:.5,spread:1.2,cell:9,chance:.9,gain:.2},
+  {id:'slime',plural:'SLIMES',r:1.15,spread:1.35,cell:8,chance:.9,gain:.17,moves:true,hunters:1},
+  {id:'chest',plural:'CHESTS',r:2,spread:1.35,cell:14,chance:.75,gain:.14,solid:true,hunters:.4},
+  {id:'knight',plural:'KNIGHTS',r:3.2,spread:1.3,cell:21,chance:.8,gain:.055,moves:true,hunters:1},
+  {id:'tree',plural:'TREES',r:5,spread:1.35,cell:32,chance:.8,gain:.036,solid:true,hunters:0},
+  {id:'house',plural:'HOUSES',r:9,spread:1.3,cell:54,chance:.85,gain:.037,solid:true,hunters:.4},
+  {id:'mountain',plural:'MOUNTAINS',r:18,spread:1.4,cell:100,chance:.85,gain:.043,solid:true,hunters:.35},
+  {id:'king',plural:'THE SLOP KING',r:42,spread:1,gain:1.6,moves:true},
+  {id:'moon',plural:'THE MOON',r:62,spread:1,gain:1}
 ];
-export const end = g => levels[g.stage].at(g.stage===2 ? 0 : -1);
-export const width = g => end(g)[0]+end(g)[2];
-export const gate = g => width(g)-68;
-// Platform, offset, sprite, name, HP, power, EXP and gold.
-// The regulars fall in one or two sword hits. Only the King takes a while.
-const spawns=[
-  [[0,221,0,'Bud Slime',15,9,10],[1,87,1,'Violet Ooze',28,11,12],
-   [2,136,3,'Sky Jelly',36,13,14],[5,108,0,'Moss Golem',38,15,16],
-   [7,75,1,'Hex Pudding',44,17,18]],
-  [[1,72,4,'Cinder Imp',44,19,20],[2,104,3,'Storm Jelly',50,21,22],
-   [5,99,1,'Hex Fiend',52,23,24],[6,89,4,'Lava Imp',54,25,26],
-   [8,124,3,'Tempest',60,27,28],[12,64,4,'Inferno',62,30,30]],
-  [[0,380,2,'Slop King',3400,56,100]]
-];
-// One suspicious chest waits before each exit. It pays double if beaten.
-// Name, HP, power and the gold inside.
-export const chestType=5;
-const chests=[
-  [['Sleepy Chest',80,24,25],['Grumpy Chest',110,42,35],['Greedy Chest',150,60,50]],
-  [['Sleepy Chest',160,50,40],['Grumpy Chest',220,74,55],['Greedy Chest',290,104,80]]
-];
-// The lair owns its chest, so a retreat can't refill or replace it.
-export const chestOf=g=>g.raid?.kind==='lair'?g.ow.lairs[g.raid.lairIndex].chest??null:null;
-function placeChest(g,lairIndex){
-  const lair=g.ow.lairs[lairIndex];
-  if(!chests[lairIndex]||lair.chest)return;
-  const floor=levels[g.stage].length-1;
-  lair.chest={state:'shut',near:false,type:chestType,x:gate(g)-52,y:end(g)[1],floor};
+export const COIN=0,SLIME=1,CHEST=2,KNIGHT=3,TREE=4,HOUSE=5,MOUNTAIN=6,KING=7,MOON=8;
+export const RELIC='relic',GLOB='glob';
+// Short powers, in ticks. The first two on offer are always Fang and Boots.
+export const POWER=540;
+export const relics={
+  fang:{name:'TWIN FANG',line:'CUT BIG THINGS DOWN TO SIZE'},
+  boots:{name:'FROG BOOTS',line:'LEAP OVER EVERYTHING'},
+  sauce:{name:'HOT SAUCE',line:'RUN! RUN! RUN!'},
+  mirror:{name:'MIRROR MAIL',line:'NOTHING CAN HURT YOU'},
+  tap:{name:'MANA TAP',line:'FOOD COMES TO YOU'}
+};
+export const MOONFALL=180*60, FALL=270;
+export const LEAP=36, PAUSE=13;
+const SPEED=.112, SMALLEST=.92;
+// Half of what a screen can show, in slop radii.
+export const WIDE=14, TALL=17;
+
+export const size=r=>r*.4; // Radius to the metres on screen.
+export const canEat=(g,t)=>t.kind===RELIC||t.kind===GLOB||t.r<g.p.r;
+// Things thin out and vanish as the slop outgrows them.
+export const plenty=(g,k)=>Math.max(0,Math.min(1,(kinds[k].r/g.p.r-.16)/.24));
+
+function hash(seed,a,b,c){
+  let h=seed^Math.imul(a+101,0x9e3779b1);
+  h=Math.imul(h^h>>>15,0x85ebca6b)^Math.imul(b,0xc2b2ae35);
+  h=Math.imul(h^h>>>13,0x27d4eb2f)^Math.imul(c,0x165667b1);
+  h=Math.imul(h^h>>>16,0x85ebca6b);
+  h=Math.imul(h^h>>>13,0xc2b2ae35);
+  return ((h^h>>>16)>>>0)/4294967296;
 }
-function buildCoins(stage){
-  const coins=[];
-  if(stage===2) return coins;
-  const platforms=levels[stage];
-  for(const [i,[x,y,w,float]] of platforms.entries()){
-    if(i && !(float && x<platforms[i-1][0]+platforms[i-1][2])){
-      const prev=platforms.slice(0,i).filter(a=>a[0]+a[2]<=x).sort((a,b)=>(b[0]+b[2])-(a[0]+a[2]))[0];
-      if(prev){
-        const edge=prev[0]+prev[2];
-        for(let k=1;k<=3;k++) coins.push({x:(edge+x)/2+(k-2)*19,y:Math.min(prev[1],y)-(k===2?63:53)});
+function roll(g){
+  g.dice=(Math.imul(g.dice,1664525)+1013904223)>>>0;
+  return g.dice/4294967296;
+}
+const length=(x,y)=>Math.sqrt(x*x+y*y);
+const noop=()=>{};
+export const hunting=t=>t.mode==='chase'||t.mode==='alert'||t.mode==='windup'||t.mode==='lunge';
+
+// What grows in one cell of one kind's grid. It depends on nothing but the seed.
+const clusters=[
+  [[-2,0],[-1,0],[0,0],[1,0],[2,0]],
+  [[0,-2],[0,-1],[0,0],[0,1],[0,2]],
+  [[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],
+  [[-1.8,0],[-.9,-1.4],[.9,-1.4],[1.8,0],[.9,1.4],[-.9,1.4]],
+  [[-2,-1],[-1,0],[0,1],[1,0],[2,-1]]
+];
+function plan(g,k,cx,cy){
+  const key=(k*8192+cx+4096)*8192+cy+4096;
+  let list=g.plans.get(key);
+  if(list)return list;
+  if(g.plans.size>6000)g.plans.clear();
+  list=[];
+  const kind=kinds[k],c=kind.cell;
+  const at=n=>hash(g.seed,k*16+n,cx,cy);
+  if(at(0)<kind.chance){
+    const x=(cx+.5+(at(1)-.5)*.5)*c,y=(cy+.5+(at(2)-.5)*.5)*c;
+    let spots=[[0,0]];
+    if(k===COIN)spots=clusters[Math.floor(at(3)*clusters.length)];
+    if(k===KNIGHT||k===TREE||k===HOUSE){
+      spots=[[0,0],[-1.15,.5],[.35,1.2]].slice(0,1+Math.floor(at(3)*(k===HOUSE?2:3)));
+    }
+    spots.forEach(([dx,dy],i)=>{
+      const u=n=>hash(g.seed,k*16+n+7919*(i+1),cx,cy);
+      const gap=k===COIN?1.5:kind.r*2;
+      list.push({key:key*8+i,kind:k,x:x+dx*gap,y:y+dy*gap,
+        r:kind.r*(1+(kind.spread-1)*u(4)),rare:u(5),look:Math.floor(u(6)*12),hunts:u(7)<kind.hunters});
+    });
+  }
+  g.plans.set(key,list);
+  return list;
+}
+// Nothing small may hide under something bigger, or on top of the start.
+function crowded(g,o){
+  const start=length(o.x,o.y);
+  if(o.kind===COIN?start<6:start<o.r*1.25+7)return true;
+  for(let k=Math.max(o.kind+1,CHEST);k<=MOUNTAIN;k++){
+    if(!kinds[k].solid)continue;
+    const c=kinds[k].cell,cx=Math.floor(o.x/c),cy=Math.floor(o.y/c);
+    for(let i=cx-1;i<=cx+1;i++)for(let j=cy-1;j<=cy+1;j++){
+      for(const q of plan(g,k,i,j))if(length(q.x-o.x,q.y-o.y)<q.r*1.05+o.r)return true;
+    }
+  }
+  return false;
+}
+function add(g,o){
+  const t={id:++g.count,kind:0,x:0,y:0,r:0,vx:0,vy:0,mode:'idle',wait:0,rest:0,cut:0,look:0,rare:0,hunts:false,
+    dead:false,ends:0,born:g.time,key:undefined,way:1+Math.floor(roll(g)*DIRS),
+    still:o.key!==undefined&&!kinds[o.kind].moves&&!o.hunts,...o};
+  g.things.push(t);
+  if(t.key!==undefined)g.live.add(t.key);
+  return t;
+}
+function scan(g){
+  const {x,y,r}=g.p,w=(WIDE+1.5)*r,h=(TALL+1.5)*r;
+  for(const [key,{k,cx,cy}] of g.cells){
+    const c=kinds[k].cell;
+    if(!plenty(g,k)||Math.abs((cx+.5)*c-x)>w*1.2+c||Math.abs((cy+.5)*c-y)>h*1.2+c)g.cells.delete(key);
+  }
+  g.things=g.things.filter(t=>{
+    if(t.key===undefined)return true;
+    const far=kinds[t.kind].cell*2;
+    if(t.rare<plenty(g,t.kind)&&Math.abs(t.x-x)<w*1.2+far&&Math.abs(t.y-y)<h*1.2+far)return true;
+    g.live.delete(t.key);
+    return false;
+  });
+  for(let k=COIN;k<=MOUNTAIN;k++){
+    const share=plenty(g,k),c=kinds[k].cell;
+    if(!share)continue;
+    for(let cx=Math.floor((x-w)/c);cx<=(x+w)/c;cx++)for(let cy=Math.floor((y-h)/c);cy<=(y+h)/c;cy++){
+      const key=(k*8192+cx+4096)*8192+cy+4096;
+      if(g.cells.has(key))continue;
+      g.cells.set(key,{k,cx,cy});
+      for(const o of plan(g,k,cx,cy)){
+        if(o.rare<share&&!g.live.has(o.key)&&!g.gone.has(o.key)&&!crowded(g,o))add(g,o);
       }
     }
-    if(float || w>140) for(let j=-1;j<=1;j++) coins.push({x:x+w/2+j*19,y:y-23,heart:!!float&&j===0});
   }
-  return coins;
 }
-function enter(g,stage,customEnemies=null) {
-  g.view='raid';
-  g.stage=stage;
-  g.time=0;
-  g.wait=0;
-  g.last=0;
-  g.battle=null;
-  g.wager=false;
-  const platforms=levels[stage];
-  g.p={x:48,y:platforms[0][1],vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,airJumps:0,step:0};
-  g.enemies=customEnemies||spawns[stage].map(([floor,dx,type,name,hp,power,reward])=>{
-    const [x,y]=platforms[floor];
-    return {x:x+dx,y,floor,type,name,hp,max:hp,power,reward};
-  });
-  g.coins=buildCoins(stage);
-}
-function enterLair(g,lairIndex,emit){
-  g.raid={kind:'lair',lairIndex,coinsStart:g.coinsTaken,theme:lairIndex};
-  g.hp=maxHP(g);
-  g.mp=maxMP(g);
-  enter(g,lairIndex);
-  placeChest(g,lairIndex);
-  emit('descend');
-}
-function enterSkirmish(g,unit,emit){
-  const platforms=levels[3];
-  const hpScale=.5+.5*(unit.owHp/unit.maxOwHp);
-  const ember=unit.lair===1;
-  const defs=ember?
-    [[1,95,4,'Cinder Imp',24+g.level*6,18+Math.min(9,g.level),18],
-     [3,95,3,'Storm Jelly',30+g.level*6,20+Math.min(10,g.level),22]]:
-    [[1,95,0,'Bud Slime',14+g.level*4,9+Math.min(7,g.level),10],
-     [3,95,1,'Violet Ooze',18+g.level*4,11+Math.min(8,g.level),13]];
-  const enemies=defs.map(([floor,dx,type,name,max,power,reward])=>{
-    const [x,y]=platforms[floor];
-    return {x:x+dx,y,floor,type,name,hp:Math.max(1,Math.round(max*hpScale)),max,power,reward};
-  });
-  g.raid={kind:'unit',unitId:unit.id,coinsStart:g.coinsTaken,theme:ember?1:0};
-  g.hp=maxHP(g);
-  g.mp=maxMP(g);
-  enter(g,3,enemies);
-  emit('descend');
-}
+
 export function create(seed=1){
-  const ow=createOverworld();
-  const g={view:'overworld',stage:0,hp:100,mp:36,level:1,exp:0,gold:35,score:0,coinsTaken:0,
-    cleared:0,over:'',ranks:[0,0,0,0],kills:0,deaths:0,kingLosses:0,ow,raid:null,
-    time:0,wait:0,last:0,battle:null,p:{x:48,y:216,vx:0,vy:0,face:1,floor:0,save:0,grace:6,buffer:0,airJumps:0,step:0},
-    seed,relics:{},offer:null,wager:false,enemies:[],coins:[]};
-  followStep(g);
+  seed>>>=0;
+  const g={seed,dice:seed,time:0,over:'',count:0,
+    p:{x:0,y:0,vx:0,vy:0,m:1,r:1,way:1,safe:0,leap:0,z:0},
+    things:[],plans:new Map(),cells:new Map(),live:new Set(),gone:new Set(),
+    ate:{},hits:0,tier:0,top:1,powers:{},relicAt:8*60,bag:[],king:null,kingEaten:false,moon:null};
+  for(let i=0;i<8;i++){
+    const [x,y]=heading[1+i*8];
+    add(g,{kind:COIN,x:x*4,y:y*4,r:.5,look:i,rare:0});
+  }
+  scan(g);
   return g;
 }
-function followStep(g){
-  const {x,y}=nextStep(g);
-  g.ow.cx=x;g.ow.cy=y;
-}
-const approach=(a,b,d)=>a+Math.sign(b-a)*Math.min(d,Math.abs(b-a));
-const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
-const noop=()=>{};
 
-export const foe=g=>g.battle.chest?chestOf(g):g.enemies[g.battle.index];
-// Animation frames per action. The wind-up plays at double speed and the hit,
-// at frame 16, gets its full time on screen.
-export const actionFrames=32, impactFrame=16, actionTicks=24;
-// Each enemy family cycles through a sequence of moves and power multipliers.
-const patterns=[
-  [['Tackle',1],['Crush',2],['Rest',0]],
-  [['Hex',1],['Flare',2],['Rest',0]],
-  [['Royal Claw',1],['Cataclysm',2.5],['Rest',0],['Dark Tide',1]],
-  [['Dive',2],['Rest',0],['Gust',1]],
-  [['Scorch',1],['Eruption',3],['Rest',0]],
-  [['Nibble',1],['Big Bite',2],['Coin Cough',1],['Rest',0]]
-];
-export function intent(g){
-  const e=foe(g),pattern=patterns[e.type];
-  const [name,multiplier]=pattern[(g.battle.turn-1)%pattern.length];
-  const rage=e.type===2&&e.hp<=e.max/2;
-  const base=(e.power+(rage?16:0))*multiplier;
-  const hit=Math.max(1,base-defence(g))+10*(g.relics.sauce||0);
-  return {name,power:base?Math.round(hit*(1+.25*(g.relics.star||0))):0,
-    heavy:multiplier>1,swordMult:name==='Rest'?3:1};
-}
-export function unavailable(g,key){
-  const s=spells.find(s=>s.key===key);
-  if(s&&g.mp<s.cost)return 'Not enough MP';
-  if(key===HEAL&&g.hp===maxHP(g))return 'HP already full';
-  return '';
-}
-function lose(g){
-  g.over='lost';
-  g.deaths++;
-  if(g.view==='raid'&&g.stage===2)g.kingLosses++;
-}
-function draft(g,emit){
-  rollRelics(g);
-  emit('draft');
-}
-function takeRelic(g,keys,emit){
-  const id=g.offer[PICK.indexOf(keys)];
-  if(!id)return;
-  const hp=maxHP(g);
-  g.relics[id]=(g.relics[id]||0)+1;
-  g.hp+=maxHP(g)-hp;
-  g.offer=null;
-  emit('relic',0,0,id);
-}
-function clear(g,emit){
-  const lair=g.raid.kind==='lair';
-  g.wait=lair?60:45;
-  if(lair){
-    g.cleared++;
-    g.score+=500;
-    if(g.stage===2)g.over='won';
-  }
-  emit('clear',g.p.x,g.p.y,applyRaidVictoryToOverworld(g));
-}
-// Play the coming fight with only sword and shield, using the real hits and
-// the raider's current HP, MP and relics. Magic can always beat this forecast.
-export function chestForecast(g){
-  const c=chestOf(g);
-  const s={...g,battle:{chest:true,turn:1,charge:0}},b=s.battle;
-  let left=c.max;
-  b.turn=2;
-  const bigBite=intent(s).power;
-  for(b.turn=1;b.turn<=60;b.turn++){
-    const move=intent(s),key=move.heavy?DEFEND:ATTACK,hit=strike(s,key);
-    left-=hit.total;
-    if(left<=0)break;
-    if(key===DEFEND)b.charge+=g.relics.drum||0;
-    else b.charge=0;
-    s.mp=Math.min(maxMP(g),s.mp+hit.mana+(key===DEFEND?guardMP:0));
-    s.hp+=hit.heal-(key===DEFEND?Math.ceil(move.power/5):move.power);
-    if(s.hp<=0)break;
-  }
-  const spare=left<=0?s.hp/g.hp:0;
-  return {bigBite,turns:b.turn,
-    rating:spare>.65?'Easy':spare>.35?'Fair':spare>0?'Tough':'Deadly'};
-}
-function meetChest(g,emit){
-  const c=chestOf(g),p=g.p;
-  if(c?.state!=='shut')return false;
-  const near=Math.abs(p.x-c.x)<18&&p.y>c.y-17&&p.y-knightHeight<c.y;
-  if(!near||c.near){c.near=near;return false;}
-  c.near=true;
-  if(!c.name){
-    // The raid clock varies between runs and, unlike the run seed, is always
-    // known to the client while a slow connection is still starting.
-    const list=chests[g.raid.lairIndex];
-    const [name,max,power,gold]=list[(g.time+g.coinsTaken)%list.length];
-    Object.assign(c,{name,max,hp:max,power,gold});
-  }
-  g.wager=true;
-  p.vx=0;
-  g.last=0;
-  emit('wager');
-  return true;
-}
-function chooseChest(g,key,emit){
-  const c=chestOf(g),choice=CHEST.indexOf(key);
-  if(choice===-1)return;
-  g.wager=false;
-  if(choice===0){
-    c.state='open';
-    g.gold+=c.gold;
-    g.score+=c.gold*10;
-    emit('chest_take',c.x,c.y-12,c.gold);
-  }else if(choice===1){
-    c.state='awake';
-    g.battle={chest:true,phase:'choose',turn:1,timer:0,charge:0,hp:g.hp,mp:g.mp};
-    emit('encounter');
-  }else emit('chest_leave');
-}
-// Back to the raid at once, on the foe's ledge even after an airborne fight.
-function leaveBattle(g){
-  const p=g.p,e=foe(g);
-  Object.assign(p,{x:Math.max(p.x,e.x-28),y:e.y,floor:e.floor,save:e.floor,
-    vx:0,vy:0,buffer:0,grace:6,airJumps:0});
-  g.battle=null;
-  g.last=JUMP; // A jump held since the last blow needs a fresh press.
-}
-// Losing costs only the gold in the chest. The raider gets back up as before.
-function chestEscape(g,b,emit){
-  const c=foe(g);
-  c.state='fled';
-  c.fled=g.time;
-  g.hp=b.hp;
-  g.mp=Math.max(g.mp,b.mp);
-  leaveBattle(g);
-  emit('escape',c.x,c.y,c.gold);
-}
-function victory(g,b,emit){
-  const e=foe(g),gold=b.chest?e.gold*2:e.reward,exp=b.chest?0:e.reward,{level}=g;
-  g.kills++;
-  g.score+=gold*10;
-  g.gold+=gold;
-  g.exp+=exp;
-  if(b.chest)e.state='open';
-  g.mp=Math.min(maxMP(g),g.mp+6);
-  while(g.exp>=nextLevel(g)){
-    g.exp-=nextLevel(g);
-    g.level++;
-    g.hp=maxHP(g);
-    g.mp=maxMP(g);
-  }
-  leaveBattle(g);
-  emit('victory',e.x,e.y,{gold,exp,levelUp:g.level>level});
-  if(e.type===2||(g.raid.kind==='unit'&&g.enemies.every(e=>!e.hp)))clear(g,emit);
-  else if(g.level>level)draft(g,emit);
-}
-function battleTick(g,key,emit){
-  const b=g.battle,e=foe(g);
-  if(b.phase==='choose'){
-    if(!actions.includes(key)||unavailable(g,key))return;
-    b.phase='hero';
-    b.command=key;
-    b.intent=intent(g); // A change of boss phase never changes an announced move.
-    b.strike=key===HEAL?null:strike(g,key);
-    b.amount=key===DEFEND||key===HEAL?potency(g,key):b.strike.total;
-    if(key===DEFEND)b.charge=(b.charge||0)+(g.relics.drum||0);
-    else if(key!==HEAL)b.charge=0;
-    g.mp-=spells.find(s=>s.key===key)?.cost??0;
-    b.timer=0;
-    emit('command',0,0,key);
-    return;
-  }
-  b.timer+=b.timer<impactFrame?2:1;
-  if(b.timer===impactFrame){
-    if(b.phase==='hero'){
-      if(b.command===DEFEND)g.mp+=b.amount;
-      else if(b.command===HEAL)g.hp+=b.amount;
-      if(b.strike){
-        e.hp=Math.max(0,e.hp-b.strike.total);
-        g.hp+=b.strike.heal;
-        g.mp+=b.strike.mana;
-      }
-      emit('impact',0,0,b.command);
-    }else{
-      g.hp=Math.max(0,g.hp-b.hit);
-      if(b.hit)emit('counter');
-    }
-  }
-  if(b.timer<actionFrames)return;
-  b.timer=0;
-  if(b.phase==='hero'){
-    if(!e.hp)return victory(g,b,emit);
-    b.phase='enemy';
-    b.hit=b.command===DEFEND?Math.ceil(b.intent.power/5):b.intent.power;
-  }else if(!g.hp){
-    if(b.chest)chestEscape(g,b,emit);
-    else lose(g);
-  }
-  else{
-    b.turn++;
-    g.mp=Math.min(maxMP(g),g.mp+realmBonuses(g).mpRegen);
-    b.phase='choose';
-    emit('turn');
-  }
-}
-// Both sprites are anchored at the feet. Keep the knight's body independent
-// of the blade, cape and plume, and ignore decorative parts on slimes.
-const knightHalfWidth=7, knightHeight=24;
-const slimeHalfWidth=11, slimeHeight=17;
-export const raidFoeScale=e=>e.type===2?3:1;
-function encounter(g,emit){
+function grow(g,m,emit){
   const p=g.p;
-  const index=g.enemies.findIndex(e=>{
-    const scale=raidFoeScale(e);
-    return e.hp>0 && Math.abs(p.x-e.x)<knightHalfWidth+slimeHalfWidth*scale
-      && p.y>e.y-slimeHeight*scale && p.y-knightHeight<e.y;
-  });
-  if(index<0)return false;
-  g.battle={index,phase:'choose',turn:1,timer:0,charge:0};
-  emit('encounter');
-  return true;
-}
-// Spend gold on the selected square. Following the highlighted step moves on
-// to the next one. Anywhere else the cursor stays put.
-function spend(g,keys,emit){
-  const {ow}=g,{cx:x,cy:y}=ow,step=nextStep(g);
-  const type=OW_BUILD.indexOf(keys),b=buildingAt(ow,x,y);
-  const hp=maxHP(g),mp=maxMP(g);
-  let kind;
-  if(type!==-1&&canBuild(g,x,y,type)){
-    const def=BUILDINGS[type];
-    kind='build';
-    g.gold-=def.cost;
-    g.score+=25;
-    ow.buildings.push({x,y,type,hp:def.maxHp,maxHp:def.maxHp});
-  }else if(keys===OW_UPGRADE&&canUpgrade(g,x,y)){
-    kind='upgrade';
-    g.gold-=upgradeCost(g,b.type);
-    g.ranks[b.type]++;
-  }else if(keys===OW_REPAIR&&canRepair(g,x,y)){
-    kind='repair';
-    g.gold-=REPAIR_COST;
-    if(b)b.hp=Math.min(b.maxHp,b.hp+50);
-    else ow.sanctuaryHp=Math.min(ow.sanctuaryMaxHp,ow.sanctuaryHp+50);
-  }else return;
-  g.hp+=maxHP(g)-hp;
-  g.mp+=maxMP(g)-mp;
-  ow.fx=[{kind,x,y}];
-  ow.fxTimer=22;
-  if(step.x===x&&step.y===y)followStep(g);
-  emit('ow_'+kind);
-}
-const cursorMoves={[OW_UP]:[0,-1],[OW_DOWN]:[0,1],[OW_LEFT]:[-1,0],[OW_RIGHT]:[1,0]};
-function overworldTick(g,keys,emit){
-  const ow=g.ow;
-  if(ow.fxTimer>0)ow.fxTimer--;
-  if(!keys)return;
-  const [dx,dy]=cursorMoves[keys]||[0,0];
-  let x=clamp(ow.cx+dx,0,MAP_W-1),y=clamp(ow.cy+dy,0,MAP_H-1);
-  if(keys>=OW_SELECT_BASE&&keys<OW_SELECT_BASE+MAP_SIZE){
-    x=(keys-OW_SELECT_BASE)%MAP_W;
-    y=(keys-OW_SELECT_BASE-x)/MAP_W;
+  p.m+=m;
+  p.r=Math.sqrt(p.m);
+  if(p.r>g.top)g.top=p.r;
+  while(g.tier<MOON&&g.top>kinds[g.tier+1].r){
+    g.tier++;
+    emit('tier',g.tier);
   }
-  if(x!==ow.cx||y!==ow.cy){
-    ow.cx=x;ow.cy=y;
-    emit('ow_move');
-  }else if(keys===OW_END_TURN){
-    const {wait}=nextStep(g);
-    endOverworldTurn(g,emit,lose);
-    g.hp=Math.min(g.hp,maxHP(g));
-    g.mp=Math.min(g.mp,maxMP(g));
-    if(wait){
-      followStep(g);
-      emit('ow_next');
-    }
-  }else if(keys===OW_DESCEND){
-    const target=canDescend(g,x,y);
-    if(!target||target.locked)return;
-    if(target.kind==='lair')enterLair(g,target.lair.id,emit);
-    else enterSkirmish(g,target.unit,emit);
-  }else spend(g,keys,emit);
 }
-function returnToMap(g,emit){
-  Object.assign(g,{view:'overworld',raid:null,battle:null,wager:false,wait:0,last:0});
-  g.hp=maxHP(g);
-  g.mp=maxMP(g);
-  followStep(g);
-  emit('ow_return');
-}
-export function tick(g,keys,emit=noop) {
-  if(g.over){
-    if(g.over==='lost'&&keys===REVIVE){
-      g.over='';
-      g.ow.sanctuaryHp=g.ow.sanctuaryMaxHp;
-      // Clear immediate threat on the keep so the player can always recover.
-      g.ow.units=g.ow.units.filter(u=>Math.abs(u.x-SANCTUARY.x)+Math.abs(u.y-SANCTUARY.y)>1);
-      returnToMap(g,emit);
-    }
+function eat(g,t,emit){
+  t.dead=true;
+  if(t.key!==undefined){g.gone.add(t.key);g.live.delete(t.key);}
+  emit('eat',t);
+  if(t.kind===RELIC){
+    g.powers[t.relic]=POWER;
+    if(t.relic==='boots')g.p.rest=0;
+    g.relicAt=g.time+13*60;
+    emit('relic',t);
     return;
   }
-  if(g.offer)return takeRelic(g,keys,emit);
-  if(g.view==='overworld')return overworldTick(g,keys,emit);
-  if(g.battle)return battleTick(g,keys,emit);
-  if(g.wait){
-    if(!--g.wait) {
-      returnToMap(g,emit);
-      draft(g,emit);
-    }
+  if(t.kind===GLOB)return grow(g,t.worth,emit);
+  const id=kinds[t.kind].id;
+  g.ate[id]=(g.ate[id]||0)+1;
+  if(t.kind===KING){
+    g.king=null;
+    g.kingEaten=true;
+    emit('feast',t);
+  }
+  // Even a King cut down to size is filling enough to take on the moon.
+  const r=t.kind===KING?kinds[KING].r:t.r;
+  grow(g,r*r*kinds[t.kind].gain,emit);
+}
+// Big things knock pieces off. Most of them can be gobbled back up.
+function hurt(g,t,dx,dy,emit){
+  const p=g.p,loss=Math.min(p.m*.17,p.m-SMALLEST*SMALLEST);
+  p.safe=150;
+  p.vx=dx*p.r*.34;
+  p.vy=dy*p.r*.34;
+  g.hits++;
+  t.mode='tired';t.wait=100;t.rest=220;
+  emit('hurt',t);
+  if(loss<=0)return;
+  p.m-=loss;
+  p.r=Math.sqrt(p.m);
+  for(let i=0;i<7;i++){
+    const [x,y]=heading[1+(Math.floor(roll(g)*9)+i*9)%DIRS],v=p.r*(.16+.12*roll(g));
+    add(g,{kind:GLOB,x:p.x+x*p.r*.9,y:p.y+y*p.r*.9,vx:x*v,vy:y*v,r:Math.sqrt(loss/7),worth:loss*.115,
+      look:i,ends:g.time+420});
+  }
+}
+// Relics can wear big things down, but the King stays a proper meal.
+function trim(g,t,emit){
+  const king=t.kind===KING;
+  t.r=Math.max(t.r*(king?.97:.82),kinds[t.kind].r*(king?.88:.55));
+  t.cut=14;
+  t.mode='stun';t.wait=king?14:45;
+  emit('cut',t);
+}
+
+function wander(g,t,v){
+  if(t.wait<=0){
+    t.wait=60+Math.floor(roll(g)*120);
+    t.way=roll(g)<.35?0:1+Math.floor(roll(g)*DIRS);
+  }
+  const [x,y]=heading[t.way];
+  t.vx+=(x*v-t.vx)*.1;t.vy+=(y*v-t.vy)*.1;
+}
+// dx, dy point from the thing to the slop.
+function think(g,t,dx,dy,dist,emit){
+  const p=g.p,R=p.r,v=SPEED*R,big=t.r>=R,kind=kinds[t.kind],king=t.kind===KING;
+  const go=(x,y,s,ease=.14)=>{t.vx+=(x*s-t.vx)*ease;t.vy+=(y*s-t.vy)*ease;};
+  t.wait--;
+  if(t.rest>0)t.rest--;
+  if(t.mode==='stun'){
+    go(0,0,0);
+    if(t.wait<=0){t.mode='idle';t.wait=0;}
     return;
   }
-  if(keys===OW_RETREAT)return returnToMap(g,emit);
-  if(g.wager)return chooseChest(g,keys,emit);
-  if(keys>7)return;
-  g.time++;
-  const p=g.p, platforms=levels[g.stage], press=keys & ~g.last;
-  g.last=keys;
-  const bonus=realmBonuses(g);
-  const topSpeed=2.15*(1+bonus.speedPct/100);
-  const dir=!!(keys&RIGHT)-!!(keys&LEFT);
-  p.vx=approach(p.vx,dir*topSpeed,dir ? .42 : .5);
-  if(dir)p.face=dir;
-  if(p.floor>=0){p.grace=6;p.airJumps=0;}
-  else if(p.grace) p.grace--;
-  if(press&JUMP) p.buffer=7;
-  if(p.buffer && (p.grace||p.airJumps<(g.relics.boots||0))){
-    if(!p.grace)p.airJumps++;
-    p.vy=bonus.speedPct>=10?-6.02:-5.85;
-    p.buffer=p.grace=0;
-    emit('jump',p.x,p.y);
-  }
-  if(p.buffer) p.buffer--;
-  if(!(keys&JUMP)&&p.vy < -3.4) p.vy=-3.4;
-  p.x=clamp(p.x+p.vx,8,width(g)-8);
-  p.step+=Math.abs(p.vx);
-  p.vy=Math.min(7,p.vy+.218);
-  p.floor=-1;
-  for(let i=0;i<platforms.length;i++){
-    const [x,y,w]=platforms[i];
-    if(p.x>x-5 && p.x<x+w+5 && p.y<=y && p.y+p.vy>=y){
-      if(p.vy>3) emit('land',p.x,y);
-      p.y=y; p.vy=0; p.floor=i;
-      if(p.x>x+5 && p.x<x+w-5) p.save=i;
-      break;
+  if(!big){
+    if(t.mode!=='idle'&&t.mode!=='flee'){t.mode='idle';t.wait=0;}
+    if((kind.moves||t.hunts)&&dist<5*R+t.r){
+      if(t.mode!=='flee'){t.mode='flee';emit('flee',t);}
+      return go(-dx,-dy,v*(king?.52:t.kind===KNIGHT?.46:.36));
     }
-  }
-  p.y+=p.vy;
-  if(p.y>275){
-    const [x,y]=platforms[p.save];
-    p.x=x+25; p.y=y;
-    g.hp=Math.max(0,g.hp-20);
-    emit('hurt',x,y);
-    if(!g.hp)lose(g);
-    emit('fall',x,y);
-    p.vy=0;
+    if(t.mode==='flee'){t.mode='idle';t.wait=0;}
+    // The King is too proud to leave, even when he is the snack.
+    if(king)go(dx,dy,v*.5);
+    else if(kind.moves)wander(g,t,v*.16);
+    else go(0,0,0);
     return;
   }
-  for(const c of g.coins){
-    if(!c.got && Math.abs(p.x-c.x)<12 && Math.abs(p.y-13-c.y)<18){
-      c.got=true;
-      if(c.heart) g.hp=Math.min(maxHP(g),g.hp+20);
-      else {
-        g.coinsTaken++;
-        const extra=bonus.coinBonus&&g.coinsTaken%(4-bonus.coinBonus)===0?1:0;
-        g.gold+=1+extra;
+  switch(t.mode){
+    case 'alert':
+      go(0,0,0);
+      if(t.wait<=0){t.mode='chase';t.wait=king?200:270;}
+      return;
+    case 'chase':
+      go(dx,dy,v*(king?.64:.69));
+      if(t.wait<=0){t.mode='tired';t.wait=80;t.rest=140;}
+      else if(dist<2.3*R+t.r&&t.wait<(king?160:235)){t.mode='windup';t.wait=king?34:26;emit('windup',t);}
+      return;
+    case 'windup':
+      go(-dx,-dy,v*.2);
+      if(t.wait<=0){t.mode='lunge';t.wait=24;t.vx=dx*v*1.75;t.vy=dy*v*1.75;}
+      return;
+    case 'lunge':
+      if(t.wait<=0){t.mode='tired';t.wait=king?70:85;t.rest=king?30:140;}
+      return;
+    case 'tired':
+      go(0,0,0);
+      if(t.wait<=0){t.mode='idle';t.wait=0;}
+      return;
+  }
+  if(t.mode==='flee')t.mode='idle';
+  const hungry=king||t.hunts&&t.r<2.6*R&&dist<6.5*R+t.r&&g.chasers<(R<9?1:2);
+  if(hungry&&!t.rest&&!p.safe){
+    t.mode='alert';t.wait=king?50:34;
+    if(!king)g.chasers++;
+    emit('spot',t);
+  }else if(kind.moves)wander(g,t,v*.16);
+  else go(0,0,0);
+}
+
+function spawnSpecials(g,emit){
+  const p=g.p,[hx,hy]=heading[p.way];
+  if(g.time>=g.relicAt){
+    // One relic at a time. An ignored one moves on after a while.
+    g.relicAt=g.time+22*60;
+    if(!g.bag.length){
+      g.bag=Object.keys(relics);
+      if(g.time<1000)g.bag=roll(g)<.5?['fang','boots']:['boots','fang'];
+      else for(let i=g.bag.length-1;i>0;i--){
+        const j=Math.floor(roll(g)*(i+1));
+        [g.bag[i],g.bag[j]]=[g.bag[j],g.bag[i]];
       }
-      g.score+=10;
-      emit(c.heart?'heal':'coin',c.x,c.y);
+    }
+    add(g,{kind:RELIC,relic:g.bag.shift(),x:p.x+hx*8*p.r,y:p.y+hy*8*p.r,r:p.r*.8,ends:g.time+16*60});
+    emit('offer');
+  }
+  if(!g.king&&!g.kingEaten&&!g.moon&&p.r>=23){
+    g.king=add(g,{kind:KING,x:p.x-hx*15*p.r,y:p.y-hy*15*p.r,r:kinds[KING].r,hunts:true,look:0});
+    emit('king',g.king);
+  }
+  // It rains coins when there is nothing left to eat nearby.
+  if(g.time%100===0){
+    let food=0;
+    for(const t of g.things)if(t.r<p.r&&t.r>.3*p.r&&Math.abs(t.x-p.x)<9*p.r&&Math.abs(t.y-p.y)<9*p.r)food++;
+    if(food<7){
+      const [x,y]=heading[1+Math.floor(roll(g)*DIRS)],d=p.r*(4+3*roll(g));
+      clusters[Math.floor(roll(g)*clusters.length)].forEach(([u,v],i)=>add(g,{kind:COIN,r:p.r*.42,look:i,
+        x:p.x+x*d+u*p.r*1.3,y:p.y+y*d+v*p.r*1.3,lands:g.time+40+i*4,ends:g.time+1500}));
     }
   }
-  if(encounter(g,emit)||meetChest(g,emit))return;
-  if(g.stage<2&&p.x>=gate(g)-10&&g.enemies.every(e=>!e.hp))clear(g,emit);
+  // The King sheds snacks, so there is always a way to outgrow him.
+  if(g.king&&g.time%170===0&&g.things.filter(t=>t.royal).length<7){
+    const t=g.king,[x,y]=heading[1+Math.floor(roll(g)*DIRS)];
+    add(g,{kind:SLIME,royal:true,x:t.x+x*t.r,y:t.y+y*t.r,vx:x*p.r*.3,vy:y*p.r*.3,r:p.r*(.42+.2*roll(g)),
+      look:3,hunts:false,mode:'stun',wait:30});
+  }
+  if(!g.moon&&(g.time>=MOONFALL-FALL||g.kingEaten&&!g.king&&g.time>=(g.dropAt??=g.time+100))){
+    g.moon={kind:MOON,r:kinds[MOON].r,wait:FALL,look:0};
+    emit('moon',g.moon);
+  }
+}
+
+function useFangs(g,t,emit){
+  const p=g.p;
+  for(const s of [0,DIRS/2]){
+    const [x,y]=heading[1+(g.time+s)%DIRS];
+    for(const d of [1.5,2.3])if(length(p.x+x*d*p.r-t.x,p.y+y*d*p.r-t.y)<.42*p.r+t.r*.85){
+      if(canEat(g,t))eat(g,t,emit);
+      else if(t.r<5*p.r)trim(g,t,emit);
+      return;
+    }
+  }
+}
+
+export function tick(g,input,emit=noop){
+  if(g.over)return;
+  g.time++;
+  const p=g.p,{powers}=g;
+  for(const id in powers)if(!--powers[id]){delete powers[id];emit('fade',id);}
+  if(p.safe>0)p.safe--;
+
+  // Frog Boots leap by themselves, in whatever direction the slop is steered.
+  let landed=false;
+  if(p.leap>0){
+    p.leap--;
+    const s=p.leap/LEAP;
+    p.z=4*s*(1-s)*2.1*p.r;
+    if(!p.leap){p.z=0;p.rest=PAUSE;landed=true;}
+  }else if(powers.boots){
+    if(p.rest>0)p.rest--;
+    else if(input){p.leap=LEAP;emit('leap');}
+  }
+  const air=p.leap>0;
+  const [ix,iy]=heading[input];
+  if(input)p.way=input;
+  const v=SPEED*p.r*(powers.sauce?1.5:1)*(air?1.85:1);
+  const ease=p.safe>125?.05:.15;
+  p.vx+=(ix*v-p.vx)*ease;
+  p.vy+=(iy*v-p.vy)*ease;
+  p.x+=p.vx;p.y+=p.vy;
+
+  g.chasers=0;
+  for(const t of g.things)if(hunting(t)&&t.kind!==KING)g.chasers++;
+  // Eating changes the slop's size, so read it afresh for every thing.
+  const count=g.things.length;
+  for(let i=0;i<count;i++){
+    const t=g.things[i];
+    if(t.dead||t.kind===COIN&&g.time<t.lands)continue;
+    let dx=p.x-t.x,dy=p.y-t.y;
+    const near=(powers.tap?8:3)*p.r+t.r;
+    if(t.still&&t.mode==='idle'&&!t.cut&&(dx>near||dx<-near||dy>near||dy<-near))continue;
+    let dist=length(dx,dy)||1e-9;
+    dx/=dist;dy/=dist;
+    if(t.cut>0)t.cut--;
+    if(t.ends&&g.time>=t.ends){t.dead=true;continue;}
+    if(t.kind===GLOB||t.kind===RELIC){
+      t.vx*=.9;t.vy*=.9;
+      if(t.kind===RELIC)t.r=p.r*.8;
+    }else if(!t.still||t.mode==='stun')think(g,t,dx,dy,dist,emit);
+    const food=canEat(g,t);
+    if(powers.tap&&food&&t.kind!==RELIC&&dist<8*p.r){
+      const pull=SPEED*p.r*(1.5-dist/(8*p.r));
+      t.x+=dx*pull;t.y+=dy*pull;
+    }
+    t.x+=t.vx;t.y+=t.vy;
+    if(air){
+      // Snatch food from the air, but never touch the ground.
+      if(food&&t.kind===RELIC&&dist<p.r*1.4)eat(g,t,emit);
+      continue;
+    }
+    if(landed){
+      if(food&&dist<1.9*p.r+t.r*.4){eat(g,t,emit);continue;}
+      if(!food&&t.kind!==KING&&dist<1.7*p.r+t.r){t.mode='stun';t.wait=70;t.rest=60;}
+    }
+    if(powers.fang&&!t.cut&&dist<3*p.r+t.r&&t.kind!==GLOB&&t.kind!==RELIC){
+      useFangs(g,t,emit);
+      if(t.dead)continue;
+    }
+    if(canEat(g,t)){
+      const fresh=t.kind===GLOB&&t.ends-g.time>385;
+      if(!fresh&&dist<p.r*1.06+t.r*.38)eat(g,t,emit);
+      continue;
+    }
+    const touch=p.r*.82+t.r*.82;
+    if(dist>=touch)continue;
+    if(hunting(t)&&t.mode!=='alert'||t.kind===KING&&t.mode!=='stun'){
+      if(powers.mirror){
+        if(!t.cut){
+          trim(g,t,emit);
+          t.vx=-dx*p.r*.3;t.vy=-dy*p.r*.3;
+          emit('clang',t);
+        }
+      }else if(!p.safe)hurt(g,t,dx,dy,emit);
+    }
+    // Too big to eat: slide around it. Ease out if a leap ended inside.
+    const push=Math.min(touch-dist,p.r*.3);
+    p.x+=dx*push;p.y+=dy*push;
+  }
+  // Walkers go around houses and hills.
+  const inView=t=>Math.abs(t.x-p.x)<14*p.r+t.r&&Math.abs(t.y-p.y)<14*p.r+t.r;
+  const walls=g.time%4?null:g.things.filter(s=>!s.dead&&kinds[s.kind]?.solid&&s.mode==='idle'&&inView(s));
+  if(walls)for(const t of g.things)if(!t.dead&&(t.vx||t.vy)&&t.kind<KING&&inView(t)){
+    for(const s of walls){
+      if(s===t||s.r<t.r*.6)continue;
+      const dx=t.x-s.x,dy=t.y-s.y,near=(s.r+t.r)*.85;
+      if(Math.abs(dx)>near||Math.abs(dy)>near)continue;
+      const d=length(dx,dy)||1e-9;
+      if(d<near){const push=Math.min(near-d,t.r*.4);t.x+=dx/d*push;t.y+=dy/d*push;}
+    }
+  }
+  if(g.things.some(t=>t.dead))g.things=g.things.filter(t=>!t.dead);
+  spawnSpecials(g,emit);
+  if(g.time%12===0)scan(g);
+
+  // The moon comes down on the slop. Open wide.
+  const m=g.moon;
+  if(m){
+    m.wait--;
+    m.x=p.x;m.y=p.y;
+    if(m.wait<=0){
+      if(m.r<p.r){
+        g.ate.moon=1;
+        grow(g,m.r*m.r*kinds[MOON].gain,emit);
+        g.over='moon';
+      }else g.over='flat';
+      emit('over',g.over);
+    }
+  }
 }

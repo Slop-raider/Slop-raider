@@ -1,0 +1,273 @@
+import {Model,noise,mix} from './voxels.mjs';
+
+const ink='1c1530',cream='fff6cf',gold='ffcd39',white='ffffff';
+const cache=new Map();
+const once=(key,make)=>{
+  if(!cache.has(key))cache.set(key,make());
+  return cache.get(key);
+};
+const speckle=(a,b,share=.25)=>(x,y,z)=>noise(x,y,z)<share?b:a;
+
+const slimeColors=[['3fcf4c','8df03e','1f9150'],['35b6f2','8cf0ff','2466c4'],['ff9a2e','ffd84a','d3561f'],['e23a5e','ff7d86','96204e']];
+
+function coin(frame){
+  const v=new Model(13,6,20),rx=[6.4,4.6,1.6,4.6][frame];
+  for(let z=0;z<20;z++)for(let x=0;x<13;x++){
+    const u=(x-6)/rx,w=(z-9.5)/9.6,d=u*u+w*w;
+    if(d>1)continue;
+    v.box(x,1,z,1,3,1,'f08c1c');
+    v.set(x,4,z,d>.62?'ffc23a':'fff06a');
+  }
+  if(rx>4)v.box(5,4,5,1,1,10,cream).box(6,4,5,2,1,10,'f59a1f');
+  return v.bake(6.5,3);
+}
+function slime(look){
+  const [mid,lit,dark]=slimeColors[look],v=new Model(20,18,15);
+  v.ball(10,9,0,9.6,8.6,4,dark).ball(10,9,2,8.8,7.8,11.5,(x,y,z)=>z>9?lit:z<3?dark:mid)
+    .ball(7,6,11,2.4,2,2.6,mix(lit,white,.55));
+  for(const x of [5,12]){
+    v.box(x,15,4,3,3,5,white).box(x+1,17,4,2,1,3,ink)
+      .box(x-(x===5?1:0),15,9,4,3,1,dark);
+  }
+  v.box(8,16,2,4,2,1,ink);
+  if(look===3){
+    v.box(6,5,12,9,8,2,gold);
+    for(const x of [6,10,14])v.box(x,12,14,1,1,1,gold);
+  }
+  return v.bake(9);
+}
+function chest(open){
+  const wood='a85a2c',dark='6b3320',v=new Model(20,17,18),lift=open?4:0;
+  v.box(1,3,0,18,12,8,speckle(wood,'98502a')).box(1,3,3,18,12,1,dark);
+  if(open){
+    v.box(2,4,8,16,10,4,'3a0d2c');
+    for(let x=2;x<18;x+=3)v.box(x,14,8,2,1,2,white).box(x+1,14,11,1,1,1,white);
+    v.box(8,14,7,5,3,2,'ff4d7a');
+  }
+  v.box(1,2,8+lift,18,13,3,speckle(wood,'b9683a')).box(2,3,11+lift,16,11,1,'c27440');
+  for(const x of [3,15])v.box(x,2,0,2,13,12+lift,(i,j,k)=>v.get(i,j,k)?gold:null);
+  if(!open)v.box(8,15,5,4,1,5,gold).box(9,15,6,2,1,2,ink);
+  else for(const x of [4,12])v.box(x,13,12+lift,4,3,2,white).box(x+1,15,12+lift,2,1,2,'e0203c');
+  return v.bake(9.5);
+}
+// Walks towards or away from the viewer. Mirrored art covers left and right.
+function knight(step,back){
+  const steel='b9cde6',shade='7f97bd',dark='3d4569',v=new Model(20,16,27);
+  for(const [x,s] of [[6,step],[11,-step]])v.box(x,6+s,0,4,5,4,dark).box(x,8+s,0,4,3,2,shade);
+  v.box(5,4,4,11,8,8,back?'b81f3d':speckle(shade,'8ea6cb')).box(5,4,4,11,8,1,'8a4a2a');
+  if(!back)v.box(7,11,5,7,1,6,'d9363e').box(9,11,6,3,1,4,gold);
+  v.box(2,5,6,3,6,5,steel).box(16,5,6,3,6,5,steel);
+  // Helmet, visor and plume.
+  v.box(4,3,12,13,10,9,steel).box(5,4,21,11,8,2,'dcebfa').box(4,3,17,13,10,1,gold);
+  if(!back){
+    v.box(5,12,14,11,1,3,ink);
+    for(const x of [6,12])v.box(x,12,15,3,1,2,'46f0ff');
+    v.box(4,12,12,13,1,1,shade);
+  }
+  v.box(9,2,22,3,9,3,'f2364a').box(9,1,19,3,3,5,'c41f3c');
+  // Sword on one side, shield on the other.
+  v.box(18,11,7,1,2,12,'8ff2ff').box(18,11,6,2,2,1,gold).box(17,11,4,2,2,2,'8a4a2a');
+  v.box(0,10,4,3,3,8,'2f62d8').box(0,12,6,3,1,3,gold);
+  return v.bake(8.5,8);
+}
+const leaves=[['2f9e4b','55c94f','1c7046'],['e0702b','ffab3d','a8422a'],['7a4fc0','b27cf0','4b3390'],['e76aa6','ffa9c9','ab3f83']];
+function tree(theme,look){
+  const [mid,lit,dark]=leaves[theme],v=new Model(22,20,30);
+  v.box(9,9,0,4,4,11,speckle('8a5433','6d3f2b')).box(8,11,0,2,2,2,'6d3f2b').box(12,12,0,2,2,2,'6d3f2b');
+  const leaf=(x,y,z)=>noise(x>>1,y>>1,z)<.2?lit:z<13?dark:mid;
+  if(look%2){
+    for(let i=0;i<4;i++)v.ball(11,10,11+i*5,9.6-i*2.3,8.8-i*2,4.4,(x,y,z)=>z>11+i*5?lit:noise(x,y,i)<.2?dark:mid);
+  }else{
+    v.ball(11,10,16,9.8,9,7.5,leaf).ball(7,8,21,6,6,5,leaf).ball(14,11,22,6,6,5.5,(x,y,z)=>z>24?lit:mid);
+    if(!look)for(let i=0;i<7;i++)v.box(3+Math.floor(noise(i,1)*15),15+i%3,13+Math.floor(noise(i,2)*7),2,2,2,'ff4d4d');
+  }
+  return v.bake(9.5);
+}
+const roofs=['e2483d','3f7fe0','9b52d6','f0962e'];
+// Some houses get up and walk. Those have legs and a very cross face.
+function house(look,legs,step=0){
+  const up=legs?5:0,v=new Model(26,24,30+up),wall='fbe6c0',beam='8a5136',roof=roofs[look];
+  if(legs)for(const [x,s] of [[6,step],[16,-step]])v.box(x+1,16+s,1,2,3,5,'ffb84a').box(x-1,16+s,0,6,6,1,'ff9a2e');
+  v.box(3,3,up,20,17,12,speckle(wall,'f1d6a8',.15));
+  for(const x of [3,22])for(const y of [3,19])v.box(x,y,up,1,1,12,beam);
+  v.box(3,3,up+11,20,17,1,beam).box(3,3,up,20,17,1,legs?beam:'9aa0a8');
+  for(let i=0;i<8;i++){
+    const inset=Math.floor(i*1.5);
+    v.box(1+inset,2,up+12+i,24-2*inset,20,1,(x,y)=>(x+i)%4===0||y===21?mix(roof,ink,.22):noise(x,y,i)<.15?mix(roof,white,.2):roof);
+  }
+  v.box(18,6,up+12,4,4,9,'a9a4b4').box(18,6,up+21,4,4,1,'77708a').box(19,7,up+21,2,2,1,ink);
+  if(legs){
+    for(const x of [5,15])v.box(x,20,up+5,6,1,5,'ffef7a').box(x+(x===5?3:1),20,up+5,2,1,3,ink)
+      .box(x,20,up+9,x===5?3:6,1,1,beam).box(x+(x===5?0:3),20,up+8,3,1,1,beam);
+    v.box(7,20,up+1,12,1,3,ink);
+    for(let x=8;x<19;x+=3)v.box(x,20,up+3,2,1,1,white).box(x+1,20,up+1,1,1,1,white);
+  }else{
+    v.box(10,20,0,6,1,8,beam).box(11,20,0,4,1,7,'b56c3c').box(14,20,3,1,1,1,gold);
+    for(const x of [5,17])v.box(x,20,4,4,1,5,beam).box(x+1,20,5,2,1,3,'8ff2ff');
+  }
+  return v.bake(11,12);
+}
+const rocks=[['8c93a8','6b7089','5db84c'],['a8604a','7c4340','ffab3d'],['6a62a8','4c4484','c79bff'],['c98aa8','9b628c','ffd0e2']];
+function mountain(theme,look,awake){
+  const [mid,dark,moss]=rocks[theme],N=34,v=new Model(N,N-2,30);
+  for(let y=0;y<N-2;y++)for(let x=0;x<N;x++){
+    const u=(x+.5-17)/16.6,w=(y+.5-16)/15.6;
+    const ridge=.75+.25*noise((x>>2)+look*9,y>>2)+.12*noise(x>>1,(y>>1)+look*5);
+    const h=Math.floor(31*(1-Math.sqrt(u*u+w*w)*(1.18-.18*ridge))*ridge);
+    for(let z=0;z<Math.min(h,30);z++)v.set(x,y,z,z>18+3*noise(x>>1,y>>1)?z===h-1?white:'dbe8f7':
+      z===h-1&&z<9&&noise(x>>1,y>>1,3)<.6?moss:noise(x>>1,y>>1,z>>1)<.3?dark:mid);
+  }
+  if(awake){
+    for(const x of [8,20])v.box(x,18,9,6,10,5,ink).box(x+1,27,10,4,2,3,'ffe14a').box(x+(x===8?3:1),28,10,2,1,2,'e0203c').box(x-1,20,14,8,9,2,dark);
+    v.box(10,20,3,14,10,3,ink);
+    for(let x=11;x<24;x+=4)v.box(x,29,5,2,1,1,cream);
+  }
+  return v.bake(15.5,16);
+}
+function king(){
+  const v=new Model(36,32,36);
+  v.ball(18,16,0,17.6,15.6,6,'8f1747').ball(18,16,4,16,14,22,(x,y,z)=>z<5?'8f1747':z>19?'ff5f74':noise(x>>1,y>>1,z>>1)<.12?'f04a68':'d92a52')
+    .ball(11,10,21,3.5,3,3.5,'ffb3b8');
+  for(const x of [8,21])v.box(x,25,11,7,4,8,white).box(x+(x===8?3:1),28,11,3,1,5,ink).box(x+(x===8?4:1),28,14,1,1,1,white);
+  for(let i=0;i<8;i++)v.box(7+i,27,20-(i>>1),1,3,2,ink).box(28-i,27,20-(i>>1),1,3,2,ink);
+  v.box(9,27,5,18,3,4,ink);
+  for(let x=10;x<26;x+=4)v.box(x,29,7,2,1,2,white).box(x+1,29,5,2,1,1,white);
+  v.box(9,8,24,18,15,4,speckle(gold,'f0a92c')).box(11,10,27,14,11,1,'a3174b');
+  for(const [x,y] of [[9,8],[24,8],[16,8],[9,20],[24,20],[16,20]])v.box(x,y,28,3,3,5,gold).box(x+1,y+1,33,1,1,2,'ff4d6a');
+  v.box(16,23,25,4,1,3,'46f0ff');
+  return v.bake(16.5);
+}
+function moon(){
+  const v=new Model(40,36,40);
+  const craters=[[10,24,24,5],[28,28,27,4],[22,10,36,5],[31,19,29,3],[14,32,14,4],[27,33,13,5]];
+  v.ball(20,18,20,19.5,17.5,19.8,(x,y,z)=>{
+    for(const [a,b,c,r] of craters){
+      const d=(x-a)**2+(y-b)**2+(z-c)**2;
+      if(d<r*r)return d<(r-1.2)**2?'b9b7cc':'d5d3e2';
+    }
+    return noise(x>>1,y>>1,z>>1)<.12?'dcdae6':'f5f1e4';
+  });
+  // Fast asleep, for now.
+  for(const x of [12,23])v.box(x,33,19,5,3,1,ink).box(x,33,20,1,3,1,ink).box(x+4,33,20,1,3,1,ink);
+  v.box(18,34,14,4,2,2,ink);
+  return v.bake(18.5);
+}
+function glob(){
+  const v=new Model(9,8,8);
+  v.ball(4.5,4,2,4.3,3.8,5,(x,y,z)=>z>4?'ff9ad5':z<1?'c22d93':'ff5fbd').box(2,2,6,2,1,1,white);
+  return v.bake(4);
+}
+
+const relicArt={
+  fang:[
+    '.......wc....wc','......wcc...wcc','.....wccb..wccb','....wccb..wccb.',
+    '...wccb..wccb..','..wccb..wccb...','y.wcb.y.wcb....','.ycb...ycb.....',
+    '..yo..y.yo..y..','.o.oyy.o.oyy...','oy..o.oy..o....','y....oy........'
+  ],
+  tap:[
+    '......cyc......','.....cywyc.....','......cyc......','...yyyyyyyyy...',
+    '..yaayyooyyyo..','..yoooyyy.ooyy.','..oooyyyyo..yo.','.........ooooo.',
+    '....c..........','...wc..........','..wccc.........','.wwccbb........',
+    '.wccbbb........','..cbbb.........','...BB..........'
+  ],
+  sauce:[
+    '......rrr......','.....rsssr.....','.....rrrrR.....','.....yaaao.....',
+    '.....srrrR.....','....wsrrrRR....','...wsrrrrrRR...','...srooyoorr...',
+    '...royyyoyor...','...yooyowyoy...','...yoyawayoO...','...royyyyoOR...',
+    '...srooooORR...','...srrrrrrRR...','....rRRRRRRR....'
+  ],
+  mirror:[
+    '......yyy......','...yyyawoyyy...','.yyawccccccoyy.','yaccbccwwwccboy',
+    'ycbcccwwwcccbbo','yccbcwwwccbbbBo','ycccwwwccbbbBBo','yccwwwccbbbBBBo',
+    '.ycwwccbbbBBBo.','.ywcccbbbBBBBo.','..yccbbbBBBBo..','...ycbbBBBBo...',
+    '....ybbBBBo....','.....yyooo.....','.......o.......'
+  ],
+  boots:[
+    'gGGGGGG........','gggggGG........','.GGGGt..gGGGGGG','.GggGt..gggggGG',
+    '.GggGt...GGGGt.','.GggGt...GggGt.','.GggGt...GggGt.','.ggggGww.GggGt.',
+    '.gggGwkwGGggGt.','.GgggggggGgggGw','.ttttttttggggGw','.oyyyyyOGgggggg',
+    '........GggGGGG','........ttttttt','........oyyyyyo'
+  ]
+};
+const paints={w:'ffffed',c:'94ffff',b:'389ff5',B:'5751bd',y:'ffdc36',o:'ff9222',O:'bf4d1e',r:'ff3851',R:'ad2150',s:'ff8391',
+  k:ink,g:'aeff52',G:'3dd273',t:'15817d',a:'fff49a'};
+function relic(id){
+  const rows=relicArt[id],v=new Model(15,rows.length,4);
+  rows.forEach((row,y)=>[...row].forEach((c,x)=>{if(paints[c])v.box(x,y,0,1,1,3,paints[c]);}));
+  return v.bake(7);
+}
+// Twin Fang blades, turned in steps so that they stay made of blocks.
+export const TURNS=32;
+function fang(turn){
+  const N=41,v=new Model(N,N,3),a=turn*2*Math.PI/TURNS,cos=Math.cos(a),sin=Math.sin(a);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    const i=x-20,j=y-20,d=i*cos+j*sin+20,s=Math.abs(j*cos-i*sin);
+    let c;
+    if(d>=0&&d<6&&s<1.3)c=d<1.5?gold:'8a4a2a';
+    else if(d>=6&&d<9&&s<6)c=s>4.5?'ff9222':gold;
+    else if(d>=9&&d<40&&s<Math.min(3.4,(40-d)*.6))c=s<.8?white:j*cos-i*sin<0?'9ff6ff':'41b8f5';
+    if(c)v.box(x,y,1,1,1,c===gold?2:1,c);
+  }
+  return v.bake(20);
+}
+const letters={
+  S:['.######.','########','###..###','###.....','.######.','.....###','###..###','########','.######.'],
+  L:['###....','###....','###....','###....','###....','###....','###....','#######','#######'],
+  O:['.######.','########','###..###','###..###','###..###','###..###','###..###','########','.######.'],
+  P:['#######.','########','###..###','###..###','########','#######.','###.....','###.....','###.....'],
+  R:['#######.','########','###..###','###..###','#######.','######..','###.###.','###..###','###..###'],
+  A:['..####..','.######.','###..###','###..###','###..###','########','########','###..###','###..###'],
+  I:['#####','#####','.###.','.###.','.###.','.###.','.###.','#####','#####'],
+  D:['######..','#######.','###..###','###..###','###..###','###..###','###..###','#######.','######..'],
+  E:['#######','#######','###....','###....','######.','###....','###....','#######','#######']
+};
+function logo(){
+  const W=51,D=27,v=new Model(W,D,6);
+  const word=(str,y,h,pal)=>{
+    let x=Math.floor((W-[...str].reduce((n,l)=>n+letters[l][0].length+1,-1))/2);
+    for(const l of str){
+      letters[l].forEach((row,j)=>[...row].forEach((c,i)=>{
+        if(c==='#')v.box(x+i,y+j,1,1,1,h,(a,b,z)=>z===h?pal[Math.floor(j/3)]:pal[3]);
+      }));
+      x+=letters[l][0].length+1;
+    }
+  };
+  word('SLOP',1,4,['ff9ad5','ff6fc4','f04fae','a3237f']);
+  word('RAIDER',14,4,['ffe575','ffc93a','ffa51f','c24a14']);
+  // Drips under the slop.
+  for(const [x,n] of [[11,2],[13,1],[22,2],[30,3],[37,2],[39,1]])v.box(x,10,1,1,n,3,'f04fae');
+  // A dark slab around the letters holds them together.
+  const solid=(x,y)=>x>=0&&y>=0&&x<W&&y<D&&v.get(x,y,1);
+  for(let y=0;y<D;y++)for(let x=0;x<W;x++){
+    if([-1,0,1].some(i=>[-1,0,1].some(j=>solid(x+i,y+j))))v.set(x,y,0,'2a1540');
+  }
+  return v.bake(25);
+}
+
+// Every picture, by name. They bake on first use.
+export const art={
+  coin:frame=>once('coin'+(frame&3),()=>coin(frame&3)),
+  slime:look=>once('slime'+look%4,()=>slime(look%4)),
+  chest:open=>once('chest'+!!open,()=>chest(open)),
+  knight:(step,back)=>once('knight'+step+!!back,()=>knight(step,back)),
+  tree:(theme,look)=>once('tree'+theme+look%4,()=>tree(theme,look%4)),
+  house:(look,legs,step=0)=>once('house'+look%4+!!legs+step,()=>house(look%4,legs,step)),
+  mountain:(theme,look,awake)=>once('mountain'+theme+look%3+!!awake,()=>mountain(theme,look%3,awake)),
+  king:()=>once('king',king),
+  moon:()=>once('moon',moon),
+  glob:()=>once('glob',glob),
+  relic:id=>once('relic'+id,()=>relic(id)),
+  fang:turn=>once('fang'+turn,()=>fang(turn)),
+  logo:()=>once('logo',logo)
+};
+// Bake a little at a time while the title is up, so nothing hitches mid-run.
+export function* warmUp(theme){
+  for(let i=0;i<4;i++){yield art.coin(i);yield art.slime(i);yield art.tree(theme,i);yield art.house(i,false);}
+  for(const open of [false,true])yield art.chest(open);
+  for(const step of [-1,0,1])for(const back of [false,true])yield art.knight(step,back);
+  for(let i=0;i<4;i++)for(const step of [-1,0,1])yield art.house(i,true,step);
+  for(let i=0;i<3;i++)for(const awake of [false,true])yield art.mountain(theme,i,awake);
+  yield art.king();yield art.moon();yield art.glob();
+  for(const id in relicArt)yield art.relic(id);
+  for(let i=0;i<TURNS;i++)yield art.fang(i);
+}
