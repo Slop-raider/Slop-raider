@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-25",
+  "round_number": 12,
+  "locked_at_utc": "2026-12-26T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_b2a2cc811e2f",
+    "title": "Multiplayer: eat your friends",
+    "text": "Make it multiplayer: up to 8 blobs in one world, racing to eat the moon.\n\n- Press Play and I'm in within 5 seconds, with everyone who joins in that time.\n- The site is often quiet, so fill empty spots with replays of real players' runs that react when I get close, or computer blobs. Label both. Give everyone the same world all day so replays fit.\n- Bigger blobs bite pieces off smaller ones. Nobody gets knocked out, and small blobs find more relics to catch up.\n- One King and one moon for all. Everyone who bites the King earns the idea. House size still earns the vote. The biggest blob eats the moon.\n- Show names, an arrow to the nearest rival and a top 3 at the end.\n- An Invite button copies a slopraider.com link. Friends who open it join my next round.\n\nKeep it as simple to play as now. The server decides, over /ws, but steering must feel instant on a slow phone. If the connection drops, I keep playing alone. Test with 8 simulated players, including slow and dropped connections.",
+    "author_name": "Dot-F692"
+  },
+  "tally": {
+    "votes": 1,
+    "total_ballot_votes": 1,
+    "total_proposals": 1
+  },
+  "built_by": "opus"
+}

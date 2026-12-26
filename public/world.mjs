@@ -1,5 +1,6 @@
-// Fixed 60 Hz simulation. The server replays the same inputs for ballot rewards,
-// so only use arithmetic that every engine rounds alike: + - * / and Math.sqrt.
+// Fixed 60 Hz simulation of one world with up to eight blobs in it. The server runs
+// it for everyone. Players run it too, to see their own moves at once, so only use
+// arithmetic that every engine rounds alike: + - * / and Math.sqrt.
 
 // One input per tick: 0 rests, 1 to 64 steer clockwise from east.
 export const DIRS=64;
@@ -20,7 +21,7 @@ export const kinds=[
   {id:'tree',plural:'TREES',r:5,spread:1.35,cell:32,chance:.8,gain:.036,solid:true,hunters:0},
   {id:'house',plural:'HOUSES',r:9,spread:1.3,cell:54,chance:.85,gain:.037,solid:true,hunters:.4},
   {id:'mountain',plural:'MOUNTAINS',r:18,spread:1.4,cell:100,chance:.85,gain:.043,solid:true,hunters:.35},
-  {id:'king',plural:'THE SLOP KING',r:42,spread:1,gain:1.6,moves:true},
+  {id:'king',plural:'THE SLOP KING',r:42,spread:1,gain:.5,moves:true},
   {id:'moon',plural:'THE MOON',r:62,spread:1,gain:1}
 ];
 export const COIN=0,SLIME=1,CHEST=2,KNIGHT=3,TREE=4,HOUSE=5,MOUNTAIN=6,KING=7,MOON=8;
@@ -34,16 +35,25 @@ export const relics={
   mirror:{name:'MIRROR MAIL',line:'NOTHING CAN HURT YOU'},
   tap:{name:'MANA TAP',line:'FOOD COMES TO YOU'}
 };
+// The King comes for the first big blob, but in time for everyone.
+export const KINGTIME=[95*60,130*60];
 export const MOONFALL=180*60, FALL=270;
 export const LEAP=36, PAUSE=13;
+export const SEATS=8, BITE=1.12; // A blob must be this much bigger to bite another.
 const SPEED=.112, SMALLEST=.92;
 // Half of what a screen can show, in slop radii.
 export const WIDE=14, TALL=17;
 
 export const size=r=>r*.4; // Radius to the metres on screen.
-export const canEat=(g,t)=>t.kind===RELIC||t.kind===GLOB||t.r<g.p.r;
-// Things thin out and vanish as the slop outgrows them.
-export const plenty=(g,k)=>Math.max(0,Math.min(1,(kinds[k].r/g.p.r-.16)/.24));
+// Can this blob eat that thing? One bite of the King each.
+export const canEat=(p,t)=>t.kind===RELIC||t.kind===GLOB||t.r<p.r&&!(t.kind===KING&&p.bit);
+export const canBite=(a,b)=>a.r>b.r*BITE&&!b.safe&&!b.spared;
+// Things thin out and vanish as a blob outgrows them.
+export const plenty=(p,k)=>Math.max(0,Math.min(1,(kinds[k].r/p.r-.16)/.24));
+// Crumbs don't matter to a giant, and are left for the small ones.
+export const minds=(p,t)=>t.key>0?t.rare<plenty(p,t.kind):t.kind===RELIC?p.r<2*t.r/.8:t.r>.1*p.r;
+export const biggest=list=>list.reduce((a,b)=>b.r>a.r?b:a,list[0]);
+export const ranking=g=>g.blobs.toSorted((a,b)=>b.r-a.r||a.i-b.i);
 
 function hash(seed,a,b,c){
   let h=seed^Math.imul(a+101,0x9e3779b1);
@@ -73,7 +83,7 @@ function plan(g,k,cx,cy){
   const key=(k*8192+cx+4096)*8192+cy+4096;
   let list=g.plans.get(key);
   if(list)return list;
-  if(g.plans.size>6000)g.plans.clear();
+  if(g.plans.size>20000)g.plans.clear();
   list=[];
   const kind=kinds[k],c=kind.cell;
   const at=n=>hash(g.seed,k*16+n,cx,cy);
@@ -96,8 +106,7 @@ function plan(g,k,cx,cy){
 }
 // Nothing small may hide under something bigger, or on top of the start.
 function crowded(g,o){
-  const start=length(o.x,o.y);
-  if(o.kind===COIN?start<6:start<o.r*1.25+7)return true;
+  for(const [x,y] of starts)if(length(o.x-x,o.y-y)<(o.kind===COIN?6:o.r*1.25+7))return true;
   for(let k=Math.max(o.kind+1,CHEST);k<=MOUNTAIN;k++){
     if(!kinds[k].solid)continue;
     const c=kinds[k].cell,cx=Math.floor(o.x/c),cy=Math.floor(o.y/c);
@@ -107,113 +116,192 @@ function crowded(g,o){
   }
   return false;
 }
-function add(g,o){
-  const t={id:++g.count,kind:0,x:0,y:0,r:0,vx:0,vy:0,mode:'idle',wait:0,rest:0,cut:0,look:0,rare:0,hunts:false,
-    dead:false,ends:0,born:g.time,key:undefined,way:1+Math.floor(roll(g)*DIRS),
-    still:o.key!==undefined&&!kinds[o.kind].moves&&!o.hunts,...o};
+// Things that grew here have a key above zero, the same for everyone. Others count down.
+export function add(g,o){
+  const t={id:++g.count,key:-g.count,kind:0,x:0,y:0,r:0,vx:0,vy:0,mode:'idle',wait:0,rest:0,cut:0,look:0,rare:0,hunts:false,
+    dead:false,ends:0,born:g.time,way:1+Math.floor(roll(g)*DIRS),prey:null,stirred:false,
+    still:o.key>0&&!kinds[o.kind].moves&&!o.hunts,...o};
   g.things.push(t);
-  if(t.key!==undefined)g.live.add(t.key);
+  for(const p of g.blobs)p.near?.push(t);
+  if(t.key>0)g.live.add(t.key);
   return t;
 }
-function scan(g){
-  const {x,y,r}=g.p,w=(WIDE+1.5)*r,h=(TALL+1.5)*r;
-  for(const [key,{k,cx,cy}] of g.cells){
+// Fill in what one blob can see. A guest hears from the server about things that move.
+export function scan(g,p){
+  const {x,y,r}=p,w=(WIDE+1.5)*r,h=(TALL+1.5)*r;
+  for(const [key,{k,cx,cy}] of p.cells){
     const c=kinds[k].cell;
-    if(!plenty(g,k)||Math.abs((cx+.5)*c-x)>w*1.2+c||Math.abs((cy+.5)*c-y)>h*1.2+c)g.cells.delete(key);
+    if(!plenty(p,k)||Math.abs((cx+.5)*c-x)>w*1.2+c||Math.abs((cy+.5)*c-y)>h*1.2+c)p.cells.delete(key);
   }
-  g.things=g.things.filter(t=>{
-    if(t.key===undefined)return true;
-    const far=kinds[t.kind].cell*2;
-    if(t.rare<plenty(g,t.kind)&&Math.abs(t.x-x)<w*1.2+far&&Math.abs(t.y-y)<h*1.2+far)return true;
-    g.live.delete(t.key);
-    return false;
-  });
   for(let k=COIN;k<=MOUNTAIN;k++){
-    const share=plenty(g,k),c=kinds[k].cell;
+    const share=plenty(p,k),c=kinds[k].cell;
     if(!share)continue;
     for(let cx=Math.floor((x-w)/c);cx<=(x+w)/c;cx++)for(let cy=Math.floor((y-h)/c);cy<=(y+h)/c;cy++){
       const key=(k*8192+cx+4096)*8192+cy+4096;
-      if(g.cells.has(key))continue;
-      g.cells.set(key,{k,cx,cy});
+      if(p.cells.has(key))continue;
+      p.cells.set(key,{k,cx,cy});
       for(const o of plan(g,k,cx,cy)){
+        if(g.guest&&(kinds[k].moves||o.hunts))continue;
         if(o.rare<share&&!g.live.has(o.key)&&!g.gone.has(o.key)&&!crowded(g,o))add(g,o);
       }
     }
   }
 }
+// Forget what is too far away or too small for everyone.
+function prune(g){
+  const eyes=g.guest?[g.p]:g.blobs;
+  g.things=g.things.filter(t=>{
+    if(t.key<0||g.guest&&(!t.still||t.stirred))return true;
+    const far=kinds[t.kind].cell*2;
+    for(const p of eyes)if(Math.abs(t.x-p.x)<(WIDE+1.5)*1.2*p.r+far&&Math.abs(t.y-p.y)<(TALL+1.5)*1.2*p.r+far&&t.rare<plenty(p,t.kind))return true;
+    g.live.delete(t.key);
+    return false;
+  });
+}
 
-export function create(seed=1){
-  seed>>>=0;
-  const g={seed,dice:seed,time:0,over:'',count:0,
-    p:{x:0,y:0,vx:0,vy:0,m:1,r:1,way:1,safe:0,leap:0,z:0},
-    things:[],plans:new Map(),cells:new Map(),live:new Set(),gone:new Set(),
-    ate:{},hits:0,tier:0,top:1,powers:{},relicAt:8*60,bag:[],king:null,kingEaten:false,moon:null};
-  for(let i=0;i<8;i++){
-    const [x,y]=heading[1+i*8];
-    add(g,{kind:COIN,x:x*4,y:y*4,r:.5,look:i,rare:0});
+// Everyone starts in a ring, close enough to see each other.
+const starts=Array.from({length:SEATS},(_,i)=>heading[1+i*DIRS/SEATS].map(n=>n*13));
+// What grows where is the same for every round in a world.
+const atlas=new Map();
+function mapOf(seed){
+  if(!atlas.has(seed)){
+    if(atlas.size>3)atlas.delete(atlas.keys().next().value);
+    atlas.set(seed,new Map());
   }
-  scan(g);
+  return atlas.get(seed);
+}
+// crew: who plays, as {name,kind,seat}. A guest's world follows the server's.
+export function create(seed=1,crew=[{}],me=0,guest=false){
+  seed>>>=0;
+  const g={seed,dice:seed,time:0,over:'',count:0,guest,blobs:[],p:null,champ:null,
+    things:[],plans:mapOf(seed),live:new Set(),gone:new Set(),king:null,kingCame:false,bites:0,moon:null,dropAt:0};
+  crew.forEach(({name='',kind='player',seat=0},i)=>{
+    const [x,y]=starts[seat];
+    g.blobs.push({i,seat,name,kind,x,y,vx:0,vy:0,m:1,r:1,way:1,input:0,safe:0,spared:0,leap:0,rest:0,z:0,powers:{},
+      ate:{},hits:0,tier:0,top:1,relicAt:8*60,bag:[],bit:false,chased:0,cells:new Map(),near:null,lookAt:0,brain:null});
+    for(let j=0;j<8;j++){
+      const [u,v]=heading[1+j*8];
+      add(g,{key:1e10+seat*8+j,kind:COIN,x:x+u*4,y:y+v*4,r:.5,look:j});
+    }
+  });
+  g.p=g.blobs[me];
+  for(const p of guest?[g.p]:g.blobs)scan(g,p);
   return g;
 }
 
-function grow(g,m,emit){
-  const p=g.p;
+export function grow(p,m,emit){
   p.m+=m;
   p.r=Math.sqrt(p.m);
-  if(p.r>g.top)g.top=p.r;
-  while(g.tier<MOON&&g.top>kinds[g.tier+1].r){
-    g.tier++;
-    emit('tier',g.tier);
+  if(p.r>p.top)p.top=p.r;
+  while(p.tier<MOON&&p.top>kinds[p.tier+1].r){
+    p.tier++;
+    emit('tier',p.tier,p);
   }
 }
-function eat(g,t,emit){
+export const meal=t=>t.kind===RELIC?0:t.kind===GLOB?t.worth:t.r*t.r*kinds[t.kind].gain;
+function eat(g,p,t,emit){
   t.dead=true;
-  if(t.key!==undefined){g.gone.add(t.key);g.live.delete(t.key);}
-  emit('eat',t);
+  if(t.key>0){g.gone.add(t.key);g.live.delete(t.key);}
+  emit('eat',t,p);
   if(t.kind===RELIC){
-    g.powers[t.relic]=POWER;
-    if(t.relic==='boots')g.p.rest=0;
-    g.relicAt=g.time+13*60;
-    emit('relic',t);
+    p.powers[t.relic]=POWER;
+    p.lookAt=0;
+    if(t.relic==='boots')p.rest=0;
+    p.relicAt=g.time+13*60*luck(g,p);
+    emit('relic',t,p);
     return;
   }
-  if(t.kind===GLOB)return grow(g,t.worth,emit);
-  const id=kinds[t.kind].id;
-  g.ate[id]=(g.ate[id]||0)+1;
-  if(t.kind===KING){
-    g.king=null;
-    g.kingEaten=true;
-    emit('feast',t);
+  if(t.kind!==GLOB){
+    const id=kinds[t.kind].id;
+    p.ate[id]=(p.ate[id]||0)+1;
   }
-  // Even a King cut down to size is filling enough to take on the moon.
-  const r=t.kind===KING?kinds[KING].r:t.r;
-  grow(g,r*r*kinds[t.kind].gain,emit);
+  grow(p,meal(t),emit);
 }
-// Big things knock pieces off. Most of them can be gobbled back up.
-function hurt(g,t,dx,dy,emit){
-  const p=g.p,loss=Math.min(p.m*.17,p.m-SMALLEST*SMALLEST);
-  p.safe=150;
+// Everyone gets one bite. The King shrinks with each, so smaller blobs can follow.
+function feast(g,p,t,emit){
+  const r=kinds[KING].r*KINGLY**g.bites;
+  p.bit=true;
+  p.ate.king=1;
+  g.bites++;
+  t.r=Math.min(t.r,kinds[KING].r*KINGLY**g.bites);
+  t.mode='stun';t.wait=60;t.prey=null;t.cut=14;
+  emit('feast',t,p);
+  grow(p,r*r*kinds[KING].gain,emit);
+  const players=g.blobs.filter(b=>b.kind==='player');
+  if(p.kind==='player'||!players.length){
+    // The others get a while to bite him too, but not forever.
+    const at=g.time+(players.every(b=>b.bit)?100:40*60);
+    g.dropAt=g.dropAt?Math.min(g.dropAt,at):at;
+  }
+  if(g.blobs.every(b=>b.bit)){t.dead=true;g.king=null;}
+}
+const KINGLY=.86;
+// Being behind brings relics sooner: down to half the wait.
+const luck=(g,p)=>.4+.6*Math.min(1,p.r/biggest(g.blobs).r);
+
+// Bites knock pieces off. Most of them can be gobbled back up.
+function shed(g,p,loss,share,dx,dy){
+  loss=Math.max(0,Math.min(loss,p.m-SMALLEST*SMALLEST));
   p.vx=dx*p.r*.34;
   p.vy=dy*p.r*.34;
-  g.hits++;
-  t.mode='tired';t.wait=100;t.rest=220;
-  emit('hurt',t);
-  if(loss<=0)return;
+  if(!loss)return 0;
   p.m-=loss;
   p.r=Math.sqrt(p.m);
   for(let i=0;i<7;i++){
     const [x,y]=heading[1+(Math.floor(roll(g)*9)+i*9)%DIRS],v=p.r*(.16+.12*roll(g));
-    add(g,{kind:GLOB,x:p.x+x*p.r*.9,y:p.y+y*p.r*.9,vx:x*v,vy:y*v,r:Math.sqrt(loss/7),worth:loss*.115,
+    add(g,{kind:GLOB,x:p.x+x*p.r*.9,y:p.y+y*p.r*.9,vx:x*v,vy:y*v,r:Math.sqrt(loss/7),worth:loss*share/7,
       look:i,ends:g.time+420});
+  }
+  return loss;
+}
+function hurt(g,p,t,dx,dy,emit){
+  shed(g,p,p.m*.17,.8,dx,dy);
+  p.safe=150;
+  p.hits++;
+  t.mode='tired';t.wait=100;t.rest=220;
+  emit('hurt',t,p);
+}
+// Bigger blobs bite smaller ones, who are then left alone for a while.
+function clash(g,emit){
+  const {blobs}=g;
+  for(let i=0;i<blobs.length;i++)for(let j=i+1;j<blobs.length;j++){
+    const a=blobs[i].r>=blobs[j].r?blobs[i]:blobs[j],b=a===blobs[i]?blobs[j]:blobs[i];
+    let dx=b.x-a.x,dy=b.y-a.y;
+    const reach=a.r+b.r*2.7;
+    if(dx>reach||dx<-reach||dy>reach||dy<-reach||a.leap||b.leap)continue;
+    const dist=length(dx,dy)||1e-9;
+    dx/=dist;dy/=dist;
+    // Blades give the small one a chance to bite back.
+    if(b.powers.fang&&!a.safe&&!a.spared&&dist<a.r*.85+b.r*2.6){
+      shed(g,a,a.m*.12,.9,-dx,-dy);
+      a.safe=90;a.spared=240;a.hits++;
+      emit('bite',b,a);
+    }
+    if(dist<a.r*.9+b.r*.55&&canBite(a,b)){
+      if(b.powers.mirror){
+        a.vx=-dx*a.r*.4;a.vy=-dy*a.r*.4;
+        b.spared=40;
+        emit('clang',a,b);
+        continue;
+      }
+      const loss=shed(g,b,b.m*.17,.5,dx,dy);
+      b.safe=150;b.spared=480;b.hits++;
+      emit('bite',a,b);
+      grow(a,loss*.35,emit);
+    }else if(a.r<=b.r*BITE&&dist<(a.r+b.r)*.8){
+      const push=((a.r+b.r)*.8-dist)*.15;
+      a.x-=dx*push;a.y-=dy*push;b.x+=dx*push;b.y+=dy*push;
+    }
   }
 }
 // Relics can wear big things down, but the King stays a proper meal.
-function trim(g,t,emit){
+function trim(g,p,t,emit){
   const king=t.kind===KING;
-  t.r=Math.max(t.r*(king?.97:.82),kinds[t.kind].r*(king?.88:.55));
-  t.cut=14;
+  if(king)t.r=Math.max(t.r*.97,kinds[KING].r*KINGLY**g.bites*.88);
+  else t.r=Math.max(t.r*.82,kinds[t.kind].r*.55);
+  t.cut=14;t.stirred=true;
   t.mode='stun';t.wait=king?14:45;
-  emit('cut',t);
+  emit('cut',t,p);
 }
 
 function wander(g,t,v){
@@ -224,9 +312,32 @@ function wander(g,t,v){
   const [x,y]=heading[t.way];
   t.vx+=(x*v-t.vx)*.1;t.vy+=(y*v-t.vy)*.1;
 }
-// dx, dy point from the thing to the slop.
-function think(g,t,dx,dy,dist,emit){
-  const p=g.p,R=p.r,v=SPEED*R,big=t.r>=R,kind=kinds[t.kind],king=t.kind===KING;
+// Whom a thing minds: whoever is nearest, counted in that blob's own size.
+function nearest(g,t){
+  if(g.blobs.length===1)return g.p;
+  if(t.prey&&hunting(t))return t.prey;
+  if(t.kind===KING){
+    // He likes a challenge, and real players first.
+    const left=g.blobs.filter(p=>!p.bit),players=left.filter(p=>p.kind==='player'&&p.r>t.r*.35);
+    return biggest(players.length?players:left.length?left:g.blobs);
+  }
+  let best=g.p,least=Infinity;
+  for(const p of g.blobs){
+    const dx=t.x-p.x,dy=t.y-p.y,far=(dx*dx+dy*dy)/(p.r*p.r);
+    if(far<least&&minds(p,t)){least=far;best=p;}
+  }
+  return best;
+}
+function think(g,t,emit){
+  // Look up now and then. Things that nobody can see hold still meanwhile.
+  if(!t.eye||(g.time+t.id)%8===0||t.prey)t.eye=nearest(g,t);
+  const p=t.eye;
+  // From the thing to the blob.
+  let dx=p.x-t.x,dy=p.y-t.y;
+  const dist=length(dx,dy)||1e-9;
+  if(dist>TALL*1.2*p.r+t.r&&t.kind!==KING){t.asleep=g.time+20;t.vx=t.vy=0;return;}
+  dx/=dist;dy/=dist;
+  const R=p.r,v=SPEED*R,big=t.r>=R,kind=kinds[t.kind],king=t.kind===KING;
   const go=(x,y,s,ease=.14)=>{t.vx+=(x*s-t.vx)*ease;t.vy+=(y*s-t.vy)*ease;};
   t.wait--;
   if(t.rest>0)t.rest--;
@@ -238,7 +349,7 @@ function think(g,t,dx,dy,dist,emit){
   if(!big){
     if(t.mode!=='idle'&&t.mode!=='flee'){t.mode='idle';t.wait=0;}
     if((kind.moves||t.hunts)&&dist<5*R+t.r){
-      if(t.mode!=='flee'){t.mode='flee';emit('flee',t);}
+      if(t.mode!=='flee'){t.mode='flee';emit('flee',t,p);}
       return go(-dx,-dy,v*(king?.52:t.kind===KNIGHT?.46:.36));
     }
     if(t.mode==='flee'){t.mode='idle';t.wait=0;}
@@ -256,7 +367,7 @@ function think(g,t,dx,dy,dist,emit){
     case 'chase':
       go(dx,dy,v*(king?.64:.69));
       if(t.wait<=0){t.mode='tired';t.wait=80;t.rest=140;}
-      else if(dist<2.3*R+t.r&&t.wait<(king?160:235)){t.mode='windup';t.wait=king?34:26;emit('windup',t);}
+      else if(dist<2.3*R+t.r&&t.wait<(king?160:235)){t.mode='windup';t.wait=king?34:26;emit('windup',t,p);}
       return;
     case 'windup':
       go(-dx,-dy,v*.2);
@@ -271,37 +382,35 @@ function think(g,t,dx,dy,dist,emit){
       return;
   }
   if(t.mode==='flee')t.mode='idle';
-  const hungry=king||t.hunts&&t.r<2.6*R&&dist<6.5*R+t.r&&g.chasers<(R<9?1:2);
+  const hungry=king?!p.bit:t.hunts&&t.r<2.6*R&&dist<6.5*R+t.r&&p.chased<(R<9?1:2);
+  // Far from his prey, the King simply walks over.
+  if(king&&hungry&&dist>14*R+t.r)return go(dx,dy,v*.9);
   if(hungry&&!t.rest&&!p.safe){
-    t.mode='alert';t.wait=king?50:34;
-    if(!king)g.chasers++;
-    emit('spot',t);
+    t.mode='alert';t.wait=king?50:34;t.prey=p;
+    if(!king)p.chased++;
+    emit('spot',t,p);
   }else if(kind.moves)wander(g,t,v*.16);
   else go(0,0,0);
 }
 
-function spawnSpecials(g,emit){
-  const p=g.p,[hx,hy]=heading[p.way];
-  if(g.time>=g.relicAt){
+function gifts(g,p,emit){
+  const [hx,hy]=heading[p.way];
+  if(g.time>=p.relicAt){
     // One relic at a time. An ignored one moves on after a while.
-    g.relicAt=g.time+22*60;
-    if(!g.bag.length){
-      g.bag=Object.keys(relics);
-      if(g.time<1000)g.bag=roll(g)<.5?['fang','boots']:['boots','fang'];
-      else for(let i=g.bag.length-1;i>0;i--){
+    p.relicAt=g.time+22*60*luck(g,p);
+    if(!p.bag.length){
+      p.bag=Object.keys(relics);
+      if(g.time<1000)p.bag=roll(g)<.5?['fang','boots']:['boots','fang'];
+      else for(let i=p.bag.length-1;i>0;i--){
         const j=Math.floor(roll(g)*(i+1));
-        [g.bag[i],g.bag[j]]=[g.bag[j],g.bag[i]];
+        [p.bag[i],p.bag[j]]=[p.bag[j],p.bag[i]];
       }
     }
-    add(g,{kind:RELIC,relic:g.bag.shift(),x:p.x+hx*8*p.r,y:p.y+hy*8*p.r,r:p.r*.8,ends:g.time+16*60});
-    emit('offer');
-  }
-  if(!g.king&&!g.kingEaten&&!g.moon&&p.r>=23){
-    g.king=add(g,{kind:KING,x:p.x-hx*15*p.r,y:p.y-hy*15*p.r,r:kinds[KING].r,hunts:true,look:0});
-    emit('king',g.king);
+    const t=add(g,{kind:RELIC,relic:p.bag.shift(),x:p.x+hx*8*p.r,y:p.y+hy*8*p.r,r:p.r*.8,prey:p,ends:g.time+16*60});
+    emit('offer',t,p);
   }
   // It rains coins when there is nothing left to eat nearby.
-  if(g.time%100===0){
+  if((g.time+p.i*12)%100===0){
     let food=0;
     for(const t of g.things)if(t.r<p.r&&t.r>.3*p.r&&Math.abs(t.x-p.x)<9*p.r&&Math.abs(t.y-p.y)<9*p.r)food++;
     if(food<7){
@@ -310,142 +419,195 @@ function spawnSpecials(g,emit){
         x:p.x+x*d+u*p.r*1.3,y:p.y+y*d+v*p.r*1.3,lands:g.time+40+i*4,ends:g.time+1500}));
     }
   }
+}
+function specials(g,emit){
+  for(const p of g.blobs)gifts(g,p,emit);
+  if(!g.kingCame&&!g.moon&&(g.time>=KINGTIME[1]||g.time>=KINGTIME[0]&&g.blobs.some(p=>p.r>=23))){
+    g.kingCame=true;
+    const king=g.king=add(g,{kind:KING,r:kinds[KING].r,hunts:true}),p=nearest(g,king),[hx,hy]=heading[p.way],d=Math.max(15*p.r,p.r*5+100);
+    king.x=p.x-hx*d;king.y=p.y-hy*d;
+    emit('king',king);
+  }
   // The King sheds snacks, so there is always a way to outgrow him.
   if(g.king&&g.time%170===0&&g.things.filter(t=>t.royal).length<7){
-    const t=g.king,[x,y]=heading[1+Math.floor(roll(g)*DIRS)];
-    add(g,{kind:SLIME,royal:true,x:t.x+x*t.r,y:t.y+y*t.r,vx:x*p.r*.3,vy:y*p.r*.3,r:p.r*(.42+.2*roll(g)),
+    const t=g.king,{r}=nearest(g,t),[x,y]=heading[1+Math.floor(roll(g)*DIRS)];
+    add(g,{kind:SLIME,royal:true,x:t.x+x*t.r,y:t.y+y*t.r,vx:x*r*.3,vy:y*r*.3,r:r*(.42+.2*roll(g)),
       look:3,hunts:false,mode:'stun',wait:30});
   }
-  if(!g.moon&&(g.time>=MOONFALL-FALL||g.kingEaten&&!g.king&&g.time>=(g.dropAt??=g.time+100))){
-    g.moon={kind:MOON,r:kinds[MOON].r,wait:FALL,look:0};
-    emit('moon',g.moon);
-  }
+  if(!g.moon&&(g.time>=MOONFALL-FALL||g.dropAt&&g.time>=g.dropAt))fall(g,emit);
+}
+export function fall(g,emit=noop){
+  g.moon={kind:MOON,r:kinds[MOON].r,x:0,y:0,wait:FALL,look:0};
+  emit('moon',g.moon);
 }
 
-function useFangs(g,t,emit){
-  const p=g.p;
+function useFangs(g,p,t,emit){
   for(const s of [0,DIRS/2]){
     const [x,y]=heading[1+(g.time+s)%DIRS];
     for(const d of [1.5,2.3])if(length(p.x+x*d*p.r-t.x,p.y+y*d*p.r-t.y)<.42*p.r+t.r*.85){
-      if(canEat(g,t))eat(g,t,emit);
-      else if(t.r<5*p.r)trim(g,t,emit);
+      if(t.kind!==KING&&canEat(p,t))eat(g,p,t,emit);
+      else if(t.r<5*p.r)trim(g,p,t,emit);
       return;
     }
   }
 }
 
-export function tick(g,input,emit=noop){
-  if(g.over)return;
-  g.time++;
-  const p=g.p,{powers}=g;
-  for(const id in powers)if(!--powers[id]){delete powers[id];emit('fade',id);}
+// One step of a blob's own motion. Returns whether it just landed from a leap.
+export function move(p,input,emit=noop){
+  const {powers}=p;
+  for(const id in powers)if(!--powers[id]){delete powers[id];emit('fade',id,p);}
   if(p.safe>0)p.safe--;
-
+  if(p.spared>0)p.spared--;
   // Frog Boots leap by themselves, in whatever direction the slop is steered.
   let landed=false;
   if(p.leap>0){
     p.leap--;
-    const s=p.leap/LEAP;
-    p.z=4*s*(1-s)*2.1*p.r;
-    if(!p.leap){p.z=0;p.rest=PAUSE;landed=true;}
+    if(!p.leap){p.rest=PAUSE;landed=true;}
   }else if(powers.boots){
     if(p.rest>0)p.rest--;
-    else if(input){p.leap=LEAP;emit('leap');}
+    else if(input){p.leap=LEAP;emit('leap',p,p);}
   }
-  const air=p.leap>0;
-  const [ix,iy]=heading[input];
+  const s=p.leap/LEAP,[ix,iy]=heading[input];
+  p.z=4*s*(1-s)*2.1*p.r;
+  p.input=input;
   if(input)p.way=input;
-  const v=SPEED*p.r*(powers.sauce?1.5:1)*(air?1.85:1);
-  const ease=p.safe>125?.05:.15;
+  const v=SPEED*p.r*(powers.sauce?1.5:1)*(p.leap?1.85:1),ease=p.safe>125?.05:.15;
   p.vx+=(ix*v-p.vx)*ease;
   p.vy+=(iy*v-p.vy)*ease;
   p.x+=p.vx;p.y+=p.vy;
-
-  g.chasers=0;
-  for(const t of g.things)if(hunting(t)&&t.kind!==KING)g.chasers++;
+  return landed;
+}
+// Too big to eat: slide around it. Ease out if a leap ended inside.
+export function slide(p,t){
+  const dx=p.x-t.x,dy=p.y-t.y,touch=(p.r+t.r)*.82;
+  if(dx>touch||dx<-touch||dy>touch||dy<-touch)return;
+  const dist=length(dx,dy)||1e-9;
+  if(dist>=touch)return;
+  const push=Math.min(touch-dist,p.r*.3);
+  p.x+=dx/dist*push;p.y+=dy/dist*push;
+}
+// What a blob could touch within the next few ticks.
+function around(g,p){
+  if(!p.near||g.time>=p.lookAt||g.time<p.lookAt-6){
+    const reach=(p.powers.tap?12:6)*p.r;
+    p.lookAt=g.time+6;
+    p.near=g.things.filter(t=>{
+      const far=reach+t.r,dx=p.x-t.x,dy=p.y-t.y;
+      return dx<far&&dx>-far&&dy<far&&dy>-far&&minds(p,t);
+    });
+  }
+  return p.near;
+}
+// One tick of one blob: it moves, eats and bumps into things.
+export function drive(g,p,input,emit=noop){
+  if(g.over)return;
+  const landed=move(p,input,emit),air=p.leap>0,{powers}=p,things=around(g,p);
   // Eating changes the slop's size, so read it afresh for every thing.
-  const count=g.things.length;
-  for(let i=0;i<count;i++){
-    const t=g.things[i];
-    if(t.dead||t.kind===COIN&&g.time<t.lands)continue;
+  for(let i=0,count=things.length;i<count;i++){
+    const t=things[i],near=(powers.tap?8:3)*p.r+t.r;
     let dx=p.x-t.x,dy=p.y-t.y;
-    const near=(powers.tap?8:3)*p.r+t.r;
-    if(t.still&&t.mode==='idle'&&!t.cut&&(dx>near||dx<-near||dy>near||dy<-near))continue;
-    let dist=length(dx,dy)||1e-9;
+    if(dx>near||dx<-near||dy>near||dy<-near||t.dead||g.time<t.lands)continue;
+    const food=canEat(p,t),dist=length(dx,dy)||1e-9;
     dx/=dist;dy/=dist;
+    if(powers.tap&&food&&t.kind!==RELIC&&t.kind!==KING&&dist<8*p.r){
+      const pull=SPEED*p.r*(1.5-dist/(8*p.r));
+      t.x+=dx*pull;t.y+=dy*pull;
+      t.stirred=true;
+    }
+    if(air){
+      // Snatch food from the air, but never touch the ground.
+      if(food&&t.kind===RELIC&&dist<p.r*1.4)eat(g,p,t,emit);
+      continue;
+    }
+    if(landed&&t.kind!==KING){
+      if(food&&dist<1.9*p.r+t.r*.4){eat(g,p,t,emit);continue;}
+      if(!food&&dist<1.7*p.r+t.r){t.mode='stun';t.wait=70;t.rest=60;t.stirred=true;}
+    }
+    if(powers.fang&&!t.cut&&dist<3*p.r+t.r&&t.kind!==GLOB&&t.kind!==RELIC){
+      useFangs(g,p,t,emit);
+      if(t.dead)continue;
+    }
+    if(canEat(p,t)){
+      const fresh=t.kind===GLOB&&t.ends-g.time>385;
+      if(!fresh&&dist<p.r*1.06+t.r*.38){
+        if(t.kind!==KING)eat(g,p,t,emit);
+        // Only the server says who got a bite of the King.
+        else if(!g.guest&&!g.moon)feast(g,p,t,emit);
+      }
+      continue;
+    }
+    if(dist>=(p.r+t.r)*.82)continue;
+    if(hunting(t)&&t.mode!=='alert'||t.kind===KING&&t.mode!=='stun'&&!p.bit){
+      if(powers.mirror){
+        if(!t.cut){
+          trim(g,p,t,emit);
+          t.vx=-dx*p.r*.3;t.vy=-dy*p.r*.3;
+          emit('clang',t,p);
+        }
+      }else if(!p.safe&&!g.guest)hurt(g,p,t,dx,dy,emit);
+    }
+    slide(p,t);
+  }
+}
+// One tick of everything else.
+export function advance(g,emit=noop){
+  if(g.over)return;
+  g.time++;
+  if(g.time%4===0){
+    for(const p of g.blobs)p.chased=0;
+    for(const t of g.things)if(t.prey&&t.kind<KING&&hunting(t))t.prey.chased++;
+  }
+  for(let i=0,count=g.things.length;i<count;i++){
+    const t=g.things[i];
+    if(t.still&&t.mode==='idle'&&!t.cut||t.asleep>g.time||t.dead||g.time<t.lands)continue;
     if(t.cut>0)t.cut--;
     if(t.ends&&g.time>=t.ends){t.dead=true;continue;}
     if(t.kind===GLOB||t.kind===RELIC){
       t.vx*=.9;t.vy*=.9;
-      if(t.kind===RELIC)t.r=p.r*.8;
-    }else if(!t.still||t.mode==='stun')think(g,t,dx,dy,dist,emit);
-    const food=canEat(g,t);
-    if(powers.tap&&food&&t.kind!==RELIC&&dist<8*p.r){
-      const pull=SPEED*p.r*(1.5-dist/(8*p.r));
-      t.x+=dx*pull;t.y+=dy*pull;
-    }
+      if(t.kind===RELIC&&t.prey)t.r=t.prey.r*.8;
+    }else if(t.key>0||t.kind!==COIN)think(g,t,emit);
     t.x+=t.vx;t.y+=t.vy;
-    if(air){
-      // Snatch food from the air, but never touch the ground.
-      if(food&&t.kind===RELIC&&dist<p.r*1.4)eat(g,t,emit);
-      continue;
-    }
-    if(landed){
-      if(food&&dist<1.9*p.r+t.r*.4){eat(g,t,emit);continue;}
-      if(!food&&t.kind!==KING&&dist<1.7*p.r+t.r){t.mode='stun';t.wait=70;t.rest=60;}
-    }
-    if(powers.fang&&!t.cut&&dist<3*p.r+t.r&&t.kind!==GLOB&&t.kind!==RELIC){
-      useFangs(g,t,emit);
-      if(t.dead)continue;
-    }
-    if(canEat(g,t)){
-      const fresh=t.kind===GLOB&&t.ends-g.time>385;
-      if(!fresh&&dist<p.r*1.06+t.r*.38)eat(g,t,emit);
-      continue;
-    }
-    const touch=p.r*.82+t.r*.82;
-    if(dist>=touch)continue;
-    if(hunting(t)&&t.mode!=='alert'||t.kind===KING&&t.mode!=='stun'){
-      if(powers.mirror){
-        if(!t.cut){
-          trim(g,t,emit);
-          t.vx=-dx*p.r*.3;t.vy=-dy*p.r*.3;
-          emit('clang',t);
-        }
-      }else if(!p.safe)hurt(g,t,dx,dy,emit);
-    }
-    // Too big to eat: slide around it. Ease out if a leap ended inside.
-    const push=Math.min(touch-dist,p.r*.3);
-    p.x+=dx*push;p.y+=dy*push;
   }
   // Walkers go around houses and hills.
-  const inView=t=>Math.abs(t.x-p.x)<14*p.r+t.r&&Math.abs(t.y-p.y)<14*p.r+t.r;
-  const walls=g.time%4?null:g.things.filter(s=>!s.dead&&kinds[s.kind]?.solid&&s.mode==='idle'&&inView(s));
-  if(walls)for(const t of g.things)if(!t.dead&&(t.vx||t.vy)&&t.kind<KING&&inView(t)){
-    for(const s of walls){
-      if(s===t||s.r<t.r*.6)continue;
-      const dx=t.x-s.x,dy=t.y-s.y,near=(s.r+t.r)*.85;
-      if(Math.abs(dx)>near||Math.abs(dy)>near)continue;
-      const d=length(dx,dy)||1e-9;
-      if(d<near){const push=Math.min(near-d,t.r*.4);t.x+=dx/d*push;t.y+=dy/d*push;}
+  if(g.time%4===0){
+    const walls=g.things.filter(s=>!s.dead&&kinds[s.kind]?.solid&&s.mode==='idle').sort((a,b)=>a.x-b.x);
+    for(const t of g.things)if(!t.dead&&(t.vx||t.vy)&&t.kind<KING&&Math.abs(t.vx)+Math.abs(t.vy)>t.r*.002){
+      const most=(kinds[MOUNTAIN].r*kinds[MOUNTAIN].spread+t.r)*.85;
+      let i=0,end=walls.length;
+      while(i<end){const mid=i+end>>1;if(walls[mid].x<t.x-most)i=mid+1;else end=mid;}
+      for(;i<walls.length&&walls[i].x<t.x+most;i++){
+        const s=walls[i],near=(s.r+t.r)*.85,dx=t.x-s.x,dy=t.y-s.y;
+        if(dx>near||dx<-near||dy>near||dy<-near||s===t||s.r<t.r*.6)continue;
+        const d=length(dx,dy)||1e-9;
+        if(d<near){const push=Math.min(near-d,t.r*.4);t.x+=dx/d*push;t.y+=dy/d*push;}
+      }
     }
   }
+  if(!g.guest)clash(g,emit);
   if(g.things.some(t=>t.dead))g.things=g.things.filter(t=>!t.dead);
-  spawnSpecials(g,emit);
-  if(g.time%12===0)scan(g);
+  if(!g.guest)specials(g,emit);
+  if(g.time%12===0)prune(g);
+  for(const p of g.guest?[g.p]:g.blobs)if((g.time+p.i)%12===0)scan(g,p);
 
-  // The moon comes down on the slop. Open wide.
+  // The moon comes down on the biggest blob, whoever that is by then.
   const m=g.moon;
   if(m){
+    const champ=g.champ=biggest(g.blobs);
     m.wait--;
-    m.x=p.x;m.y=p.y;
-    if(m.wait<=0){
-      if(m.r<p.r){
-        g.ate.moon=1;
-        grow(g,m.r*m.r*kinds[MOON].gain,emit);
-        g.over='moon';
-      }else g.over='flat';
-      emit('over',g.over);
-    }
+    m.x=champ.x;m.y=champ.y;
+    m.r=Math.min(kinds[MOON].r,champ.r*.95);
+    if(m.wait<=0&&!g.guest)finish(g,emit);
   }
+}
+export function finish(g,emit=noop){
+  const {champ,moon}=g;
+  champ.ate.moon=1;
+  g.over='moon';
+  emit('over',champ);
+  grow(champ,moon.r*moon.r*kinds[MOON].gain,noop);
+}
+// A whole tick without a server. The other blobs steer by themselves.
+export function tick(g,input,emit=noop){
+  for(const p of g.blobs)drive(g,p,p===g.p?input:p.brain?.(g,p)??0,emit);
+  advance(g,emit);
 }

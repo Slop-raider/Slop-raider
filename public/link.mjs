@@ -1,0 +1,210 @@
+// One round over the wire: what the server tells a player, and how the player's own
+// copy of the world runs ahead of it without waiting.
+import {create,drive,move,slide,advance,add,finish,fall,grow,meal,minds,hunting,canEat,relics,
+  POWER,WIDE,TALL,KING,RELIC} from './world.mjs';
+
+const modes=['idle','flee','alert','chase','windup','lunge','tired','stun'];
+const powers=Object.keys(relics);
+const round=(n,q)=>Math.round(n*q)/q;
+export const EVERY=4; // Ticks between two messages of the server.
+
+// --- The server's side ---
+
+// What one player should know now. `known` holds the keys of the moving things it was told of.
+export function pack(g,me,known){
+  const {r}=me,q=r<6?100:r<20?20:5,w=(WIDE+2)*r,h=(TALL+2)*r,fresh=[],moves=[],seen=new Set();
+  for(const t of g.things){
+    if(t.still&&!t.stirred||t.dead)continue;
+    if(t.kind!==KING&&(Math.abs(t.x-me.x)>w+t.r||Math.abs(t.y-me.y)>h+t.r||!minds(me,t)))continue;
+    seen.add(t.key);
+    const prey=t.prey?t.prey.i:-1,mode=modes.indexOf(t.mode);
+    if(!known.has(t.key)){
+      known.add(t.key);
+      fresh.push([t.key,t.kind,round(t.x,q),round(t.y,q),round(t.r,100),mode,t.wait,prey,t.look,round(t.rare,1000),+t.hunts,
+        +!!t.royal,round(t.vx,100),round(t.vy,100),t.ends,t.lands||0,round(t.worth||0,100),t.relic||0]);
+    }else if(t.kind===KING||hunting(t)||t.mode==='stun'||(t.id+g.time/EVERY)%5<1)
+      moves.push([t.key,round(t.x,q),round(t.y,q),round(t.r,100),mode,t.wait,prey]);
+  }
+  const lost=[];
+  for(const key of known)if(!seen.has(key)){known.delete(key);lost.push(key);}
+  const p=me;
+  return {t:g.time,
+    p:[round(p.x,1000),round(p.y,1000),round(p.vx,1e4),round(p.vy,1e4),round(p.m,1e4),p.way,p.safe,p.spared,p.leap,p.rest,p.hits,+p.bit,...powers.map(id=>p.powers[id]||0)],
+    b:g.blobs.map(b=>b===me?0:[round(b.x,q),round(b.y,q),round(b.r,100),b.input,b.leap,
+      powers.reduce((n,id,i)=>n|(b.powers[id]?1<<i:0),0)|(b.bit?32:0)|(b.safe?64:0)|(b.spared?128:0)]),
+    f:fresh.length?fresh:undefined,m:moves.length?moves:undefined,l:lost.length?lost:undefined};
+}
+
+// --- The player's side ---
+
+export class Round{
+  // `send` takes a message for the server and `emit` hears everything that happens.
+  constructor({seed,you,crew},send,emit=()=>{}){
+    this.g=create(seed,crew,you,true);
+    Object.assign(this,{send,emit,seq:0,sent:0,ack:0,pending:[],guesses:new Map(),off:[0,0],gap:0});
+  }
+  // The player's own events. A meal counts at once and is checked later.
+  hear=(type,x,p)=>{
+    if(type==='eat'&&p===this.g.p)this.guesses.set(x.key,{t:x,seq:this.seq,m:meal(x)});
+    this.emit(type,x,p);
+  };
+  step(input){
+    const {g}=this;
+    if(g.over)return;
+    this.seq++;
+    this.pending.push(input);
+    drive(g,g.p,input,this.hear);
+    for(const b of g.blobs)if(b!==g.p)move(b,b.input);
+    this.off=this.off.map((d,i)=>{g.p[i?'y':'x']+=d*.1;return d*.9;});
+    advance(g,this.hear);
+    if(g.moon)g.moon.wait=Math.max(1,g.moon.wait);
+    if(this.seq-this.sent>=3)this.flush();
+  }
+  flush(){
+    const fresh=this.seq-this.sent;
+    if(fresh)this.send([this.sent+1,...this.pending.slice(-fresh)]);
+    this.sent=this.seq;
+  }
+  apply(msg){
+    const {g}=this;
+    if(g.over)return;
+    this.pending.splice(0,msg.a-this.ack);
+    this.ack=msg.a;
+    if(Math.abs(g.time-msg.t)>6)g.time=msg.t;
+    for(const e of msg.e||[])this.happen(e);
+    if(g.over)return;
+    const byKey=new Map();
+    for(const t of g.things)byKey.set(t.key,t);
+    for(const key of msg.l||[]){
+      const t=byKey.get(key);
+      this.guesses.delete(key);
+      if(t){t.dead=true;if(key>0)g.live.delete(key);}
+    }
+    for(const [key,kind,x,y,r,mode,wait,prey,look,rare,hunts,royal,vx,vy,ends,lands,worth,relic] of msg.f||[]){
+      if(this.guesses.has(key)||g.gone.has(key))continue;
+      const now={key,kind,x,y,r,mode:modes[mode],wait,prey:g.blobs[prey]||null,look,rare,hunts:!!hunts,royal:!!royal,vx,vy,ends,
+        lands:lands||undefined,worth,relic:relic||undefined,still:key>0&&!hunts&&kind!==1&&kind!==3,stirred:true,asleep:0};
+      let t=byKey.get(key);
+      if(t&&!t.dead)Object.assign(t,now);else t=add(g,now);
+      if(kind===KING)g.king=t;
+    }
+    for(const [key,x,y,r,mode,wait,prey] of msg.m||[]){
+      const t=byKey.get(key);
+      if(!t||t.dead)continue;
+      const gap=Math.abs(x-t.x)+Math.abs(y-t.y),k=gap>4*g.p.r?1:.35,next=modes[mode];
+      t.x+=(x-t.x)*k;t.y+=(y-t.y)*k;
+      t.r=r;t.wait=wait;t.asleep=0;
+      t.prey=g.blobs[prey]||null;
+      if(t.mode!==next){
+        t.mode=next;
+        if(t.prey===g.p&&(next==='alert'||next==='windup'))this.emit(next==='alert'?'spot':'windup',t,g.p);
+      }
+    }
+    msg.b.forEach((s,i)=>{
+      const b=g.blobs[i];
+      if(!s||b===g.p)return;
+      const [x,y,r,input,leap,flags]=s,far=Math.abs(x-b.x)+Math.abs(y-b.y),k=far>6*r?1:.35;
+      b.x+=(x-b.x)*k;b.y+=(y-b.y)*k;
+      b.r=r;b.m=r*r;b.input=input;b.leap=leap;b.bit=!!(flags&32);
+      b.safe=flags&64?Math.max(b.safe,8):0;b.spared=flags&128?Math.max(b.spared,8):0;
+      if(input)b.way=input;
+      powers.forEach((id,n)=>{if(flags&1<<n)b.powers[id]||=POWER;else delete b.powers[id];});
+    });
+    this.correct(msg.p);
+  }
+  // Take the server's word for where the blob was, and walk the steps since then again.
+  correct([x,y,vx,vy,m,way,safe,spared,leap,rest,hits,bit,...left]){
+    const {g}=this,p=g.p,now={...p,x,y,vx,vy,m,way,safe,spared,leap,rest,hits,bit:!!bit,powers:{}};
+    powers.forEach((id,i)=>{if(left[i])now.powers[id]=left[i];});
+    for(const [key,guess] of this.guesses){
+      if(this.ack>=guess.seq+20){
+        // The server never saw this meal, so somebody else may still have it.
+        this.guesses.delete(key);
+        g.gone.delete(key);
+        if(!(guess.t.ends&&g.time>=guess.t.ends)){
+          guess.t.dead=false;
+          if(!g.things.includes(guess.t))g.things.push(guess.t);
+          if(key>0)g.live.add(key);
+        }
+        continue;
+      }
+      now.m+=guess.m;
+      if(guess.t.kind===RELIC)now.powers[guess.t.relic]=POWER;
+    }
+    now.r=Math.sqrt(now.m);
+    const reach=(3+this.pending.length*.35)*now.r,walls=g.things.filter(t=>!t.dead&&!canEat(now,t)&&minds(now,t)&&
+      Math.abs(t.x-now.x)<reach+t.r&&Math.abs(t.y-now.y)<reach+t.r);
+    for(const input of this.pending){
+      move(now,input);
+      if(!now.leap)for(const t of walls)slide(now,t);
+    }
+    // Mistakes melt away over the next few ticks. Only a huge one is fixed at once.
+    this.off=[now.x-p.x,now.y-p.y];
+    this.gap=Math.hypot(...this.off)/now.r;
+    if(this.gap>15)this.off=[0,0];else{now.x=p.x;now.y=p.y;}
+    Object.assign(p,now);
+    grow(p,0,this.hear);
+  }
+  happen([type,a,b,c]){
+    const {g}=this;
+    if(type==='eat'){
+      const p=g.blobs[b],guess=this.guesses.get(a);
+      this.guesses.delete(a);
+      if(a>0){g.gone.add(a);g.live.delete(a);}
+      const t=g.things.find(t=>t.key===a);
+      if(guess&&p!==g.p){
+        // Somebody was quicker.
+        if(guess.t.kind===RELIC)delete g.p.powers[guess.t.relic];
+        return;
+      }
+      if(guess||!t||t.dead)return;
+      t.dead=true;
+      this.emit('eat',t,p);
+      if(t.kind===RELIC&&p===g.p)this.emit('relic',t,p);
+    }else if(type==='king'){g.kingCame=true;this.emit(type,g.king||{kind:KING});}
+    else if(type==='feast'){
+      const p=g.blobs[a];
+      g.bites++;
+      p.bit=true;
+      if(g.king){this.emit(type,g.king,p);if(b){g.king.dead=true;g.king=null;}}
+    }else if(type==='hurt')this.emit(type,{kind:c},g.blobs[a]);
+    else if(type==='bite')this.emit(type,g.blobs[a],g.blobs[b]);
+    else if(type==='swap')Object.assign(g.blobs[a],{kind:b});
+    else if(type==='name')g.blobs[a].name=b;
+    else if(type==='moon')fall(g,this.emit);
+    else if(type==='over'){
+      this.finished(a,b);
+    }
+  }
+  // sizes: every blob's final radius before the moon. mine: what the server saw me eat.
+  finished(sizes,{champ,ate,top}){
+    const {g}=this;
+    g.blobs.forEach((b,i)=>{b.r=sizes[i];b.m=b.r*b.r;});
+    if(!g.moon)fall(g);
+    g.champ=g.blobs[champ];
+    Object.assign(g.moon,{r:Math.min(g.moon.r,g.champ.r*.95),x:g.champ.x,y:g.champ.y,wait:0});
+    Object.assign(g.p,{ate,top});
+    finish(g,this.emit);
+  }
+  // The connection is gone. The same world goes on without the others.
+  alone(brain){
+    const {g}=this;
+    g.guest=false;
+    g.count+=1e6;
+    // A few of the others stay around. More would be a lot of work for a phone.
+    const far=b=>Math.hypot(b.x-g.p.x,b.y-g.p.y);
+    g.blobs=[g.p,...g.blobs.filter(b=>b!==g.p).sort((a,b)=>far(a)-far(b)).slice(0,4)];
+    for(const t of g.things)t.prey=t.eye=null;
+    this.guesses.clear();
+    for(const p of g.blobs){
+      p.cells.clear();p.near=null;
+      p.relicAt=Math.max(p.relicAt,g.time+300);
+      if(p===g.p)continue;
+      p.kind='computer';
+      p.brain=brain();
+    }
+    for(const t of g.things)if(t.key<0&&t.kind!==KING&&!t.ends)t.ends=g.time+900;
+    if(g.blobs.some(p=>p.bit))g.dropAt=g.time+600;
+    if(g.moon)g.moon.wait=Math.max(g.moon.wait,60);
+  }
+}

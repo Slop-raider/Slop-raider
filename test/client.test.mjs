@@ -2,62 +2,125 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {open} from '../tools/browser.mjs';
 
-test('Mouse, arrows and thumb steer, and pausing, sound and offline play work',async t=>{
+test('Mouse, arrows and thumb steer, and breaks, invites, sound and a lost line work',async t=>{
   const identity={player_id:'123',name:'Player',token:'old'};
-  let offline=false;
-  const page=await open({storage:{slopraider_auth_v1:JSON.stringify(identity)},
-    respond:()=>offline?new Response('',{status:503}):undefined});
+  const page=await open({storage:{slopraider_auth_v1:JSON.stringify(identity)},hash:'#join=friend22'});
   t.after(page.close);
-  const {ui,buttons,sent,synced,store}=page;
-  assert.deepEqual([...buttons.keys()].sort(),['sound','start']);
-  page.key('Space');
-  await page.settle();page.draw();
+  const {ui,buttons,sent,synced,store,copied,net}=page;
+  assert.deepEqual([...buttons.keys()].sort(),['invite','sound','start']);
+  assert.ok(ui.invited);
+  assert.equal(page.sockets.length,0,'no line before it is needed');
+  await page.join();
   assert.equal(ui.mode,'play');
-  assert.deepEqual(sent[0],{path:'./api/start',data:identity});
+  assert.equal(page.sockets[0].url,'wss://slopraider.com/ws');
+  assert.deepEqual(sent[0].auth,identity);
+  assert.deepEqual(sent[1],{t:'play',join:'friend22'});
   assert.equal(JSON.parse(store.get('slopraider_auth_v1')).token,'new');
-  assert.deepEqual(synced,[{player_id:'1',token:'new',name:'P'},{count:0}]);
-  assert.ok(ui.hint);
+  assert.deepEqual(synced.slice(0,2),[{player_id:'1',token:'new',name:'P'},{count:0}]);
+  assert.ok(ui.hint&&ui.round&&ui.g.blobs.length===8);
+  // Nothing in the way, so that only the steering counts.
+  const clear=()=>{for(const g of [ui.g,...[...page.hall.rooms].map(r=>r.g)]){
+    g.things=[];for(const p of g.blobs){p.near=null;if(p.kind!=='player')Object.assign(p,{x:900+p.i*90,y:900,brain:()=>0});}
+    g.plans={size:0,get:()=>[]};
+  }};
+  clear();
   const speed=()=>[ui.g.p.vx,ui.g.p.vy].map(v=>Math.sign(Math.round(v*50))||0);
 
-  page.key('ArrowRight');page.draw(20);
+  page.key('ArrowRight');await page.pass(20);
   assert.deepEqual(speed(),[1,0]);
-  page.key('ArrowUp');page.key('ArrowRight','keyup');page.draw(30);
+  page.key('ArrowUp');page.key('ArrowRight','keyup');await page.pass(30);
   assert.deepEqual(speed(),[0,-1]);
-  page.key('ArrowUp','keyup');page.draw(40);
+  page.key('ArrowUp','keyup');await page.pass(40);
   assert.deepEqual(speed(),[0,0]);
-  page.pointer('pointermove',100,390,'mouse');page.draw(30);
+  page.pointer('pointermove',100,390,'mouse');await page.pass(30);
   assert.equal(speed()[0],-1);
-  page.pointer('pointermove',640,389,'mouse');page.draw(40);
+  page.pointer('pointermove',640,389,'mouse');await page.pass(40);
   assert.deepEqual(speed(),[0,0],'rest under the mouse');
 
+  // A break doesn't stop the others.
   page.key('Escape');page.draw();
   const {time}=ui.g;
   assert.equal(ui.mode,'paused');
   assert.deepEqual([...buttons.keys()].sort(),['leave','pause','resume','sound']);
-  page.draw(20);
-  assert.equal(ui.g.time,time);
+  await page.pass(20);
+  assert.ok(ui.g.time>=time+20);
   page.click('sound');
   assert.equal(store.get('slopraider_muted'),'true');
   page.key('Enter');page.draw(5);
-  assert.ok(ui.g.time>time);
+  assert.equal(ui.mode,'play');
 
   // One thumb, anywhere. A second one changes nothing.
-  page.pointer('pointerdown',300,500);page.pointer('pointermove',300,560);page.draw(30);
+  page.pointer('pointerdown',300,500);page.pointer('pointermove',300,560);await page.pass(30);
   assert.deepEqual(speed(),[0,1]);
-  page.pointer('pointerdown',900,100,'touch',2);page.pointer('pointermove',800,100,'touch',2);page.draw(5);
+  page.pointer('pointerdown',900,100,'touch',2);page.pointer('pointermove',800,100,'touch',2);await page.pass(5);
   assert.deepEqual(speed(),[0,1]);
-  page.pointer('pointerup',300,560);page.draw(40);
+  page.pointer('pointerup',300,560);await page.pass(40);
   assert.deepEqual(speed(),[0,0]);
+  const inputs=sent.filter(Array.isArray);
+  assert.ok(ui.round.seq-inputs.reduce((n,m)=>n+m.length-1,0)<3,'every step reaches the server');
 
+  // The line drops: the same world goes on, alone, and a break is a real one.
+  const {g}=ui,{x}=g.p;
+  net.online=false;
+  page.sockets[0].close();await page.settle();page.draw();
+  assert.equal(ui.g,g);
+  assert.ok(!ui.round&&ui.mode==='play');
+  assert.match(ui.toast,/ALONE/);
+  assert.ok(Math.abs(g.p.x-x)<g.p.r);
+  page.key('ArrowRight');page.draw(30);
+  assert.ok(g.p.x>x&&g.blobs.length===5&&g.blobs.slice(1).every(b=>b.kind==='computer'));
   page.win.dispatchEvent(new Event('blur'));page.draw();
   assert.equal(ui.mode,'paused');
-  await page.settle();
-  const inputs=sent.filter(s=>s.path==='./api/input');
-  assert.equal(inputs.reduce((n,s)=>n+s.data.inputs.length,0),ui.g.time,'every tick reaches the server');
-  offline=true;
+  const still=g.time;
+  page.draw(20);
+  assert.equal(g.time,still);
   page.click('leave');page.draw(3);
   assert.equal(ui.mode,'title');
-  page.click('start');await page.settle();page.draw(3);
+
+  // The invite button copies a link to my own next round, and stays reachable.
+  net.online=true;
+  page.click('invite');await page.settle();page.draw();
+  assert.match(copied[0],/^https:\/\/slopraider\.com\/#join=[a-z0-9]{8}$/);
+  assert.match(ui.toast,/LINK COPIED/);
+  const code=copied[0].slice(-8);
+  assert.equal(page.hall.hosts.get(code),page.sockets.at(-1).session);
+  const friend={name:'FAY',send(m){this.got=m;}};
+  page.hall.play(friend,0,code);await page.settle();page.draw();
+  assert.equal(friend.got.t,'wait');
+  assert.equal(ui.knock,'FAY');
+  await page.join();
+  assert.ok(ui.g.blobs.some(b=>b.name==='FAY'&&b.kind==='player'));
+  assert.equal(friend.got.t==='start'||!!friend.room,true);
+  page.click('pause');page.draw();page.click('leave');page.draw();
+
+  // No line at all: play alone within five seconds.
+  net.online=false;
+  page.sockets.at(-1).close();await page.settle();
+  await page.join();
   assert.equal(ui.mode,'play');
+  assert.ok(!ui.round&&ui.g.blobs.length===5);
   assert.match(ui.toast,/OFFLINE/);
+});
+test('Waiting for a friend shows how long, with a way out, and a silent server is not waited for',async t=>{
+  const page=await open({hash:'#join=friend22'});
+  t.after(page.close);
+  const {ui,buttons,hall,net}=page,host={id:'h',name:'HAL',send(){}};
+  hall.host(host,'friend22');
+  page.click('start');await page.settle();page.draw(5);
+  assert.equal(ui.host.name,'HAL');
+  assert.deepEqual([...buttons.keys()].sort(),['back','now']);
+  page.skip(700);
+  assert.equal(ui.mode,'wait');
+  page.draw();page.click('back');page.draw();
+  assert.equal(ui.mode,'title');
+  page.click('start');await page.settle();page.draw(5);
+  await page.join('now');
+  assert.ok(ui.round);
+  assert.equal(ui.g.blobs.filter(b=>b.kind==='player').length,1);
+  page.click('pause');page.draw();page.click('leave');page.draw();
+  net.silent=true;
+  page.click('start');await page.settle();
+  page.skip(299);
+  assert.equal(ui.mode,'play');
+  assert.ok(!ui.round);
 });

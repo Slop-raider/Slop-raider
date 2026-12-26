@@ -1,9 +1,9 @@
-import {kinds,relics,size,canEat,plenty,hunting,heading,POWER,MOONFALL,FALL,LEAP,WIDE,TALL,
+import {scan,kinds,relics,size,canEat,canBite,minds,plenty,hunting,ranking,heading,BITE,POWER,MOONFALL,FALL,LEAP,WIDE,TALL,
   COIN,SLIME,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,MOON,RELIC,GLOB} from './world.mjs';
-import {Blob} from './blob.mjs';
+import {Blob,coats} from './blob.mjs';
 import {Ground} from './ground.mjs';
 import {art,TURNS} from './models.mjs';
-import {mix,stamp} from './voxels.mjs';
+import {mix,rgb,stamp} from './voxels.mjs';
 import {text,measure} from './text.mjs';
 
 const ink='#1c1530',cream='#fff6cf',gold='#ffcd39',pink='#ff8fd2',lime='#c8ff5a',red='#ff2a3c';
@@ -13,6 +13,9 @@ const crumbs={
   [MOUNTAIN]:['8c93a8','6b7089','ffffff'],[KING]:['d92a52','ff5f74','ffcd39'],[MOON]:['f5f1e4','b9b7cc','ffffff'],
   [GLOB]:['ff5fbd','ff9ad5'],[RELIC]:['ffffff','ffe04a','46f0ff']
 };
+const tags={computer:'BOT',replay:'REPLAY'};
+const nth=n=>n+(['ST','ND','RD'][n-1]||'TH');
+const edges={[lime]:rgb('9cf02a'),[red]:rgb('ff2a3c')};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const box=(ctx,x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));};
 export const themeOf=g=>g.seed%4;
@@ -23,15 +26,17 @@ const portrait=(k,theme)=>[()=>art.coin(0),()=>art.slime(0),()=>art.chest(false)
 
 export class View{
   blob=new Blob();
+  others=Array.from({length:8},()=>({blob:new Blob()}));
   constructor(canvas){
     this.canvas=canvas;
     this.ctx=canvas.getContext('2d',{alpha:false});
-    this.watch({seed:0,p:{x:0,y:0,r:1}});
+    this.watch({seed:0,p:{x:0,y:0,r:1},blobs:[]});
   }
   // Point the camera at a new world.
   watch(g){
     Object.assign(this,{ground:new Ground(themeOf(g),g.seed),x:g.p.x,y:g.p.y,r:g.p.r,spring:0,bounce:0,mouth:0,look:[0,1],
-      cut:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],trail:[],shake:0,white:0,t:0,crown:false,banner:null});
+      cut:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],trail:[],shake:0,white:0,t:0,banner:null});
+    this.others.forEach((o,i)=>Object.assign(o,{look:[0,1],spring:0,baked:false,coat:coats[i]}));
   }
   resize(){
     const {width:w,height:h}=this.canvas,short=Math.min(w,h);
@@ -42,9 +47,38 @@ export class View{
   }
   screen(x,y){return [(x-this.x)*this.z+this.midX,(y-this.y)*this.z*.8+this.midY];}
 
-  // Called with each event of the simulation.
-  effect(type,x,g){
+  // Called with each event of the simulation. `who` is the blob it happened to.
+  effect(type,x,g,who=g.p){
     const p=g.p;
+    if(type==='bite'){
+      this.burst({x:who.x,y:who.y,r:who.r,kind:GLOB},16,who.r*.09);
+      if(x===p){
+        this.bounce+=.25;this.mouth=1;
+        this.pop('GULP!',who.x,who.y,lime);
+      }else if(who===p){
+        this.shake=1;this.white=10;this.bounce-=.5;
+        this.pop('OUCH, '+x.name+'!',p.x,p.y-p.r,red);
+      }
+      return;
+    }
+    if(type==='feast'){
+      this.burst(x,40,x.r*.13);
+      this.shake=who===p?1.4:.5;
+      this.banner={head:who===p?'YOU BIT THE KING!':who.name+' BIT THE KING',line:p.bit||who===p?'NOW BE THE BIGGEST FOR THE MOON':'HE SHRINKS. GET YOUR BITE!',
+        sprite:art.king(),age:0};
+      return;
+    }
+    if(type==='over'){
+      // Everybody watches the winner.
+      this.shake=1.6;
+      if(who===p){this.mouth=1;this.bounce=1;}
+      const at=x.r*.16;
+      this.burst({...x,kind:MOON},70,at);
+      for(const kind of [COIN,RELIC,SLIME])this.burst({...x,kind},22,at);
+      return;
+    }
+    // What the others eat just falls apart.
+    if(who!==p){if(type==='eat'&&x.r>p.r*.2)this.burst(x,4,x.r*.1);return;}
     if(type==='eat'){
       const share=Math.min(1.4,x.r/p.r);
       this.bounce+=.06+.17*share;
@@ -66,26 +100,18 @@ export class View{
     else if(type==='relic')this.banner={head:relics[x.relic].name,line:relics[x.relic].line,sprite:art.relic(x.relic),age:0};
     else if(type==='tier'){
       const last=x>=KING;
+      if(last&&p.bit)return;
       this.banner={head:last?kinds[x].plural:'EAT '+kinds[x].plural,line:last?'NOW YOU ARE BIGGER!':'YOU ARE BIG ENOUGH',
         sprite:portrait(x,themeOf(g)),age:0};
-    }else if(type==='king'){this.shake=1;this.banner={head:'THE SLOP KING',line:'OUTGROW HIM. EAT HIS SNACKS',sprite:art.king(),age:0};}
-    else if(type==='feast'){this.shake=1.4;this.crown=true;this.burst(x,60,p.r*.13);}
-    else if(type==='moon')this.banner={head:'THE MOON FALLS',line:g.p.r>x.r?'OPEN WIDE!':'YOU ARE STILL TOO SMALL',sprite:art.moon(),age:0};
-    else if(type==='over'){
-      this.shake=1.6;
-      if(x==='moon'){
-        this.mouth=1;this.bounce=1;
-        this.burst({...p,kind:MOON},70,p.r*.16);
-        for(const kind of [COIN,RELIC,SLIME])this.burst({...p,kind},22,p.r*.18);
-      }else{this.white=12;this.burst({...p,kind:GLOB},60,p.r*.16);}
-    }
+    }else if(type==='king'){this.shake=1;this.banner={head:'THE SLOP KING',line:'OUTGROW HIM. ONE BITE EACH',sprite:art.king(),age:0};}
+    else if(type==='moon')this.banner={head:'THE MOON FALLS',line:'THE BIGGEST BLOB EATS IT',sprite:art.moon(),age:0};
   }
   pop(words,x,y,color){
     if(this.pops.length>5)this.pops.shift();
     this.pops.push({words,x,y,color,age:0});
   }
   burst({x,y,kind,r},count,v){
-    const colors=crumbs[kind];
+    const colors=crumbs[kind]||crumbs[GLOB];
     for(let i=0;i<count&&this.bits.length<170;i++){
       const a=Math.random()*6.283,s=v*(.3+Math.random());
       this.bits.push({x:x+Math.cos(a)*r*.4,y:y+Math.sin(a)*r*.4,z:r*(.3+Math.random()),vx:Math.cos(a)*s,vy:Math.sin(a)*s,
@@ -101,23 +127,28 @@ export class View{
   }
   // One tick of everything that only matters to the eye.
   step(g){
-    const p=g.p;
+    const p=g.p,seen=g.over?g.champ:p;
     this.t++;
-    this.x+=(p.x-this.x)*.2;this.y+=(p.y-this.y)*.2;
-    this.r*=(p.r/this.r)**.045;
+    if(seen!==p&&this.t%6===0)scan(g,seen);
+    this.x+=(seen.x-this.x)*.2;this.y+=(seen.y-this.y)*.2;
+    this.r*=(seen.r/this.r)**.045;
     this.bounce+=-this.spring*.13;this.bounce*=.84;this.spring+=this.bounce*.55;
     this.spring=clamp(this.spring,-.45,.45);
     this.shake*=.88;
     if(this.white)this.white--;
     const [lx,ly]=heading[p.way],[ax,ay]=this.look,n=Math.hypot(ax+(lx-ax)*.2,ay+(ly-ay)*.2)||1;
     this.look=[(ax+(lx-ax)*.2)/n,(ay+(ly-ay)*.2)/n];
+    for(const b of g.blobs)if(b!==p){
+      const o=this.others[b.i],[u,v]=heading[b.way],[a,c]=o.look,n=Math.hypot(a+(u-a)*.2,c+(v-c)*.2)||1;
+      o.look=[(a+(u-a)*.2)/n,(c+(v-c)*.2)/n];
+    }
     // Open wide when something tasty is in front.
     let near=0;
-    for(const t of g.things)if(t.r>p.r*.25&&canEat(g,t)){
+    for(const t of g.things)if(t.r>p.r*.25&&canEat(p,t)){
       const dx=t.x-p.x,dy=t.y-p.y;
       if(Math.abs(dx)<2.4*p.r&&Math.abs(dy)<2.4*p.r&&dx*lx+dy*ly>0)near=.85;
     }
-    if(g.moon&&g.moon.r<p.r&&g.moon.wait<90)near=1;
+    if(g.moon&&g.champ===p&&g.moon.wait<90)near=1;
     this.mouth+=(near-this.mouth)*.16;
     for(const b of this.bits){
       b.x+=b.vx;b.y+=b.vy;b.z+=b.vz;b.vz-=b.fall;
@@ -132,10 +163,10 @@ export class View{
     if(this.banner&&++this.banner.age>130)this.banner=null;
     if(this.t%4===0&&!p.leap&&(Math.abs(p.vx)+Math.abs(p.vy)>p.r*.02)){
       this.trail.push({x:p.x-lx*p.r*.5+(Math.random()-.5)*p.r*.5,y:p.y-ly*p.r*.5+(Math.random()-.5)*p.r*.5,r:p.r*(.35+Math.random()*.3),
-        end:this.t+90,color:g.powers.sauce?'#ff8a2a':'#f24db4'});
+        end:this.t+90,color:p.powers.sauce?'#ff8a2a':'#f24db4'});
     }
     this.trail=this.trail.filter(s=>s.end>this.t);
-    if(g.powers.sauce&&this.t%2===0)this.bits.push({x:p.x,y:p.y,z:p.r*.4,vx:(Math.random()-.5)*p.r*.05-p.vx*.2,vy:(Math.random()-.5)*p.r*.05-p.vy*.2,
+    if(p.powers.sauce&&this.t%2===0)this.bits.push({x:p.x,y:p.y,z:p.r*.4,vx:(Math.random()-.5)*p.r*.05-p.vx*.2,vy:(Math.random()-.5)*p.r*.05-p.vy*.2,
       vz:p.r*.05,fall:0,size:p.r*(.12+Math.random()*.14),color:['ffe04a','ff8a2a','ff3a2a'][this.t%3],life:20});
   }
 
@@ -164,11 +195,12 @@ export class View{
     ctx.globalAlpha=1;
   }
   thing(t,g){
-    const {ctx,z,dot}=this,p=g.p,food=canEat(g,t),[sx,sy]=this.screen(t.x,t.y);
+    const {ctx,z,dot}=this,p=g.p,food=canEat(p,t),[sx,sy]=this.screen(t.x,t.y);
+    if(!minds(p,t)&&!g.over)return;
     let grow=1,lift=0;
-    if(t.key!==undefined)grow=Math.min(1,(plenty(g,t.kind)-t.rare)*8);
+    if(t.key>0)grow=g.over?1:Math.min(1,(plenty(p,t.kind)-t.rare)*8);
     else grow=Math.min(1,(g.time-t.born+3)/14);
-    if(t.lands>g.time){lift=(t.lands-g.time)/40*p.r*7;grow=1;}
+    if(t.lands>g.time){lift=(t.lands-g.time)/40*t.r*17;grow=1;}
     if(t.ends&&t.ends-g.time<90&&(t.ends-g.time)%12<5)return;
     const pr=t.r*z*Math.max(0,grow);
     if(pr<1)return;
@@ -192,7 +224,7 @@ export class View{
     if(pr>3)this.shadow(sx+pr*.12,sy+pr*.06,pr*(t.kind===COIN?.8:1.02));
     let edge=0,color='';
     if(food){edge=pr>5?dot*.9:0;color=t.kind===RELIC?gold:t.kind===GLOB?'#ffffff':lime;}
-    else if(t.kind===KING||t.hunts&&(active||t.r<2.6*p.r)){edge=dot*(active?1.5:1);color=active&&this.t%10<4?'#ffd0d0':red;}
+    else if(t.kind===KING&&!p.bit||t.hunts&&t.kind!==KING&&(active||t.r<2.6*p.r)){edge=dot*(active?1.5:1);color=active&&this.t%10<4?'#ffd0d0':red;}
     const top=sy-sprite.oy*sq*k-lift*z*.6;
     // See through anything that hides the slop.
     const [px,py]=this.screen(p.x,p.y);
@@ -222,12 +254,11 @@ export class View{
     }
   }
   slop(g){
-    const {ctx,z}=this,p=g.p,[x,y]=this.screen(p.x,p.y),r=p.r*z,{powers}=g;
-    if(g.over==='flat')return;
+    const {ctx,z}=this,p=g.p,[x,y]=this.screen(p.x,p.y),r=p.r*z,{powers}=p;
     this.shadow(x+r*.1,y+r*.1,r*(p.leap?.75:1.04),p.leap?.2:.3);
     const speed=Math.hypot(p.vx,p.vy)/(p.r*.112);
     this.blob.bake({t:this.t,look:this.look,stretch:clamp(speed,0,1.6),squash:clamp(this.spring+(p.leap?.18*Math.sin(p.leap/LEAP*6.28):0),-.45,.45),
-      mouth:clamp(this.mouth,0,1),blink:this.t%190<6,crown:this.crown,white:this.white>5,power:powers.sauce?'sauce':powers.mirror?'mirror':''});
+      mouth:clamp(this.mouth,0,1),blink:this.t%190<6,crown:p.bit,white:this.white>5,power:powers.sauce?'sauce':powers.mirror?'mirror':''});
     if(powers.tap)for(let i=0;i<3;i++){
       const q=1-(this.t*.02+i/3)%1;
       for(let j=0;j<14;j++){
@@ -237,11 +268,7 @@ export class View{
       }
       ctx.globalAlpha=1;
     }
-    const blades=powers.fang&&[0,32].map(s=>1+(g.time+s)%64).map(way=>({way,at:heading[way]}));
-    const swing=back=>blades&&blades.forEach(({way,at:[u,v]})=>{
-      if(v<0!==back)return;
-      stamp(ctx,art.fang(Math.round((way-1)/2)%TURNS),x+u*r*1.85,y+v*r*1.85*.8-r*.35,r*.95/100,r*.95/100,'',this.dot,'#ffffff');
-    });
+    const swing=back=>powers.fang&&this.blades(g,x,y,r,back);
     swing(true);
     // Blink while nothing can hurt it.
     if(p.safe&&!this.white&&this.t%8<3)ctx.globalAlpha=.55;
@@ -249,15 +276,46 @@ export class View{
     ctx.globalAlpha=1;
     swing(false);
   }
+  blades(g,x,y,r,back){
+    for(const s of [0,32]){
+      const way=1+(g.time+s)%64,[u,v]=heading[way];
+      if(v<0===back)stamp(this.ctx,art.fang(Math.round((way-1)/2)%TURNS),x+u*r*1.85,y+v*r*1.85*.8-r*.35,r*.95/100,r*.95/100,'',this.dot,'#ffffff');
+    }
+  }
+  // Red can bite me and green is a snack, as with everything else.
+  mood(p,b){return canBite(b,p)?red:p.r>b.r*BITE?lime:cream;}
+  // The others are baked in turns, one per frame, because it is a lot of work.
+  rival(g,b){
+    const {ctx,z,dot:d}=this,[x,y]=this.screen(b.x,b.y),r=Math.max(b.r*z,3*d),{width:w,height:h}=this.canvas,o=this.others[b.i],{powers}=b;
+    if(x<-r*2-40*d||x>w+r*2+40*d||y<-r*2||y>h+r*2+20*d)return;
+    const mood=this.mood(g.p,b),state=mood+b.bit+!!powers.sauce+!!powers.mirror;
+    if(!o.baked||this.t%8===b.i&&this.last!==this.t||o.state!==state){
+      o.baked=true;o.state=state;
+      o.blob.bake({t:this.t+b.i*40,look:o.look,stretch:b.input?1:0,squash:.08*Math.sin(this.t*.1+b.i),mouth:mood===red?.7:.1,blink:(this.t+b.i*50)%190<8,
+        crown:b.bit,white:false,power:powers.sauce?'sauce':powers.mirror?'mirror':'',coat:o.coat,line:edges[mood]});
+    }
+    this.shadow(x+r*.1,y+r*.1,r*(b.leap?.75:1.04),b.leap?.2:.3);
+    if(powers.fang)this.blades(g,x,y,r,true);
+    if(b.safe&&this.t%8<3)ctx.globalAlpha=.55;
+    const hop=b.z*z*.6;
+    // See through a giant that hides the slop.
+    const [px,py]=this.screen(g.p.x,g.p.y);
+    if(b.y>g.p.y&&Math.abs(x-px)<r&&y-r<py&&r>g.p.r*z*1.5)ctx.globalAlpha=.6;
+    o.blob.draw(ctx,x,y-hop,r*(1+.03*Math.sin(this.t*.13+b.i)));
+    ctx.globalAlpha=1;
+    if(powers.fang)this.blades(g,x,y,r,false);
+    if(!this.names||x<0||x>w||y<50*d||y>h+r*.5)return;
+    this.labels.push([b,x,Math.max(y-hop-r*1.35-(tags[b.kind]?20:11)*d,58*d),mood]);
+  }
   moon(g){
     const {ctx,z}=this,m=g.moon;
-    if(g.over==='moon')return;
-    const [x,y]=this.screen(g.p.x,g.p.y),left=Math.max(0,m.wait)/FALL,r=m.r*z;
+    if(g.over)return;
+    const [x,y]=this.screen(m.x,m.y),left=Math.max(0,m.wait)/FALL,r=m.r*z;
     this.shadow(x,y,r*(1-left*.75),.15+.4*(1-left));
     const high=left*left*(this.canvas.height*1.5+r*2);
     // Something this big has to come down slowly enough to see it.
-    if(!g.over&&left<.35)this.shake=Math.max(this.shake,.35*(1-left));
-    stamp(ctx,art.moon(),x,y-high-(g.over?0:r*.1),r/art.moon().r,r/art.moon().r,'',this.dot*1.5,m.r<g.p.r?lime:red);
+    if(left<.35)this.shake=Math.max(this.shake,.35*(1-left));
+    stamp(ctx,art.moon(),x,y-high-r*.1,r/art.moon().r,r/art.moon().r,'',this.dot*1.5,g.champ===g.p?lime:gold);
   }
   scene(ui){
     const {ctx}=this,{g}=ui,{width:w,height:h}=this.canvas;
@@ -275,13 +333,19 @@ export class View{
       box(ctx,x-r*.6,y-r*.8,r*1.2,r*1.6,s.color);
     }
     ctx.globalAlpha=1;
-    const list=g.things.filter(t=>!t.dead).sort((a,b)=>a.y-b.y);
-    let drawn=false;
-    for(const t of list){
-      if(!drawn&&(t.y>g.p.y)){this.slop(g);drawn=true;}
-      this.thing(t,g);
+    this.names=ui.mode==='play'||ui.mode==='paused'||ui.mode==='over'&&ui.t-ui.endedAt<=60;
+    this.labels=[];
+    for(const t of [...g.things.filter(t=>!t.dead),...g.blobs].sort((a,b)=>a.y-b.y)){
+      if(t===g.p)this.slop(g);
+      else if(t.powers)this.rival(g,t);
+      else this.thing(t,g);
     }
-    if(!drawn)this.slop(g);
+    this.last=this.t;
+    for(const [b,x,y,mood] of this.labels){
+      const edge=(measure(b.name)/2+2)*this.dot,at=clamp(x,edge,w-edge);
+      text(ctx,b.name,at,y,this.dot,mood);
+      if(tags[b.kind])text(ctx,tags[b.kind],at,y+10*this.dot,this.dot,'#a99bd8');
+    }
     for(const s of this.ghosts){
       const [x,y]=this.screen(s.x,s.y),q=1-s.age/9,k=s.r*this.z/s.sprite.r*q;
       stamp(ctx,s.sprite,x,y-this.r*this.z*.5*(1-q),(s.flip?-k:k)*(2-q),k*q);
@@ -333,7 +397,7 @@ export class View{
   }
   // The menu of the run: what is edible is lit, the rest is still a shadow.
   ladder(g,y){
-    const {ctx,dot:d}=this,w=this.canvas.width,cell=Math.min(20*d,(w-6*d)/9),left=(w-cell*9)/2,k=g.tier;
+    const {ctx,dot:d}=this,w=this.canvas.width,cell=Math.min(20*d,(w-6*d)/9),left=(w-cell*9)/2,k=g.p.tier;
     const from=k?kinds[k].r:.8,to=k<MOON?kinds[k+1].r:1e9;
     const part=k<MOON?clamp(Math.log(Math.max(g.p.r,from)/from)/Math.log(to/from),0,1):1;
     ctx.globalAlpha=.82;
@@ -341,10 +405,10 @@ export class View{
     ctx.globalAlpha=1;
     for(let i=0;i<9;i++){
       const s=portrait(i,themeOf(g)),fit=Math.min(cell*.82/s.w,cell*.82/s.h),x=left+cell*(i+.5);
-      const eaten=i===KING?g.kingEaten:g.p.r>kinds[i].r||i<k;
+      const eaten=i===KING?g.p.bit:i===MOON?false:g.p.r>kinds[i].r||i<k;
       const hop=i===k&&this.banner?Math.abs(Math.sin(this.t*.2))*2*d:0;
       const bottom=y+d+cell*.94-hop;
-      stamp(ctx,s,x-(s.w/2-s.ox)*fit,bottom-(s.h-s.oy)*fit,fit,fit,eaten?'':'#5d5288',eaten&&i===k?d*.7:0,lime);
+      stamp(ctx,s,x-(s.w/2-s.ox)*fit,bottom-(s.h-s.oy)*fit,fit,fit,eaten?'':'#5d5288',eaten&&i===Math.min(k,MOUNTAIN)?d*.7:0,lime);
     }
     box(ctx,left,y+cell+2*d,cell*9,2*d,'#3b2f63');
     box(ctx,left,y+cell+2*d,cell*Math.min(9,k+.5+part),2*d,lime);
@@ -360,10 +424,12 @@ export class View{
     text(ctx,clock,cx-d,6.5*d,d*(late&&this.t%30<15?1.5:1.25),late?'#ff8f9c':cream,0);
     this.icons(false);
     let y=this.ladder(g,21*d);
-    for(const id in g.powers){
+    const rank=1+ranking(g).indexOf(p);
+    text(ctx,nth(rank)+' OF '+g.blobs.length,5*d,y,d,rank===1?gold:cream,0);
+    for(const id in p.powers){
       const s=art.relic(id),k=12*d/s.w,wide=44*d,x=w/2-wide/2;
       box(ctx,x+5*d,y+4*d,wide,5*d,ink);
-      box(ctx,x+6*d,y+5*d,(wide-2*d)*g.powers[id]/POWER,3*d,g.powers[id]<120&&this.t%12<6?'#ffffff':gold);
+      box(ctx,x+6*d,y+5*d,(wide-2*d)*p.powers[id]/POWER,3*d,p.powers[id]<120&&this.t%12<6?'#ffffff':gold);
       stamp(ctx,s,x,y+7*d+(s.oy-s.h/2)*k,k,k,'',d*.7,ink);
       y+=13*d;
     }
@@ -377,12 +443,12 @@ export class View{
       const s=b.sprite,k=26*d*pop/Math.max(s.w,s.h);
       stamp(ctx,s,w/2+(s.ox-s.w/2)*k,y+13*d+(s.oy-s.h/2)*k,k,k,'',d,'#ffffff');
       text(ctx,b.head,w/2,y+31*d,d*size*pop,gold);
-      text(ctx,b.line,w/2,y+49*d,d,cream);
+      this.fit(b.line,y+49*d,cream);
       ctx.globalAlpha=1;
     }
     if(ui.hint&&!b){
       const y=this.canvas.height*.76;
-      text(ctx,ui.touch?'DRAG TO STEER':'MOVE THE MOUSE OR USE THE ARROWS',w/2,y,d,cream);
+      text(ctx,ui.touch?'DRAG TO STEER':'MOUSE OR ARROWS TO STEER',w/2,y,d,cream);
       text(ctx,'EAT WHAT GLOWS GREEN',w/2,y+13*d,d,lime);
       text(ctx,'RUN FROM RED',w/2,y+26*d,d,'#ff8f9c');
     }
@@ -395,17 +461,39 @@ export class View{
       ctx.globalAlpha=1;
     }
   }
-  // Point to a relic or the King when they are out of sight.
+  // Point to a relic, the King, the moon and the nearest rival when they are out of sight.
   point(g){
-    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,top=48*d,pad=14*d;
-    for(const t of g.things){
-      if(t.kind!==RELIC&&t.kind!==KING)continue;
-      const [x,y]=this.screen(t.x,t.y);
-      if(x>0&&x<w&&y>top&&y<h+t.r*this.z*.8)continue;
-      const u=clamp(x,pad,w-pad),v=clamp(y,top+pad,h-pad),s=this.picture(t,g)[0],k=(16+2*Math.sin(this.t*.2))*d/Math.max(s.w,s.h);
-      box(ctx,u-11*d,v-11*d,22*d,22*d,t.kind===KING&&!canEat(g,t)?red:gold);
+    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,p=g.p,top=48*d,pad=14*d;
+    const mark=(t,color,paint,name)=>{
+      const [x,y]=this.screen(t.x,t.y),r=t.r*this.z;
+      if(x>-r*.5&&x<w+r*.5&&y>top-r*.4&&y<h+r*.6)return;
+      const u=clamp(x,pad,w-pad),v=clamp(y,top+pad,h-pad-(name?8*d:0)),n=Math.hypot(x-u,y-v)||1;
+      // Three dots lead the way.
+      for(let i=1;i<4;i++){
+        const s=(5-i)*d,o=(9+i*3)*d;
+        box(ctx,u+(x-u)/n*o-s/2,v+(y-v)/n*o-s/2,s,s,color);
+      }
+      box(ctx,u-11*d,v-11*d,22*d,22*d,color);
       box(ctx,u-10*d,v-10*d,20*d,20*d,ink);
-      stamp(ctx,s,u+(s.ox-s.w/2)*k,v+(s.oy-s.h/2)*k,k);
+      paint(u,v);
+      if(name)text(ctx,name,clamp(u,(measure(name)/2+2)*d,w-(measure(name)/2+2)*d),v+13*d,d,color);
+    };
+    let near;
+    for(const b of g.blobs)if(b!==p&&(!near||Math.hypot(b.x-p.x,b.y-p.y)<Math.hypot(near.x-p.x,near.y-p.y)))near=b;
+    if(near)mark(near,this.mood(p,near),(u,v)=>{
+      const [low,mid,high]=this.others[near.i].coat.map(c=>'#'+c.map(n=>n.toString(16).padStart(2,'0')).join(''));
+      box(ctx,u-7*d,v-3*d,14*d,9*d,low);box(ctx,u-5*d,v-6*d,10*d,10*d,mid);box(ctx,u-7*d,v-3*d,14*d,6*d,mid);box(ctx,u-4*d,v-5*d,5*d,2*d,high);
+      for(const o of [-4,1]){box(ctx,u+o*d,v-2*d,3*d,4*d,'#ffffff');box(ctx,u+(o+1)*d,v-d,d,2*d,ink);}
+    },near.name);
+    for(const t of g.things){
+      if(t.dead||t.kind!==KING&&(t.kind!==RELIC||t.prey&&t.prey!==p&&!minds(p,t)))continue;
+      if(t.kind===KING&&p.bit)continue;
+      const s=this.picture(t,g)[0],k=(16+2*Math.sin(this.t*.2))*d/Math.max(s.w,s.h);
+      mark(t,t.kind===KING&&!canEat(p,t)?red:gold,(u,v)=>stamp(ctx,s,u+(s.ox-s.w/2)*k,v+(s.oy-s.h/2)*k,k));
+    }
+    if(g.moon&&g.champ!==p){
+      const s=art.moon(),k=16*d/Math.max(s.w,s.h);
+      mark(g.moon,gold,(u,v)=>stamp(ctx,s,u+(s.ox-s.w/2)*k,v+(s.oy-s.h/2)*k,k));
     }
   }
   veil(alpha){
@@ -413,57 +501,104 @@ export class View{
     box(this.ctx,0,0,this.canvas.width,this.canvas.height,ink);
     this.ctx.globalAlpha=1;
   }
-  title(ui){
-    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,s=art.logo(),flat=w>h*1.2;
-    const k=Math.min(w*.9/s.w,h*(flat?.4:.34)/s.h),y=h*(flat?.08:.13)+Math.sin(this.t*.04)*d*1.5;
+  // One line in the middle, a bit smaller if the screen is narrow.
+  fit(words,y,color){
+    const {ctx,dot:d}=this,{width:w}=this.canvas;
+    text(ctx,words,w/2,y,Math.min(d,(w-6*d)/measure(words)),color);
+  }
+  logo(flat){
+    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,s=art.logo();
+    const k=Math.min(w*.9/s.w,h*(flat?.4:.34)/s.h),y=h*(flat?.06:.13)+Math.sin(this.t*.04)*d*1.5;
     this.veil(.42);
     stamp(ctx,s,w/2,y+s.oy*k,k);
-    text(ctx,'EAT THE OLD GAME. ALL OF IT.',w/2,y+s.h*k+7*d,d,cream);
-    const bw=92*d,bh=26*d,by=h*(flat?.62:.64);
-    this.button('start','Play',w/2-bw/2,by,bw,bh,ui.mode==='wait'?'...':'PLAY',true);
-    if(ui.best)text(ctx,'RECORD '+size(ui.best).toFixed(1)+' M',w/2,by+bh+11*d,d,gold);
+    return y+s.h*k;
+  }
+  title(ui){
+    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,flat=w>h*1.2,y=this.logo(flat);
+    this.fit('EAT YOUR FRIENDS. THEN THE MOON.',y+7*d,cream);
+    const bw=92*d,by=h*(flat?.58:.62);
+    this.button('start','Play',w/2-bw/2,by,bw,26*d,'PLAY',true);
+    this.button('invite','Invite: copy a link for a friend',w/2-bw/2,by+33*d,bw,17*d,'INVITE');
+    const note=ui.knock?ui.knock+' WAITS FOR YOU!':ui.invited?'PLAY TO JOIN YOUR FRIEND':'';
+    if(note)this.fit(note,by-12*d,lime);
+    if(ui.best)text(ctx,'RECORD '+size(ui.best).toFixed(1)+' M',w/2,by+57*d,d,gold);
     this.sound(w-18*d,3*d,15*d);
   }
-  paused(){
+  // Who is in, and how long it takes.
+  wait(ui){
+    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,flat=w>h*1.2,{lobby,host}=ui,dots='.'.repeat(1+Math.floor(this.t/20)%3);
+    let y=Math.max(this.logo(flat)+8*d,h*(flat?.46:.5));
+    if(host){
+      const left=Math.ceil(host.left-(ui.t-host.at)/60);
+      this.fit('NEXT ROUND WITH '+host.name,y,gold);
+      text(ctx,left>0?'STARTS WITHIN '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):'WAITING FOR '+host.name+dots,w/2,y+13*d,d,cream);
+      this.button('now','Play now without waiting',w/2-46*d,y+28*d,92*d,26*d,'PLAY NOW',true);
+      this.button('back','Back',w/2-46*d,y+61*d,92*d,17*d,'BACK');
+      return;
+    }
+    if(!lobby)return text(ctx,'JOINING'+dots,w/2,y,d,cream);
+    const left=Math.max(1,Math.ceil((lobby.until-ui.t)/60));
+    text(ctx,String(left),w/2,y,4*d,gold);
+    text(ctx,lobby.names.length>1?lobby.names.length+' PLAYERS ARE IN':'WAITING FOR OTHERS',w/2,y+34*d,d,cream);
+    lobby.names.forEach((name,i)=>text(ctx,name,w/2+(i%2?1:-1)*(lobby.names.length>1?40*d:0),y+(47+11*Math.floor(i/2))*d,d,lime));
+  }
+  paused(ui){
     const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,x=w/2-46*d;
     this.veil(.6);
     this.icons(true);
-    text(ctx,'PAUSED',w/2,h/2-52*d,3*d,cream);
-    this.button('resume','Resume',x,h/2-18*d,92*d,26*d,'RESUME',true);
-    this.button('leave','End this run',x,h/2+20*d,92*d,17*d,'END RUN');
+    text(ctx,ui.round?'TAKE A BREAK':'PAUSED',w/2,h/2-52*d,Math.min(3*d,(w-10*d)/measure('TAKE A BREAK')),cream);
+    if(ui.round)text(ctx,'THE OTHERS PLAY ON',w/2,h/2-28*d,d,'#ff8f9c');
+    this.button('resume','Resume',x,h/2-14*d,92*d,26*d,'RESUME',true);
+    this.button('leave','Leave this round',x,h/2+24*d,92*d,17*d,'LEAVE');
   }
   result(ui){
-    const {ctx,dot:d}=this,{g}=ui,{width:w,height:h}=this.canvas,won=g.over==='moon';
-    this.veil(Math.min(.72,(ui.t-ui.endedAt-60)*.03));
-    const list=kinds.map((kind,k)=>[k,g.ate[kind.id]]).filter(([,n])=>n);
-    const cols=w>h*1.2?9:Math.min(5,Math.max(1,list.length)),rows=Math.ceil(list.length/cols),cell=Math.min(34*d,(w-12*d)/cols);
-    const tall=(ui.reward?122:110)*d+rows*35*d;
+    const {ctx,dot:d}=this,{g}=ui,{width:w,height:h}=this.canvas,p=g.p,won=g.champ===p,flat=w>h*1.2;
+    this.veil(Math.min(.78,(ui.t-ui.endedAt-60)*.03));
+    const list=kinds.map((kind,k)=>[k,p.ate[kind.id]]).filter(([,n])=>n);
+    const cols=flat?9:Math.min(5,Math.max(1,list.length)),rows=Math.ceil(list.length/cols),cell=Math.min(34*d,(w-12*d)/cols);
+    const note=ui.reward||(ui.knock?ui.knock+' WAITS FOR YOU!':'');
+    const tall=(note?149:137)*d+rows*31*d-(flat?14*d:0);
     let y=Math.max(4*d,(h-tall)/2);
-    const head=won?'YOU ATE THE MOON!':'THE MOON GOT YOU';
-    text(ctx,head,w/2,y,d*Math.min(2,(w-10*d)/(measure(head)*d)),won?gold:'#ff8f9c');
-    text(ctx,size(g.top).toFixed(1)+' M',w/2,y+21*d,4*d,pink);
-    const fresh=ui.record&&this.t%40<28;
-    text(ctx,ui.record?'NEW RECORD!':'RECORD '+size(ui.best).toFixed(1)+' M',w/2,y+55*d,d,fresh?lime:gold);
-    y+=70*d;
+    const head=won?'YOU ATE THE MOON!':g.champ.name+' ATE THE MOON';
+    text(ctx,head,w/2,y,d*Math.min(2,(w-10*d)/(measure(head)*d)),won?gold:cream);
+    y+=19*d;
+    // My size next to the top 3 when there is room for it, or above.
+    const table=ranking(g),mine=table.indexOf(p),mx=flat?w/2-68*d:w/2,tx=flat?w/2+58*d:w/2;
+    const my=ui.record?'NEW RECORD!':'RECORD '+size(ui.best).toFixed(1)+' M';
+    text(ctx,size(p.r).toFixed(1)+' M',mx,y,3*d,pink);
+    text(ctx,nth(mine+1)+' - '+my,mx,y+25*d,d,ui.record&&this.t%40<28?lime:gold);
+    if(!flat)y+=37*d;
+    table.slice(0,3).forEach((b,i)=>{
+      const wide=66*d,row=y+i*11*d,color=b===p?pink:cream;
+      box(ctx,tx-wide-2*d,row-2*d,2*wide+4*d,10*d,b===p?'#4a2560':'#2b2147');
+      text(ctx,String(i+1),tx-wide+d,row,d,gold,0);
+      text(ctx,b===p?'YOU':b.name,tx-wide+10*d,row,d,color,0);
+      // Labels, so nobody mistakes the computer for a friend.
+      if(tags[b.kind])text(ctx,tags[b.kind],tx+32*d,row,d,'#a99bd8',1);
+      text(ctx,size(b.r).toFixed(1)+' M',tx+wide-d,row,d,color,1);
+    });
+    y+=flat?45*d:38*d;
     list.forEach(([k,n],i)=>{
       const row=Math.floor(i/cols),count=Math.min(cols,list.length-row*cols),x=w/2+(i%cols-(count-1)/2)*cell;
-      const s=portrait(k,themeOf(g)),fit=21*d/Math.max(s.w,s.h),q=clamp((ui.t-ui.endedAt-70-i*7)/8,0,1);
+      const s=portrait(k,themeOf(g)),fit=18*d/Math.max(s.w,s.h),q=clamp((ui.t-ui.endedAt-70-i*7)/8,0,1);
       if(!q)return;
-      stamp(ctx,s,x-(s.w/2-s.ox)*fit,y+row*35*d+21*d-(s.h-s.oy)*fit,fit*q,fit*(2-q),'',d*.7,cream);
-      text(ctx,String(n),x,y+row*35*d+24*d,d,cream);
+      stamp(ctx,s,x-(s.w/2-s.ox)*fit,y+row*31*d+18*d-(s.h-s.oy)*fit,fit*q,fit*(2-q),'',d*.7,cream);
+      text(ctx,String(n),x,y+row*31*d+20*d,d,cream);
     });
-    y+=rows*35*d+3*d;
-    if(ui.reward){text(ctx,ui.reward,w/2,y,d,lime);y+=12*d;}
-    this.button('again','Play again',w/2-46*d,y,92*d,26*d,'AGAIN',true);
+    y+=rows*31*d+3*d;
+    if(note){text(ctx,note,w/2,y,d,lime);y+=12*d;}
+    this.button('again','Play again',w/2-73*d,y,88*d,26*d,'AGAIN',true);
+    this.button('invite','Invite: copy a link for a friend',w/2+20*d,y,53*d,26*d,'INVITE');
   }
   draw(ui){
     this.ui=ui;
     this.buttons=[];
     this.scene(ui);
     if(ui.mode==='play')this.hud(ui);
-    if(ui.mode==='title'||ui.mode==='wait')this.title(ui);
-    if(ui.mode==='paused')this.paused();
+    if(ui.mode==='title')this.title(ui);
+    if(ui.mode==='wait')this.wait(ui);
+    if(ui.mode==='paused')this.paused(ui);
     if(ui.mode==='over'&&ui.t-ui.endedAt>60)this.result(ui);
-    if(ui.toast&&ui.t<ui.expires)text(this.ctx,ui.toast,this.canvas.width/2,this.canvas.height-14*this.dot,this.dot,lime);
+    if(ui.toast&&ui.t<ui.expires)this.fit(ui.toast,this.canvas.height-14*this.dot,lime);
   }
 }

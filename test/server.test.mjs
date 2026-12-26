@@ -1,116 +1,175 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,readdir} from 'node:fs/promises';
-import {Readable} from 'node:stream';
+import net from 'node:net';
+import {mkdtemp,readdir,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join as path} from 'node:path';
+import {once} from 'node:events';
 import {Server} from 'node:http';
-import {create,tick,HOUSE} from '../public/world.mjs';
 import {pilot} from '../public/pilot.mjs';
+import {Round} from '../public/link.mjs';
+import {HOUSE,KING} from '../public/world.mjs';
 
-// Inputs of a whole run that eats the King on this seed.
-function perform(seed){
-  for(const pace of [6,8,10,12,14,16,18]){
-    const g=create(seed),steer=pilot({pace}),inputs=[];
-    while(!g.over){const k=steer(g);inputs.push(k);tick(g,k);}
-    if(g.kingEaten)return inputs;
+const sleep=ms=>new Promise(done=>setTimeout(done,ms));
+async function until(check,ms=8000){
+  const end=performance.now()+ms;
+  while(!check()){
+    assert.ok(performance.now()<end,'waited too long for '+check);
+    await sleep(5);
   }
-  assert.fail('no winning run on seed '+seed);
 }
-test('HTTP and ballot contract, with rewards only for replayed runs',async t=>{
-  // Exercise the real request handler without opening a listening socket.
-  const calls=[],auth={player_id:'player',name:'Test',token:'session'};
-  let now=1000,server,ready,cooldown=false;
-  const startup=new Promise(done=>ready=done),tokenFile=new URL('../run.sh',import.meta.url);
-  const token=(await readFile(tokenFile,'utf8')).trim();
-  Object.assign(process.env,{SLOP_INTERNAL_TOKEN_FILE:tokenFile.pathname,SLOP_PLATFORM_URL:'http://platform',HOST:'127.0.0.1',PORT:'8092'});
-  t.mock.method(Date,'now',()=>now);
+// The real server on a real port, with a pretend platform and a clock that can run fast.
+test('HTTP, sockets and the ballot contract, with rewards for what the server saw',async t=>{
+  const calls=[],real=Date.now,begin=real(),zero=performance.now();
+  let speed=1,base=0,from=0,down=false,server,ready;
+  const elapsed=()=>performance.now()-zero,clock=()=>base+(elapsed()-from)*speed;
+  const hurry=n=>{base=clock();from=elapsed();speed=n;};
+  const startup=new Promise(done=>ready=done),folder=await mkdtemp(path(tmpdir(),'slop-')),tokenFile=path(folder,'token'),token='internal-token';
+  t.after(()=>rm(folder,{recursive:true}));
+  await writeFile(tokenFile,token+'\n');
+  Object.assign(process.env,{SLOP_INTERNAL_TOKEN_FILE:tokenFile,SLOP_PLATFORM_URL:'http://platform',HOST:'127.0.0.1',PORT:'0'});
+  t.mock.method(Date,'now',()=>begin+clock());
   t.mock.method(console,'log',()=>{});
-  t.mock.method(Server.prototype,'listen',function(port,host,listening){
-    server=this;
-    assert.deepEqual([port,host],[8092,'127.0.0.1']);
-    this.address=()=>({port});
-    listening();
-    return this;
-  });
+  t.mock.method(console,'warn',()=>{});
+  const listen=Server.prototype.listen,web=globalThis.fetch;
+  t.mock.method(Server.prototype,'listen',function(...args){server=this;return listen.apply(this,args);});
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     const path=url.slice('http://platform/internal/'.length),body=options.body&&JSON.parse(options.body);
     calls.push({path,body,options});
     if(path==='game/goal')ready();
-    if(path==='auth/ensure')return Response.json({auth,progress:{votes:0}});
-    if(path.startsWith('game/grant-'))return Response.json({granted:!cooldown,progress:{votes:1}});
+    if(down)throw Error('down');
+    if(path==='auth/ensure')return Response.json({auth:{player_id:body.player_id||'new',name:body.name||'Nobody',token:'session'},progress:{votes:0}});
+    if(path.startsWith('game/grant-'))return Response.json({granted:!body.player_id.startsWith('bob'),progress:{votes:1}});
     if(path.startsWith('player/'))return Response.json({found:true,progress:{votes:0}});
     return Response.json({ok:true});
   });
-  await import('../server.mjs');
+  const {hall}=await import('../server.mjs');
   await startup;
-  assert.equal(calls[0].body.goal,'Grow to house size → Vote · Eat the Slop King → Idea');
-  function request(url,body,type='application/json'){
-    const req=Readable.from(body?[JSON.stringify(body)]:[]);
-    Object.assign(req,{method:body?'POST':'GET',url,headers:{'content-type':type}});
-    return new Promise(done=>{
-      let status,headers;
-      server.emit('request',req,{
-        setHeader(){},writeHead(s,h){status=s;headers=h;},
-        end(data){done({status,type:headers['Content-Type'],data:headers['Content-Type']==='application/json'?JSON.parse(data):String(data)});}
-      });
-    });
-  }
-  assert.deepEqual((await request('/health')).data,{status:'ok',online_players:0});
-  assert.match((await request('/')).data,/src=".\/app.mjs"/);
+  const {port}=server.address(),site='http://127.0.0.1:'+port;
+  const lines=[];
+  t.after(()=>{for(const l of lines)l.ws.close();server.close();server.closeAllConnections();});
+  assert.equal(calls[0].body.goal,'Grow to house size → Vote · Bite the Slop King → Idea');
+  const get=async(path,options)=>{const res=await web(site+path,options);return {status:res.status,type:res.headers.get('content-type'),text:await res.text()};};
+  const online=async()=>JSON.parse((await get('/health')).text);
+  assert.deepEqual(await online(),{status:'ok',online_players:0});
+  assert.match((await get('/')).text,/src=".\/app.mjs"/);
   // Every module that a page would load is served, and nothing else.
   for(const file of await readdir(new URL('../public/',import.meta.url))){
-    const res=await request('/'+file);
+    const res=await get('/'+file);
     assert.equal(res.status,200,file);
     assert.match(res.type,file.endsWith('.mjs')?/javascript/:/html/);
-    for(const [,name] of res.data.matchAll(/from '\.\/([\w-]+\.mjs)'/g))assert.equal((await request('/'+name)).status,200,name);
+    for(const [,name] of res.text.matchAll(/from '\.\/([\w-]+\.mjs)'/g))assert.equal((await get('/'+name)).status,200,name);
   }
-  for(const path of ['/server.mjs','/../server.mjs','/nope'])assert.equal((await request(path)).status,404);
-  assert.equal((await request('/api/start',auth,'text/plain')).status,415);
-  assert.equal((await request('/api/start',{player_id:7})).status,400);
+  for(const path of ['/server.mjs','/rooms.mjs','/%2e%2e/server.mjs','/nope','/ws'])assert.equal((await get(path)).status,404);
 
-  const {data}=await request('/api/start',auth);
-  assert.ok(Number.isInteger(data.seed)&&data.seed>=0&&data.seed<=0xffffffff);
-  assert.deepEqual(data.auth,auth);
-  assert.equal((await request('/health')).data.online_players,1);
-  const input=(inputs,frame=0,key=data.key)=>request('/api/input',{frame,inputs,key});
-  assert.equal((await input([65])).status,400);
-  assert.equal((await input(['1'])).status,400);
-  assert.equal((await input(Array(3601).fill(0))).status,400);
-  assert.equal((await input([1],3)).status,409);
-  assert.equal((await input([1],0,'wrong')).status,401);
-  assert.equal((await input(Array(1000).fill(1))).status,409,'faster than time itself');
-
-  async function replay({key,seed}){
-    const inputs=perform(seed),rewards=[];
-    let progress;
-    for(let frame=0;frame<inputs.length;frame+=120){
-      now+=2000;
-      const batch=inputs.slice(frame,frame+120),res=await input(batch,frame,key);
-      assert.equal(res.status,200);
-      assert.equal(res.data.frame,frame+batch.length);
-      rewards.push(...res.data.rewards);
-      progress=res.data.progress??progress;
-    }
-    return {rewards,progress,inputs};
+  // A player: the real client side of a round over a real socket.
+  async function join(name,options={}){
+    const ws=new WebSocket('ws://127.0.0.1:'+port+'/ws'),me={ws,name,got:[],round:null,ticks:0,closed:null};
+    lines.push(me);
+    ws.onmessage=e=>{
+      const m=JSON.parse(e.data);
+      if(m.t==='start'){
+        me.round=new Round(m,k=>{if(ws.readyState===1)ws.send(JSON.stringify(k));});
+        me.began=clock();me.ticks=0;me.steer=pilot({pace:6,sight:11});
+      }else if(m.p)me.round?.apply(m);
+      else me.got.push(m);
+    };
+    ws.onclose=e=>{me.closed=e.code;};
+    me.say=m=>ws.send(JSON.stringify(m));
+    me.of=type=>me.got.filter(m=>m.t===type);
+    me.step=()=>{
+      if(!me.round||me.round.g.over||me.closed)return;
+      for(const due=Math.floor((clock()-me.began)*.06);me.ticks<due;me.ticks++)me.round.step(me.steer(me.round.g));
+    };
+    await once(ws,'open');
+    me.say({t:'hello',auth:{player_id:name.toLowerCase(),token:'old',name},...options});
+    return me;
   }
-  calls.length=0;
-  const first=await replay(data);
-  assert.deepEqual(first.rewards,['Vote','Idea']);
-  assert.equal((await input(first.inputs.slice(0,120))).status,409,'no replaying');
-  assert.equal((await request('/health')).data.online_players,0);
-  assert.deepEqual(calls.filter(c=>c.path.includes('grant-')).map(c=>[c.path,c.body]),[
-    ['game/grant-vote',{player_id:'player',reason:'house_size'}],['game/grant-proposal',{player_id:'player',reason:'boss_kill'}]
-  ]);
-  const progress=calls.filter(c=>c.path==='game/goal-progress').map(c=>c.body);
-  assert.deepEqual(progress.map(p=>p.current),[1,2,3,4,5,6,7]);
-  assert.ok(progress.every(p=>p.current<=p.target&&p.label));
-  assert.equal(progress[3].target,HOUSE);
+  // Eight at once on real sockets. One hangs up, one goes silent, one talks nonsense.
+  const eight=await Promise.all(Array.from({length:8},(_,i)=>join('P'+i)));
+  for(const me of eight)me.say({t:'play'});
+  await until(()=>eight.every(me=>me.round));
+  await until(()=>eight.every(me=>me.of('auth').length));
+  assert.deepEqual(eight[3].of('auth')[0].auth,{player_id:'p3',token:'session',name:'P3'});
+  assert.equal((await online()).online_players,8);
+  // Seats go by who came first, so look up how the first player sees another.
+  const seat=i=>eight[0].round.g.blobs[eight[i].round.g.p.i];
+  const runs=setInterval(()=>eight.forEach((me,i)=>i!==6&&me.step()),16);
+  t.after(()=>clearInterval(runs));
+  await sleep(1500);
+  eight[7].ws.close();
+  eight[5].say([1,99]);
+  await until(()=>eight[5].closed!==null);
+  await sleep(600);
+  assert.equal(seat(7).kind,'computer');
+  assert.ok(eight.slice(0,5).every(me=>!me.closed&&me.round.g.time>100&&me.round.pending.length<30));
+  assert.equal((await online()).online_players,6);
+  const [seen,self]=[seat(1),eight[1].round.g.p];
+  assert.ok(Math.hypot(seen.x-self.x,seen.y-self.y)<6*self.r,'seen where it is');
+  clearInterval(runs);
+  // The same player in a new tab takes over from the old one.
+  const tab=await join('P1');
+  await until(()=>eight[1].closed!==null);
+  assert.equal(eight[1].closed,4001);
+  assert.equal(tab.closed,null);
 
-  cooldown=true;
-  now+=1000;
-  const again=(await request('/api/start',auth)).data;
-  assert.equal((await input([1])).status,401,'an old session ends when a new one starts');
-  const second=await replay(again);
-  assert.deepEqual(second.rewards,[]);
-  assert.deepEqual(second.progress,{votes:1});
+  // Renames come from the platform, with its token only.
+  const rename=(body,key=token)=>get('/internal/rename',{method:'POST',headers:{'X-Internal-Token':key},body:JSON.stringify(body)});
+  assert.equal((await rename({player_id:'p2',name:'Eve'},'wrong')).status,403);
+  assert.equal((await rename({player_id:7})).status,400);
+  assert.equal((await rename({player_id:'p2',name:'Eve'})).status,200);
+  await until(()=>seat(2).name==='EVE');
+  for(const me of eight)me.ws.close();
+  await sleep(50);
+
+  // Nonsense on the line is hung up on, and hurts nobody else.
+  const upgrade='GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n';
+  for(const bytes of [[1,2,3,4],[129,5,1,2,3,4,5],[129,255,0,0,0,0,255,255,255,255],[129,131,0,0,0,0,123,123,123]]){
+    const raw=net.connect(port,'127.0.0.1');
+    let text='';
+    raw.on('data',d=>text+=d.toString('latin1'));
+    raw.on('error',()=>{});
+    raw.write(upgrade);
+    await until(()=>text.includes('s3pPLMBiTxaQ9kYGzzhZRbK+xOo='));
+    raw.write(Buffer.from(bytes));
+    await Promise.race([once(raw,'close'),sleep(2000).then(()=>assert.fail('still open'))]);
+  }
+
+  // The end of a round on a fast clock, for one player who can earn and one who has just done so.
+  const pair=await Promise.all(['Ann','Bob'].map(name=>join(name)));
+  for(const me of pair)me.say({t:'play'});
+  hurry(6);
+  await until(()=>pair.every(me=>me.round));
+  const [{g}]=hall.rooms;
+  g.time=95*60;
+  for(const p of g.blobs)if(p.kind==='player')Object.assign(p,{r:44,m:44*44});
+  const end=performance.now()+40000;
+  while(!pair.every(me=>me.round.g.over)){
+    assert.ok(performance.now()<end,'the round takes too long');
+    for(const me of pair)me.step();
+    await sleep(1);
+  }
+  hurry(1);
+  await sleep(80);
+  for(const me of pair){
+    const id=me.name.toLowerCase(),mine=calls.filter(c=>c.body?.player_id===id);
+    assert.ok(me.round.g.p.bit,'a run that bites the King');
+    assert.deepEqual(me.of('reward').flatMap(m=>m.rewards),id.startsWith('ann')?['Vote','Idea']:[]);
+    assert.deepEqual(me.of('reward').at(-1).progress,{votes:1});
+    assert.deepEqual(mine.filter(c=>c.path.includes('grant-')).map(c=>[c.path,c.body]),[
+      ['game/grant-vote',{player_id:id,reason:'house_size'}],['game/grant-proposal',{player_id:id,reason:'boss_kill'}]]);
+    const steps=mine.filter(c=>c.path==='game/goal-progress').map(c=>c.body);
+    assert.deepEqual(steps.map(p=>p.current),steps.map(p=>p.current).toSorted((a,b)=>a-b));
+    assert.ok(steps.every(p=>p.current<=p.target&&p.label));
+    assert.equal(steps[0].target,HOUSE);
+    assert.equal(steps.at(-1).current,KING);
+  }
   assert.ok(calls.every(c=>c.options.headers['X-Internal-Token']===token));
+
+  // Without the platform there is still a round, just no rewards.
+  down=true;
+  const guest=await join('Zed');
+  guest.say({t:'play'});
+  await until(()=>guest.round&&guest.of('guest').length);
+  assert.equal(guest.round.g.p.name,'ZED');
 });

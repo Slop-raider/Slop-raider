@@ -4,6 +4,9 @@ import {PX,TOP,FRONT,rgb,noise,makeCanvas} from './voxels.mjs';
 const W=28, D=26, TALL=17, RADIUS=10.5;
 const width=W*PX, height=D*TOP+TALL*FRONT, middle=TALL*FRONT+D*TOP/2;
 const [low,mid,high,shine,ink]=['b0278a','f24db4','ff8fd2','fff0fb','2a1040'].map(rgb);
+// Everyone else gets a colour of their own.
+export const coats=[['8f3a12','f08030','ffc070'],['1c6e78','35c0c8','a0f4f0'],['31409c','5f7cf0','b4c6ff'],['5a2a94','a066ee','dcb8ff'],
+  ['8a6410','eec22e','fff08a'],['5a5670','b4b2c8','f2f0ff'],['7a2c1c','c05a44','f0a088'],['14604c','2fae86','9af0cc']].map(c=>c.map(rgb));
 const hot=['c23a10','ff7a2a','ffc04a'].map(rgb),mail=['3b62c0','7fd8f5','d8fbff'].map(rgb);
 
 export class Blob{
@@ -14,10 +17,10 @@ export class Blob{
     this.heights=new Int8Array(W*D);
   }
   // look: where it faces. stretch: speed. squash: -1 flat to 1 tall. mouth: 0 to 1.
-  bake({t,look:[lx,ly],stretch,squash,mouth,blink,crown,white,power}){
+  bake({t,look:[lx,ly],stretch,squash,mouth,blink,crown,white,power,coat=[low,mid,high],line=ink}){
     const {heights,image:{data}}=this;
     data.fill(0);
-    const pal=power==='sauce'?hot:power==='mirror'?mail:[low,mid,high];
+    const pal=power==='sauce'?hot:power==='mirror'?mail:coat;
     const H=11*(1+squash),wide=1-squash*.28;
     const long=(1+stretch*.16)*wide,thin=(1-stretch*.1)*wide;
     for(let j=0;j<D;j++)for(let i=0;i<W;i++){
@@ -79,13 +82,15 @@ export class Blob{
       paint(x-15,y-10,30,9,gold);paint(x-15,y-3,30,3,deep);
       for(const o of [-15,-3,9]){paint(x+o-2,y-22,10,12,ink);paint(x+o,y-20,6,11,gold);paint(x+o+1,y-20,4,4,rgb('ff4d6a'));}
     }
-    // One dark line around it all.
-    const edge=[];
-    for(let y=1;y<height-1;y++)for(let x=1;x<width-1;x++){
-      const k=(y*width+x)*4+3;
-      if(!data[k]&&(data[k-4]||data[k+4]||data[k-width*4]||data[k+width*4]))edge.push(k-3);
+    // One line around it all: dark, or a warning.
+    for(let wide=line===ink?1:4;wide>0;wide--){
+      const edge=[];
+      for(let y=1;y<height-1;y++)for(let x=1;x<width-1;x++){
+        const k=(y*width+x)*4+3;
+        if(!data[k]&&(data[k-4]||data[k+4]||data[k-width*4]||data[k+width*4]))edge.push(k-3);
+      }
+      for(const k of edge){data[k]=line[0];data[k+1]=line[1];data[k+2]=line[2];data[k+3]=255;}
     }
-    for(const k of edge){data[k]=ink[0];data[k+1]=ink[1];data[k+2]=ink[2];data[k+3]=255;}
     this.ctx.putImageData(this.image,0,0);
   }
   draw(ctx,x,y,r){

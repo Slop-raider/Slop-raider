@@ -1,7 +1,8 @@
-import {create,tick,kinds,size,DIRS,HOUSE,KING} from './world.mjs';
+import {create,tick,kinds,size,ranking,DIRS,KING} from './world.mjs';
+import {Round} from './link.mjs';
 import {View,themeOf} from './render.mjs';
 import {warmUp} from './models.mjs';
-import {pilot} from './pilot.mjs';
+import {pilot,computers,temper} from './pilot.mjs';
 import {play,music,unlock,setMute,rest} from './sound.mjs';
 
 const main=document.querySelector('main'),canvas=document.querySelector('canvas'),status=document.querySelector('#status');
@@ -12,9 +13,10 @@ function save(key,value){
   try {localStorage.setItem(key,JSON.stringify(value));}catch{}
 }
 // The record is a radius. Scores from the old game don't count.
-const bestKey='slopraider_size_v1',muteKey='slopraider_muted',authKey='slopraider_auth_v1';
+const bestKey='slopraider_size_v1',muteKey='slopraider_muted',authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1';
 const ui={mode:'title',t:0,best:Number(read(bestKey,0))||0,mute:read(muteKey,false),touch:matchMedia('(pointer:coarse)').matches,
-  toast:'',expires:0,hover:'',down:'',stick:null,hint:false};
+  toast:'',expires:0,hover:'',down:'',stick:null,hint:false,
+  round:null,lobby:null,host:null,knock:'',invited:false,owed:0};
 setMute(ui.mute);
 const view=new View(canvas);
 
@@ -30,12 +32,9 @@ function resize(){
 resize();
 window.addEventListener('resize',resize);
 
+// --- The line to the server ---
+
 // Only normalized credentials are shared. Platform credentials stay on the server.
-async function post(path,data,wait=14000){
-  const res=await fetch('./api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(wait)});
-  if(!res.ok)throw Error('Game service '+res.status);
-  return res.json();
-}
 function sync({auth,progress}){
   if(auth){
     const {player_id,token,name}=auth,identity={player_id,token,name};
@@ -44,32 +43,113 @@ function sync({auth,progress}){
   }
   if(progress)try {window.parent?.SlopBallot?.syncProgress(progress);}catch{}
 }
-// The server replays every input, in order, and hands out the rewards.
-let run;
-async function flush(s,urgent=false){
-  if(!s||s.offline||!s.inputs.length)return;
-  s.urgent||=urgent;
-  if(s.busy)return;
-  s.busy=true;
+// My own invite code stays the same, so an old link keeps working.
+let myCode=read(codeKey,'');
+if(!/^[a-z0-9]{8}$/.test(myCode)){
+  myCode=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>'abcdefghjkmnpqrstuvwxyz23456789'[n%31]).join('');
+  save(codeKey,myCode);
+}
+// The link opens the site around the game, so look there.
+function joinCode(){
+  let hash='';
+  try{hash=window.parent.location.hash||'';}catch{}
+  const code=/[#&]join=([a-z0-9]{8})\b/.exec(hash||globalThis.location?.hash||'')?.[1];
+  return code===myCode?undefined:code;
+}
+ui.invited=!!joinCode();
+let line=null,heardAt=0,wanted=false,giveUp=0;
+function connect(){
+  if(line)return;
   try{
-    while(s.inputs.length>=120||s.urgent&&s.inputs.length){
-      s.urgent=false;
-      const inputs=s.inputs.splice(0,3600),data=await post('input',{key:s.key,frame:s.frame,inputs});
-      s.frame=data.frame;
-      sync(data);
-      for(const reward of data.rewards)if(s===run){
+    const url=new URL('/ws',location.href);
+    url.protocol=url.protocol==='https:'?'wss:':'ws:';
+    const socket=new WebSocket(url),{player_id='',token='',name=''}=read(authKey,{});
+    const mine=line={socket,todo:[{t:'hello',auth:{player_id,token,name},code:myCode}]};
+    socket.onopen=()=>{for(const m of mine.todo.splice(0))socket.send(JSON.stringify(m));};
+    socket.onmessage=e=>{if(line===mine)try{hear(JSON.parse(e.data));}catch(err){console.error('Message failed',err);}};
+    socket.onclose=e=>{
+      // Playing in another tab now. Two tabs shouldn't fight over the line.
+      if(e?.code===4001)wanted=false;
+      if(line===mine)hangUp();
+    };
+  }catch(err){
+    console.warn('No connection',err.message);
+    line=null;
+  }
+}
+function tell(message){
+  if(!line)return;
+  if(line.socket.readyState===1)line.socket.send(JSON.stringify(message));
+  else if(!Array.isArray(message))line.todo.push(message);
+}
+function hangUp(){
+  const old=line;
+  line=null;
+  try{old?.socket.close();}catch{}
+  if(ui.round){
+    // The world goes on right where it was.
+    const {round}=ui;
+    ui.round=null;
+    if(!ui.g.over){
+      round.alone(()=>temper());
+      notify('CONNECTION LOST. YOU PLAY ALONE');
+    }
+  }else if(ui.mode==='wait')alone();
+  // Friends with my link should find me here.
+  if(wanted&&old)setTimeout(connect,3000);
+}
+function hear(m){
+  heardAt=performance.now();
+  if(m.p)return ui.round?.apply(m);
+  switch(m.t){
+    case 'auth':return sync(m);
+    case 'reward':
+      sync(m);
+      for(const reward of m.rewards){
         const words='+1 '+reward.toUpperCase()+' EARNED';
         ui.reward=ui.reward?'+1 VOTE AND +1 IDEA EARNED':words;
         notify(words);
         play.reward();
       }
-    }
-  }catch(err){
-    console.warn('Ballot connection lost',err.message);
-    s.offline=true;
-    s.inputs=[];
-    if(s===run)notify('OFFLINE. NO BALLOT REWARDS');
-  }finally{s.busy=false;}
+      return;
+    case 'lobby':
+      if(ui.mode!=='wait')return;
+      if(m.names.length>(ui.lobby?.names.length||1))play.tap();
+      ui.host=null;
+      ui.lobby={names:m.names,until:ui.t+m.ms*.06};
+      giveUp=ui.lobby.until+240;
+      return;
+    case 'wait':
+      if(ui.mode!=='wait')return;
+      ui.host={name:m.name,left:m.left,at:ui.t};
+      giveUp=Infinity;
+      return;
+    case 'knock':ui.knock=m.name;notify(m.name+' WAITS FOR YOUR NEXT ROUND');return;
+    case 'guest':ui.guest=true;if(ui.round)notify('OFFLINE. NO BALLOT REWARDS');return;
+    case 'full':if(ui.mode==='wait')alone();return;
+    case 'start':
+      if(ui.mode!=='wait')return tell({t:'leave'});
+      begin(new Round(m,tell,effect));
+  }
+}
+async function invite(){
+  const link='https://slopraider.com/#join='+myCode;
+  wanted=true;
+  connect();
+  try{await navigator.clipboard.writeText(link);}catch{
+    // Older browsers only copy what is selected.
+    try{
+      const box=document.createElement('textarea');
+      box.value=link;
+      box.style.cssText='position:fixed;opacity:0;user-select:text;-webkit-user-select:text';
+      document.body.appendChild(box);
+      box.select();
+      const copied=document.execCommand('copy');
+      box.remove();
+      if(!copied)throw Error('Not copied');
+    }catch{window.prompt?.('Send this link to a friend:',link);return;}
+  }
+  notify('LINK COPIED. SEND IT TO A FRIEND');
 }
 function notify(words){
   ui.toast=words;
@@ -78,10 +158,15 @@ function notify(words){
 }
 
 let steer;
+const crowd=n=>[{name:'YOU'},...computers(n)].map((c,seat)=>({...c,seat}));
+const anySeed=()=>Math.floor(Math.random()*4294967296);
 function demo(){
-  ui.g=create(Math.floor(Math.random()*4294967296));
+  ui.g=create(anySeed(),crowd(3));
   // Big enough to have some fun with.
-  ui.g.p.m=9;ui.g.p.r=3;ui.g.top=3;ui.g.tier=2;
+  ui.g.blobs.forEach((p,i)=>{
+    const r=[3,3.6,2.4,1.8][i];
+    Object.assign(p,{m:r*r,r,top:r,tier:2,brain:temper()});
+  });
   steer=pilot({pace:12});
   view.watch(ui.g);
 }
@@ -92,66 +177,81 @@ function mode(next){
   ui.hover=ui.down='';
   status.textContent={title:'Slop Raider',wait:'Starting',play:'Playing',paused:'Paused'}[next]??status.textContent;
 }
-async function start(){
-  if(ui.mode==='wait')return;
+function start(now){
+  if(ui.mode==='wait'&&!now)return;
   mode('wait');
   play.start();
   window.focus();
-  const s=run={frame:0,inputs:[]};
-  let seed=Math.floor(Math.random()*4294967296);
-  try{
-    // Every world comes from the server's seed, so ask for it first.
-    const data=await post('start',read(authKey,{}),7000);
-    sync(data);
-    s.key=data.key;
-    seed=data.seed;
-  }catch(err){
-    console.warn('Local play',err.message);
-    s.offline=true;
-  }
-  if(s!==run)return;
-  Object.assign(ui,{g:create(seed),hint:true,reward:'',record:false,hold:0});
-  view.watch(ui.g);
-  warm=warmUp(themeOf(ui.g));
+  Object.assign(ui,{lobby:null,host:null,round:null,reward:'',guest:false});
+  giveUp=ui.t+270;
+  connect();
+  if(!line)return alone();
+  tell({t:'play',join:now?undefined:joinCode()});
+}
+function begin(round,g=round.g){
+  Object.assign(ui,{round,g,hint:true,record:false,hold:0,owed:0,knock:'',lobby:null,host:null});
+  heardAt=performance.now();
+  view.watch(g);
+  warm=warmUp(themeOf(g));
   held.clear();
   mode('play');
-  if(s.offline)notify('OFFLINE. NO BALLOT REWARDS');
+  if(ui.guest)notify('OFFLINE. NO BALLOT REWARDS');
 }
-function effect(type,x){
-  const {g}=ui;
-  view.effect(type,x,g);
-  if(ui.mode==='title')return;
-  const share=x?.r/g.p.r;
+// Without a server there are only computer blobs to eat.
+function alone(){
+  tell({t:'leave'});
+  const g=create(anySeed(),crowd(4));
+  for(const p of g.blobs)if(p!==g.p)p.brain=temper();
+  begin(null,g);
+  notify('OFFLINE. NO BALLOT REWARDS');
+}
+let spotted=-99;
+function effect(type,x,p=ui.g.p){
+  const {g}=ui,mine=p===g.p;
+  view.effect(type,x,g,p);
+  if(ui.mode==='title'||ui.mode==='wait')return;
+  const buzz=n=>{try {navigator.vibrate?.(n);}catch{}};
+  if(type==='bite'){
+    if(x===g.p){play.bite(1);ui.hold=4;buzz(12);}
+    else if(mine){play.hurt();ui.hold=5;buzz(60);status.textContent=x.name+' bit you';}
+    return;
+  }
+  if(!mine){
+    if(type==='feast'||type==='over')play.feast();
+    return;
+  }
+  const share=x?.r/p.r;
   switch(type){
     case 'eat':
       play.bite(share);
       if(share>.6){
         ui.hold=Math.max(ui.hold,share>.8?4:2);
-        try {navigator.vibrate?.(12);}catch{}
+        buzz(12);
       }
       break;
-    case 'hurt':play.hurt();ui.hold=5;try {navigator.vibrate?.(60);}catch{}break;
+    case 'hurt':play.hurt();ui.hold=5;buzz(60);break;
     case 'tier':
       play.tier();
       status.textContent='You can eat '+kinds[x].plural.toLowerCase();
-      if(x===HOUSE)flush(run,true);
       break;
     case 'feast':play.feast();ui.hold=16;break;
-    case 'over':
-      if(x==='flat')play.flat();else play.feast();
+    case 'over':play.feast();break;
+    case 'spot':
+      if(ui.t-spotted>40){spotted=ui.t;play.spot();}
       break;
     default:play[type]?.();
   }
 }
 function finish(){
-  const {g}=ui;
-  flush(run,true);
-  ui.record=g.top>ui.best;
-  if(ui.record){ui.best=g.top;save(bestKey,ui.best);}
+  const {g}=ui,{p}=g,table=ranking(g);
+  ui.round=null;
+  ui.record=p.top>ui.best;
+  if(ui.record){ui.best=p.top;save(bestKey,ui.best);}
   ui.endedAt=ui.t;
   mode('over');
-  status.textContent=(g.over==='moon'?'You ate the moon. ':'The moon got you. ')+size(g.top).toFixed(1)+' metres. '+
-    kinds.filter(k=>g.ate[k.id]).map(k=>g.ate[k.id]+' '+k.plural.toLowerCase()).join(', ');
+  status.textContent=(g.champ===p?'You ate the moon. ':g.champ.name+' ate the moon. ')+size(p.r).toFixed(1)+' metres. '+
+    'Top 3: '+table.slice(0,3).map(b=>b===p?'you':b.name).join(', ')+'. You ate '+
+    kinds.filter(k=>p.ate[k.id]).map(k=>p.ate[k.id]+' '+k.plural.toLowerCase()).join(', ');
 }
 
 // Steer with the mouse, the arrows or one thumb.
@@ -180,12 +280,15 @@ function activate(id){
   if(id!=='sound')play.tap();
   if(id==='start')start();
   if(id==='again'&&ui.t-ui.endedAt>75)start();
+  if(id==='now')start(true);
+  if(id==='invite')invite();
+  if(id==='back'){tell({t:'leave'});mode('title');}
   if(id==='pause'){
-    if(ui.mode==='play'){mode('paused');flush(run,true);rest();}
+    if(ui.mode==='play'){mode('paused');rest();}
     else if(ui.mode==='paused')mode('play');
   }
   if(id==='resume')mode('play');
-  if(id==='leave'){flush(run,true);demo();mode('title');}
+  if(id==='leave'){tell({t:'leave'});ui.round=null;demo();mode('title');}
   if(id==='sound'){ui.mute=!ui.mute;save(muteKey,ui.mute);setMute(ui.mute);play.tap();}
 }
 const primary={title:'start',over:'again',paused:'resume'};
@@ -208,7 +311,8 @@ function away(){
   rest();
 }
 window.addEventListener('blur',away);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)away();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)away();else heardAt=performance.now();});
+try{window.parent.addEventListener('hashchange',()=>{ui.invited=!!joinCode();});}catch{}
 const spot=e=>({x:e.clientX*canvas.width/innerWidth,y:e.clientY*canvas.height/innerHeight});
 window.addEventListener('pointerdown',e=>{
   unlock();
@@ -262,23 +366,29 @@ function step(){
   ui.t++;
   const {g}=ui;
   if(ui.mode==='title'||ui.mode==='wait'){
-    tick(g,steer(g),effect);
+    tick(g,steer?.(g)||0,effect);
     if(g.over)demo();
     else view.step(g);
-  }else if(ui.mode==='play'){
-    // Freeze for a moment on a big bite, so that it lands.
-    if(ui.hold>0){ui.hold--;return;}
-    const k=direction();
-    tick(g,k,effect);
-    view.step(g);
-    if(g.time>420)ui.hint=false;
-    if(!run.offline){
-      run.inputs.push(k);
-      if(run.inputs.length>=120||g.kingEaten&&!run.fed)flush(run,g.kingEaten&&!run.fed);
-      run.fed=g.kingEaten;
+    // Too slow to wait for. Perhaps the next round.
+    if(ui.mode==='wait'&&ui.t>giveUp)hangUp();
+  }else if(ui.mode==='play'||ui.mode==='paused'&&ui.round){
+    // Freeze for a moment on a big bite, so that it lands. The server doesn't, so catch up.
+    if(ui.hold>0){
+      ui.hold--;
+      if(!ui.round)return;
+      if(ui.owed<5){ui.owed++;return;}
     }
-    if(g.over)finish();
+    advance();
+    if(ui.owed>0&&ui.g===g&&!g.over){ui.owed--;advance();}
+    if(ui.round&&performance.now()-heardAt>4000)hangUp();
   }else if(ui.mode==='over')view.step(g);
+}
+function advance(){
+  const {g}=ui,k=ui.mode==='play'?direction():0;
+  if(g.over)return;
+  if(ui.round)ui.round.step(k);else tick(g,k,effect);
+  view.step(g);
+  if(g.time>420)ui.hint=false;
 }
 demo();
 warm=warmUp(themeOf(ui.g));
@@ -290,12 +400,14 @@ function frame(now){
     previous=now;
     // Count display frames as whole ticks when they nearly are, to avoid judder.
     if(Math.abs(dt-1000/60)<2.5)dt=1000/60;
-    elapsed+=Math.min(100,dt);
+    // Together the clock doesn't wait for a slow phone.
+    elapsed+=Math.min(ui.round?300:100,dt);
     while(elapsed>=1000/60-.01){elapsed-=1000/60;step();}
+    if(ui.g.over&&(ui.mode==='play'||ui.mode==='paused'))finish();
     warm.next();
     view.draw(ui);
     updateButtons();
-    if(ui.mode==='play')music(Math.min(ui.g.tier,KING),!!ui.g.king||!!ui.g.moon);
+    if(ui.mode==='play')music(Math.min(ui.g.p.tier,KING),!!ui.g.king||!!ui.g.moon);
     // Two seconds of dropped frames cost a quarter of the resolution.
     if(ui.mode==='play'&&dt<100){
       frames++;
