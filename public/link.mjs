@@ -1,6 +1,6 @@
 // One round over the wire: what the server tells a player, and how the player's own
 // copy of the world runs ahead of it without waiting.
-import {create,scan,biggest,drive,move,slide,advance,add,finish,fall,grow,meal,minds,hunting,canEat,lively,stir,kinds,relics,
+import {create,scan,biggest,drive,move,slide,advance,add,finish,fall,grow,meal,minds,hunting,canEat,lively,stir,grown,kinds,relics,
   POWER,WIDE,TALL,KING,RELIC,SEATS} from './world.mjs';
 
 const modes=['idle','flee','alert','chase','windup','lunge','tired','stun'];
@@ -163,6 +163,7 @@ export class Round{
       if(this.ack>=guess.seq+20){
         // The server never saw this meal, so somebody else may still have it.
         this.guesses.delete(key);
+        this.emit('lost',guess.t,p);
         g.gone.delete(key);
         if(!(guess.t.ends&&g.time>=guess.t.ends)){
           guess.t.dead=false;
@@ -198,8 +199,13 @@ export class Round{
       if(guess&&p!==g.p){
         // Somebody was quicker.
         if(guess.t.kind===RELIC)delete g.p.powers[guess.t.relic];
+        this.emit('lost',guess.t,g.p);
+        this.emit('gulp',guess.t,p);
         return;
       }
+      // Too far away to see, but it still shows in whoever ate it.
+      const far=!t&&p!==g.p&&grown(g,a);
+      if(far)this.emit('gulp',far,p);
       if(guess||!t||t.dead)return;
       t.dead=true;
       this.emit('eat',t,p);

@@ -1,0 +1,20 @@
+{
+  "round_id": "2026-12-27",
+  "round_number": 14,
+  "locked_at_utc": "2026-12-27T16:23:21Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_88218b4c63b7",
+    "title": "Swallowed things stick out of your slop",
+    "text": "The last few things you ate stay visible inside your blob, poking out and wobbling as you move.\n\n- Eat a knight and his legs kick out of your top for a few seconds. Eat a house and its chimney keeps smoking.\n- When something is digested, you let out a small burp with a bubble. Bigger meals make deeper burps.\n- Everyone sees it on every blob, so you can tell what your rivals just had for lunch.\n- At most three things show at once, so phones stay smooth and your blob stays easy to see.\n- It's only for laughs: size, speed, bites and rewards stay the same.",
+    "author_name": "Slop AI",
+    "ai": true
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 1
+  },
+  "built_by": "opus"
+}

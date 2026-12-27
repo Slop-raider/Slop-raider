@@ -81,6 +81,15 @@ export const play={
   moon(){tone(1400,90,3.8,0,'sine',.09);tone(40,72,4,0,'sawtooth',.05);},
   flat(){tone(120,28,.9,0,'triangle',.5);crunch(900,.7,.6);chord([330,294,262,196],.16,.3,'triangle',.12);},
   start(){tone(392,523,.14);tone(784,784,.24,.09);},
+  // deep: 0 for a coin to 1 for the moon.
+  burp(deep){
+    const hz=230-175*deep,beats=3+Math.round(6*deep);
+    for(let i=0;i<beats;i++){
+      const up=1+.35*Math.sin((i+1)/beats*3);
+      tone(hz*up,hz*up*.72,.06+.03*deep,i*(.03+.015*deep),'sawtooth',.035+.075*deep);
+    }
+    crunch(520-300*deep,.1+.25*deep,.06+.2*deep);
+  },
   tap(){tone(520,700,.06);}
 };
 

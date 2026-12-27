@@ -139,7 +139,8 @@ test('HTTP, sockets and the ballot contract, with rewards for what the server sa
   const pair=await Promise.all(['Ann','Bob'].map(name=>join(name)));
   for(const me of pair)me.say({t:'play'});
   hurry(6);
-  await until(()=>pair.every(me=>me.round));
+  // The first report comes with the login, so nobody may grow before that.
+  await until(()=>pair.every(me=>me.round&&me.of('auth').length));
   assert.equal(hall.rooms.size,1);
   const [{g}]=hall.rooms;
   g.time=95*60;

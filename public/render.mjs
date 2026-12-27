@@ -1,8 +1,9 @@
 import {scan,kinds,relics,size,canEat,canBite,minds,plenty,hunting,ranking,heading,BITE,POWER,MOONFALL,FALL,LEAP,WIDE,TALL,
   COIN,SLIME,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,MOON,RELIC,GLOB} from './world.mjs';
 import {Blob,coats} from './blob.mjs';
+import {Belly,depth,height} from './belly.mjs';
 import {Ground} from './ground.mjs';
-import {art,TURNS} from './models.mjs';
+import {art,TURNS,CHIMNEY} from './models.mjs';
 import {mix,rgb,stamp} from './voxels.mjs';
 import {text,measure} from './text.mjs';
 
@@ -18,6 +19,7 @@ const nth=n=>n+(['ST','ND','RD'][n-1]||'TH');
 const edges={[lime]:rgb('9cf02a'),[red]:rgb('ff2a3c')};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const box=(ctx,x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));};
+const hex=c=>'#'+c.map(n=>n.toString(16).padStart(2,'0')).join('');
 export const themeOf=g=>g.seed%4;
 
 // The picture of a thing on the ladder, and in the list at the end.
@@ -27,6 +29,8 @@ const portrait=(k,theme)=>[()=>art.coin(0),()=>art.slime(0),()=>art.chest(false)
 export class View{
   blob=new Blob();
   others=Array.from({length:8},()=>({blob:new Blob()}));
+  // Told whenever a blob burps, and how deep from 0 to 1.
+  burped=()=>{};
   constructor(canvas){
     this.canvas=canvas;
     this.ctx=canvas.getContext('2d',{alpha:false});
@@ -35,7 +39,8 @@ export class View{
   // Point the camera at a new world.
   watch(g){
     Object.assign(this,{ground:new Ground(themeOf(g),g.seed),x:g.p.x,y:g.p.y,r:g.p.r,spring:0,bounce:0,mouth:0,look:[0,1],
-      cut:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],trail:[],shake:0,white:0,t:0,banner:null});
+      cut:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],trail:[],shake:0,white:0,t:0,banner:null,
+      bellies:Array.from({length:8},()=>new Belly()),burps:[]});
     this.others.forEach((o,i)=>Object.assign(o,{look:[0,1],spring:0,baked:false,coat:coats[i]}));
   }
   resize(){
@@ -53,6 +58,12 @@ export class View{
     if(type==='in'){
       this.banner={head:'YOU ARE IN!',line:'YOU TOOK OVER '+x,sprite:art.glob(),age:0};
       return;
+    }
+    if(type==='lost')return this.bellies[who.i].lose(x.key);
+    if(type==='eat'||type==='gulp'){
+      const out=this.bellies[who.i].eat(x,who);
+      if(out)this.burp(who,out);
+      if(type==='gulp')return;
     }
     if(type==='bite'){
       this.burst({x:who.x,y:who.y,r:who.r,kind:GLOB},16,who.r*.09);
@@ -76,6 +87,7 @@ export class View{
       // Everybody watches the winner.
       this.shake=1.6;
       if(who===p){this.mouth=1;this.bounce=1;}
+      this.bellies[x.i].eat({kind:MOON,r:kinds[MOON].r},x);
       const at=x.r*.16;
       this.burst({...x,kind:MOON},70,at);
       for(const kind of [COIN,RELIC,SLIME])this.burst({...x,kind},22,at);
@@ -122,6 +134,14 @@ export class View{
         vz:v*(.8+Math.random()*1.4),fall:v*.075,size:v*(.9+Math.random()*1.3),color:colors[i%colors.length],life:26+Math.random()*24});
     }
   }
+  burp(b,meal){
+    const mine=b===this.mine,deep=depth(meal.r),[lx,ly]=this.facing(b);
+    if(mine){this.mouth=Math.max(this.mouth,.5+.5*deep);this.bounce+=.03+.09*deep;}
+    this.burps.push({x:b.x+lx*b.r*.8,y:b.y+ly*b.r*.8,z:b.r*.5,vx:b.vx*.5+lx*b.r*.012,vy:b.vy*.5+ly*b.r*.012,up:b.r*.022,
+      r:b.r*(.13+.17*deep),age:0});
+    this.burped(b,deep);
+  }
+  facing(b){return b===this.mine?this.look:this.others[b.i].look;}
   dust(p){
     for(let i=0;i<14;i++){
       const a=i*.449;
@@ -146,6 +166,13 @@ export class View{
       const o=this.others[b.i],[u,v]=heading[b.way],[a,c]=o.look,n=Math.hypot(a+(u-a)*.2,c+(v-c)*.2)||1;
       o.look=[(a+(u-a)*.2)/n,(c+(v-c)*.2)/n];
     }
+    this.mine=p;
+    for(const b of g.blobs){
+      const meal=this.bellies[b.i].step(b);
+      if(meal)this.burp(b,meal);
+    }
+    for(const s of this.burps){s.age++;s.x+=s.vx;s.y+=s.vy;s.z+=s.up;s.vx*=.94;s.vy*=.94;}
+    this.burps=this.burps.filter(s=>s.age<52);
     // Open wide when something tasty is in front.
     let near=0;
     for(const t of g.things)if(t.r>p.r*.25&&canEat(p,t)){
@@ -257,6 +284,59 @@ export class View{
       box(this.ctx,x+Math.cos(a)*r*.6-s/2,y+Math.sin(a)*r*.16-s/2,s,s,gold);
     }
   }
+  // The last meals of a blob that was just drawn at (x, y).
+  swallowed(g,b,blob,x,y,r){
+    const {ctx,t}=this,belly=this.bellies[b.i];
+    if(!belly.list.length)return;
+    const [lx,ly]=this.facing(b),lean=clamp(belly.lean*.3,-.6,.6),low=hex(blob.pal[0]);
+    // Behind the face, side by side.
+    const all=belly.list.map(m=>{
+      const a=[0,-.9,.9][m.slot],cos=Math.cos(a),sin=Math.sin(a);
+      return {m,at:blob.at(-(lx*cos-ly*sin)*.72,-(ly*cos+lx*sin)*.72,x,y,r)};
+    }).sort((a,b)=>a.at[1]-b.at[1]);
+    for(const {m,at:[u,v]} of all){
+      const up=height(m),beat=t*.17+m.slot*2+b.i;
+      if(up<=0)continue;
+      const s=art.rest(m.kind,themeOf(g),m.royal?3:m.kind===SLIME?m.look%3:m.look,m.kind===KNIGHT?[-1,0,1,0][Math.floor(t/5+m.slot)&3]:0);
+      const k=m.size*r/s.r,sy=k*up*(1+.07*Math.sin(beat)),c=lean+.09*Math.sin(beat*.8),w=(s.w-4)*k*.5;
+      // It leans over from the foot up.
+      ctx.setTransform(1,0,c,1,u,v);
+      stamp(ctx,s,0,0,k,sy);
+      ctx.setTransform(1,0,0,1,0,0);
+      // The slop closes around it.
+      const rim=r*.055,foot=v+(s.h-s.oy)*sy;
+      box(ctx,u-w*.8,foot-rim*1.2,w*1.6,rim,low);
+      if(m.kind===HOUSE&&up>.6){
+        const [cx,cy]=CHIMNEY,alpha=ctx.globalAlpha;
+        for(let i=0;i<3;i++){
+          const q=(t*.016+i/3)%1,z=r*(.09+.13*q),h=cy*sy-q*r*.75;
+          ctx.globalAlpha=alpha*.8*(1-q);
+          box(ctx,u+cx*k+c*cy*sy-belly.lean*q*r*.4+Math.sin(q*6+i)*r*.05-z/2,v+h-z/2,z,z,'#efeaf6');
+        }
+        ctx.globalAlpha=alpha;
+      }
+    }
+    blob.crowned(ctx,x,y,r);
+  }
+  bubble(s){
+    const {ctx}=this,[x,y0]=this.screen(s.x,s.y),y=y0-s.z*this.z*.6,r=s.r*this.z*Math.min(1,.3+s.age/12),w=this.canvas.width,h=this.canvas.height;
+    if(r<1||x<-r*2||y<-r*2||x>w+r*2||y>h+r*2)return;
+    const e=Math.max(1,r*.18);
+    if(s.age>45){
+      // Pop!
+      const o=r*(1+(s.age-45)*.12);
+      for(let i=0;i<8;i++)box(ctx,x+Math.cos(i*.785)*o-e/2,y+Math.sin(i*.785)*o-e/2,e,e,'#f4ffd0');
+      return;
+    }
+    ctx.globalAlpha=.35;
+    box(ctx,x-r*.7,y-r,r*1.4,r*2,lime);box(ctx,x-r,y-r*.7,r*.3,r*1.4,lime);box(ctx,x+r*.7,y-r*.7,r*.3,r*1.4,lime);
+    ctx.globalAlpha=.95;
+    for(const o of [-1,1]){
+      box(ctx,x-r*.7,y+o*r-e/2,r*1.4,e,'#f4ffd0');box(ctx,x+o*r-e/2,y-r*.7,e,r*1.4,'#f4ffd0');
+    }
+    box(ctx,x-r*.5,y-r*.55,r*.4,r*.3,'#ffffff');
+    ctx.globalAlpha=1;
+  }
   slop(g){
     const {ctx,z}=this,p=g.p,[x,y]=this.screen(p.x,p.y),r=p.r*z,{powers}=p;
     this.shadow(x+r*.1,y+r*.1,r*(p.leap?.75:1.04),p.leap?.2:.3);
@@ -276,7 +356,9 @@ export class View{
     swing(true);
     // Blink while nothing can hurt it.
     if(p.safe&&!this.white&&this.t%8<3)ctx.globalAlpha=.55;
-    this.blob.draw(ctx,x,y-p.z*z*.6,r*(1+Math.abs(this.spring)*.1));
+    const puffed=r*(1+Math.abs(this.spring)*.1);
+    this.blob.draw(ctx,x,y-p.z*z*.6,puffed);
+    this.swallowed(g,p,this.blob,x,y-p.z*z*.6,puffed);
     ctx.globalAlpha=1;
     swing(false);
   }
@@ -305,7 +387,9 @@ export class View{
     // See through a giant that hides the slop.
     const [px,py]=this.screen(g.p.x,g.p.y);
     if(b.y>g.p.y&&Math.abs(x-px)<r&&y-r<py&&r>g.p.r*z*1.5)ctx.globalAlpha=.6;
-    o.blob.draw(ctx,x,y-hop,r*(1+.03*Math.sin(this.t*.13+b.i)));
+    const puffed=r*(1+.03*Math.sin(this.t*.13+b.i));
+    o.blob.draw(ctx,x,y-hop,puffed);
+    this.swallowed(g,b,o.blob,x,y-hop,puffed);
     ctx.globalAlpha=1;
     if(powers.fang)this.blades(g,x,y,r,false);
     if(!this.names||x<0||x>w||y<50*d||y>h+r*.5)return;
@@ -354,6 +438,7 @@ export class View{
       const [x,y]=this.screen(s.x,s.y),q=1-s.age/9,k=s.r*this.z/s.sprite.r*q;
       stamp(ctx,s.sprite,x,y-this.r*this.z*.5*(1-q),(s.flip?-k:k)*(2-q),k*q);
     }
+    for(const s of this.burps)this.bubble(s);
     if(g.moon)this.moon(g);
     for(const b of this.bits){
       const [x,y]=this.screen(b.x,b.y),s=Math.max(1,b.size*this.z*Math.min(1,b.life/12)),top=y-b.z*this.z*.6;
@@ -491,7 +576,7 @@ export class View{
     let near;
     for(const b of g.blobs)if(b!==p&&(!near||Math.hypot(b.x-p.x,b.y-p.y)<Math.hypot(near.x-p.x,near.y-p.y)))near=b;
     if(near)mark(near,this.mood(p,near),(u,v)=>{
-      const [low,mid,high]=this.others[near.i].coat.map(c=>'#'+c.map(n=>n.toString(16).padStart(2,'0')).join(''));
+      const [low,mid,high]=this.others[near.i].coat.map(hex);
       box(ctx,u-7*d,v-3*d,14*d,9*d,low);box(ctx,u-5*d,v-6*d,10*d,10*d,mid);box(ctx,u-7*d,v-3*d,14*d,6*d,mid);box(ctx,u-4*d,v-5*d,5*d,2*d,high);
       for(const o of [-4,1]){box(ctx,u+o*d,v-2*d,3*d,4*d,'#ffffff');box(ctx,u+(o+1)*d,v-d,d,2*d,ink);}
     },near.name);
@@ -537,7 +622,7 @@ export class View{
   // Who has just come in, for a few seconds.
   joined(ui,y){
     ui.joined.filter(j=>j.until>ui.t).forEach(({blob:b},i)=>{
-      const {dot:d}=this,color='#'+this.others[b.i].coat[2].map(n=>n.toString(16).padStart(2,'0')).join('');
+      const {dot:d}=this,color=hex(this.others[b.i].coat[2]);
       text(this.ctx,b.name+' JOINED',5*d,y+i*11*d,d,color,0);
     });
   }

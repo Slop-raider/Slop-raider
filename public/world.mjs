@@ -115,6 +115,11 @@ function plan(g,k,cx,cy){
   g.plans.set(key,list);
   return list;
 }
+// What grew here under this key, also where nobody has looked yet.
+export function grown(g,key){
+  const cell=Math.floor(key/8),row=Math.floor(cell/8192),k=Math.floor(row/8192);
+  return key>0&&k<=MOUNTAIN?plan(g,k,row%8192-4096,cell%8192-4096)[key%8]:undefined;
+}
 // Nothing small may hide under something bigger, or on top of the start.
 function crowded(g,o){
   for(const [x,y] of starts)if(length(o.x-x,o.y-y)<(o.kind===COIN?6:o.r*1.25+7))return true;

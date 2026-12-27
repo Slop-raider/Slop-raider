@@ -16,8 +16,8 @@ class Context{
   globalAlpha=1;imageSmoothingEnabled=true;globalCompositeOperation='source-over';calls=0;
   constructor(canvas){this.canvas=canvas;this.setTransform(1,0,0,1,0,0);this.fillStyle='#000000';}
   setTransform(a,b,c,d,e,f){
-    if(![a,b,c,d,e,f].every(Number.isFinite)||b||c)throw Error('Unsupported transform');
-    this.m=[a,d,e,f];
+    if(![a,b,c,d,e,f].every(Number.isFinite)||b||c&&a!==1)throw Error('Unsupported transform');
+    this.m=[a,d,e,f];this.lean=c;
   }
   set fillStyle(c){this.color=parse(c);}
   put(i,r,g,b,a){
@@ -39,6 +39,7 @@ class Context{
   }
   fillRect(x,y,w,h){
     this.calls++;
+    if(this.lean)throw Error('Only images can lean');
     const {x0,x1,y0,y1}=this.span(x,y,w,h),[r,g,b]=this.color;
     for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++)this.put((j*this.canvas.width+i)*4,r,g,b,this.globalAlpha);
   }
@@ -49,7 +50,11 @@ class Context{
     const [sx,sy,sw,sh]=n.length===8?n.splice(0,4):[0,0,src.width,src.height];
     const {l,t,r,b,flip,x0,x1,y0,y1}=this.span(...n),kx=sw/(r-l),ky=sh/(b-t),from=src.data;
     const taps=this.imageSmoothingEnabled&&kx>1.4?[-.25,.25]:[0];
-    for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
+    // A leaning image moves over row by row.
+    const lean=j=>this.lean&&Math.round(this.lean*(j+.5-this.m[3])/this.m[1]);
+    const full=this.lean?[Math.round(l),Math.round(r)]:[x0,x1];
+    for(let j=y0;j<y1;j++)for(let o=lean(j),i=full[0],end=full[1];i<end;i++){
+      if(this.lean&&(i+o<0||i+o>=this.canvas.width))continue;
       const u=(flip?r-i-.5:i+.5-l)*kx+sx,v=(j+.5-t)*ky+sy;
       let R=0,G=0,B=0,A=0,count=0;
       for(const o of taps)for(const q of taps){
@@ -57,7 +62,7 @@ class Context{
         const k=(Y*src.width+X)*4,a=from[k+3];
         R+=from[k]*a;G+=from[k+1]*a;B+=from[k+2]*a;A+=a;count++;
       }
-      if(A)this.put((j*this.canvas.width+i)*4,R/A,G/A,B/A,A/count/255*this.globalAlpha);
+      if(A)this.put((j*this.canvas.width+i+o)*4,R/A,G/A,B/A,A/count/255*this.globalAlpha);
     }
   }
   createImageData(w,h){return {width:w,height:h,data:new Uint8ClampedArray(w*h*4)};}

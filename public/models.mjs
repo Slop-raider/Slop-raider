@@ -1,4 +1,5 @@
 import {Model,noise,mix} from './voxels.mjs';
+import {COIN,SLIME,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,MOON} from './world.mjs';
 
 const ink='1c1530',cream='fff6cf',gold='ffcd39',white='ffffff';
 const cache=new Map();
@@ -10,7 +11,8 @@ const speckle=(a,b,share=.25)=>(x,y,z)=>noise(x,y,z)<share?b:a;
 
 const slimeColors=[['3fcf4c','8df03e','1f9150'],['35b6f2','8cf0ff','2466c4'],['ff9a2e','ffd84a','d3561f'],['e23a5e','ff7d86','96204e']];
 
-function coin(frame){
+// `up` leaves out everything below that height, for what sticks out of a slop.
+function coin(frame,up=0){
   const v=new Model(13,6,20),rx=[6.4,4.6,1.6,4.6][frame];
   for(let z=0;z<20;z++)for(let x=0;x<13;x++){
     const u=(x-6)/rx,w=(z-9.5)/9.6,d=u*u+w*w;
@@ -19,9 +21,9 @@ function coin(frame){
     v.set(x,4,z,d>.62?'ffc23a':'fff06a');
   }
   if(rx>4)v.box(5,4,5,1,1,10,cream).box(6,4,5,2,1,10,'f59a1f');
-  return v.bake(6.5,3);
+  return v.above(up).bake(6.5,3,!!up);
 }
-function slime(look){
+function slime(look,up=0){
   const [mid,lit,dark]=slimeColors[look],v=new Model(20,18,15);
   v.ball(10,9,0,9.6,8.6,4,dark).ball(10,9,2,8.8,7.8,11.5,(x,y,z)=>z>9?lit:z<3?dark:mid)
     .ball(7,6,11,2.4,2,2.6,mix(lit,white,.55));
@@ -34,9 +36,9 @@ function slime(look){
     v.box(6,5,12,9,8,2,gold);
     for(const x of [6,10,14])v.box(x,12,14,1,1,1,gold);
   }
-  return v.bake(9);
+  return v.above(up).bake(9,9,!!up);
 }
-function chest(open){
+function chest(open,up=0){
   const wood='a85a2c',dark='6b3320',v=new Model(20,17,18),lift=open?4:0;
   v.box(1,3,0,18,12,8,speckle(wood,'98502a')).box(1,3,3,18,12,1,dark);
   if(open){
@@ -48,7 +50,7 @@ function chest(open){
   for(const x of [3,15])v.box(x,2,0,2,13,12+lift,(i,j,k)=>v.get(i,j,k)?gold:null);
   if(!open)v.box(8,15,5,4,1,5,gold).box(9,15,6,2,1,2,ink);
   else for(const x of [4,12])v.box(x,13,12+lift,4,3,2,white).box(x+1,15,12+lift,2,1,2,'e0203c');
-  return v.bake(9.5);
+  return v.above(up).bake(9.5,8.5,!!up);
 }
 // Walks towards or away from the viewer. Mirrored art covers left and right.
 function knight(step,back){
@@ -70,8 +72,18 @@ function knight(step,back){
   v.box(0,10,4,3,3,8,'2f62d8').box(0,12,6,3,1,3,gold);
   return v.bake(8.5,8);
 }
+// All that is left of him: two legs in the air.
+function legs(step){
+  const steel='b9cde6',shade='7f97bd',dark='3d4569',v=new Model(15,12,24);
+  v.box(2,3,0,11,6,3,steel).box(2,3,3,11,6,1,'8a4a2a');
+  for(const [x,s] of [[2,step],[9,-step]]){
+    const y=4+s,z=15+s*3;
+    v.box(x,y,4,4,4,z-4,dark).box(x,y,8,4,4,3,shade).box(x,y,z,4,6,4,steel).box(x,y,z+4,4,6,1,shade);
+  }
+  return v.bake(7.5,6,true);
+}
 const leaves=[['2f9e4b','55c94f','1c7046'],['e0702b','ffab3d','a8422a'],['7a4fc0','b27cf0','4b3390'],['e76aa6','ffa9c9','ab3f83']];
-function tree(theme,look){
+function tree(theme,look,up=0){
   const [mid,lit,dark]=leaves[theme],v=new Model(22,20,30);
   v.box(9,9,0,4,4,11,speckle('8a5433','6d3f2b')).box(8,11,0,2,2,2,'6d3f2b').box(12,12,0,2,2,2,'6d3f2b');
   const leaf=(x,y,z)=>noise(x>>1,y>>1,z)<.2?lit:z<13?dark:mid;
@@ -81,11 +93,11 @@ function tree(theme,look){
     v.ball(11,10,16,9.8,9,7.5,leaf).ball(7,8,21,6,6,5,leaf).ball(14,11,22,6,6,5.5,(x,y,z)=>z>24?lit:mid);
     if(!look)for(let i=0;i<7;i++)v.box(3+Math.floor(noise(i,1)*15),15+i%3,13+Math.floor(noise(i,2)*7),2,2,2,'ff4d4d');
   }
-  return v.bake(9.5);
+  return v.above(up).bake(9.5,10,!!up);
 }
 const roofs=['e2483d','3f7fe0','9b52d6','f0962e'];
 // Some houses get up and walk. Those have legs and a very cross face.
-function house(look,legs,step=0){
+function house(look,legs,step=0,cut=0){
   const up=legs?5:0,v=new Model(26,24,30+up),wall='fbe6c0',beam='8a5136',roof=roofs[look];
   if(legs)for(const [x,s] of [[6,step],[16,-step]])v.box(x+1,16+s,1,2,3,5,'ffb84a').box(x-1,16+s,0,6,6,1,'ff9a2e');
   v.box(3,3,up,20,17,12,speckle(wall,'f1d6a8',.15));
@@ -105,10 +117,10 @@ function house(look,legs,step=0){
     v.box(10,20,0,6,1,8,beam).box(11,20,0,4,1,7,'b56c3c').box(14,20,3,1,1,1,gold);
     for(const x of [5,17])v.box(x,20,4,4,1,5,beam).box(x+1,20,5,2,1,3,'8ff2ff');
   }
-  return v.bake(11,12);
+  return v.above(cut).bake(11,12,!!cut);
 }
 const rocks=[['8c93a8','6b7089','5db84c'],['a8604a','7c4340','ffab3d'],['6a62a8','4c4484','c79bff'],['c98aa8','9b628c','ffd0e2']];
-function mountain(theme,look,awake){
+function mountain(theme,look,awake,up=0){
   const [mid,dark,moss]=rocks[theme],N=34,v=new Model(N,N-2,30);
   for(let y=0;y<N-2;y++)for(let x=0;x<N;x++){
     const u=(x+.5-17)/16.6,w=(y+.5-16)/15.6;
@@ -122,7 +134,7 @@ function mountain(theme,look,awake){
     v.box(10,20,3,14,10,3,ink);
     for(let x=11;x<24;x+=4)v.box(x,29,5,2,1,1,cream);
   }
-  return v.bake(15.5,16);
+  return v.above(up).bake(15.5,16,!!up);
 }
 function king(){
   const v=new Model(36,32,36);
@@ -137,7 +149,7 @@ function king(){
   v.box(16,23,25,4,1,3,'46f0ff');
   return v.bake(16.5);
 }
-function moon(){
+function moon(up=0){
   const v=new Model(40,36,40);
   const craters=[[10,24,24,5],[28,28,27,4],[22,10,36,5],[31,19,29,3],[14,32,14,4],[27,33,13,5]];
   v.ball(20,18,20,19.5,17.5,19.8,(x,y,z)=>{
@@ -150,7 +162,7 @@ function moon(){
   // Fast asleep, for now.
   for(const x of [12,23])v.box(x,33,19,5,3,1,ink).box(x,33,20,1,3,1,ink).box(x+4,33,20,1,3,1,ink);
   v.box(18,34,14,4,2,2,ink);
-  return v.bake(18.5);
+  return v.above(up).bake(18.5,18,!!up);
 }
 function glob(){
   const v=new Model(9,8,8);
@@ -244,6 +256,14 @@ function logo(){
   return v.bake(25);
 }
 
+// What sticks out of a slop that has eaten one of these, in the order of the menu.
+const rests=[
+  ()=>coin(0,7),(theme,look)=>slime(look,4),()=>chest(true,7),(theme,look,step)=>legs(step),(theme,look)=>tree(theme,look,11),
+  (theme,look)=>house(look,false,0,9),(theme,look)=>mountain(theme,look,false,9),null,()=>moon(17)
+];
+// Where the smoke leaves a house that was eaten, in pixels from its foot.
+export const CHIMNEY=[35,-63];
+
 // Every picture, by name. They bake on first use.
 export const art={
   coin:frame=>once('coin'+(frame&3),()=>coin(frame&3)),
@@ -254,7 +274,11 @@ export const art={
   house:(look,legs,step=0)=>once('house'+look%4+!!legs+step,()=>house(look%4,legs,step)),
   mountain:(theme,look,awake)=>once('mountain'+theme+look%3+!!awake,()=>mountain(theme,look%3,awake)),
   king:()=>once('king',king),
-  moon:()=>once('moon',moon),
+  moon:()=>once('moon',()=>moon()),
+  rest:(kind,theme,look,step=0)=>{
+    look%=kind===MOUNTAIN?3:4;
+    return once('rest'+[kind,theme,look,step],()=>rests[kind](theme,look,step));
+  },
   glob:()=>once('glob',glob),
   relic:id=>once('relic'+id,()=>relic(id)),
   fang:turn=>once('fang'+turn,()=>fang(turn)),
@@ -268,6 +292,10 @@ export function* warmUp(theme){
   for(let i=0;i<4;i++)for(const step of [-1,0,1])yield art.house(i,true,step);
   for(let i=0;i<3;i++)for(const awake of [false,true])yield art.mountain(theme,i,awake);
   yield art.king();yield art.moon();yield art.glob();
+  for(const kind of [COIN,CHEST,MOON])yield art.rest(kind,theme,0);
+  for(const step of [-1,0,1])yield art.rest(KNIGHT,theme,0,step);
+  for(let i=0;i<4;i++)for(const kind of [SLIME,TREE,HOUSE])yield art.rest(kind,theme,i);
+  for(let i=0;i<3;i++)yield art.rest(MOUNTAIN,theme,i);
   for(const id in relicArt)yield art.relic(id);
   for(let i=0;i<TURNS;i++)yield art.fang(i);
 }

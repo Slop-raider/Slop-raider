@@ -19,6 +19,9 @@ const ui={mode:'title',t:0,best:Number(read(bestKey,0))||0,mute:read(muteKey,fal
   round:null,queue:null,knock:'',invited:false,owed:0,joined:[],from:0,grown:false,since:0};
 setMute(ui.mute);
 const view=new View(canvas);
+view.burped=(p,deep)=>{
+  if(ui.mode!=='title'&&ui.mode!=='wait'&&p===(ui.g.over?ui.g.champ:ui.g.p))play.burp(deep);
+};
 
 // Phones get fewer pixels when they can't keep up.
 let quality=1;

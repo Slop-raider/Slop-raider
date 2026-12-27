@@ -46,8 +46,16 @@ export class Model{
     for(let i=1;i<14;i++)if(this.get(x-Math.round(i*.7),y-Math.round(i*.35),z+i))return true;
     return false;
   }
+  // Only what is higher than `z`.
+  above(z){
+    if(!z)return this;
+    const v=new Model(this.w,this.d,this.h-z);
+    v.cells=this.cells.slice(z*this.w*this.d);
+    return v;
+  }
   // `foot` is the ground line in cells from the back. `r` is the model's radius.
-  bake(r,foot=this.d/2){
+  // `line` puts a dark line around the picture for good.
+  bake(r,foot=this.d/2,line=false){
     const {w,d,h}=this,W=w*PX+4,H=d*TOP+h*FRONT+4;
     const data=new Uint8ClampedArray(W*H*4);
     const paint=(x,y,c,light)=>{
@@ -82,6 +90,14 @@ export class Model{
           paint(left+i,top+TOP+j,col,l);
         }
       }
+    }
+    for(let n=line?2:0;n>0;n--){
+      const edge=[];
+      for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+        const i=(y*W+x)*4+3;
+        if(!data[i]&&(x&&data[i-4]||x<W-1&&data[i+4]||y&&data[i-W*4]||y<H-1&&data[i+W*4]))edge.push(i-3);
+      }
+      for(const i of edge)data.set([42,16,64,255],i);
     }
     return sprite(W,H,data,r*PX,2+w*PX/2,2+foot*TOP+h*FRONT);
   }

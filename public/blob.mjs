@@ -20,7 +20,7 @@ export class Blob{
   bake({t,look:[lx,ly],stretch,squash,mouth,blink,crown,white,power,coat=[low,mid,high],line=ink}){
     const {heights,image:{data}}=this;
     data.fill(0);
-    const pal=power==='sauce'?hot:power==='mirror'?mail:coat;
+    const pal=this.pal=power==='sauce'?hot:power==='mirror'?mail:coat;
     const H=11*(1+squash),wide=1-squash*.28;
     const long=(1+stretch*.16)*wide,thin=(1-stretch*.1)*wide;
     for(let j=0;j<D;j++)for(let i=0;i<W;i++){
@@ -53,10 +53,8 @@ export class Blob{
       for(let k=0;k<h-front;k++)paint(x,y+TOP+k*FRONT,PX,FRONT,h-k<3?white?flash:pal[0]:c,.8-.012*k);
     }
     // Where a point on its back shows up in the picture.
-    const spot=(u,v)=>{
-      const i=Math.max(0,Math.min(W-1,Math.round(u*RADIUS*wide+W/2))),j=Math.max(0,Math.min(D-1,Math.round(v*RADIUS*wide+D/2)));
-      return [u*RADIUS*wide*PX+width/2,(v*RADIUS*wide+D/2)*TOP+(TALL-Math.max(3,heights[j*W+i]))*FRONT];
-    };
+    this.wide=wide;
+    const spot=(u,v)=>this.spot(u,v);
     if(ly>-.55){
       const [x,y]=spot(lx*.72,ly*.72),w=16+14*mouth,h=4+20*mouth;
       paint(x-w/2,y-h/2+2,w,h,ink);
@@ -76,8 +74,10 @@ export class Blob{
         paint(x-4+lx*4,y-4+ly*4,3,3,flash);
       }
     }
+    this.crown=null;
     if(crown){
       const [x,y]=spot(-lx*.15,-ly*.1-.2),gold=rgb('ffcd39'),deep=rgb('e8902a');
+      this.crown=[Math.round(x)-17,Math.round(y)-22,34,23];
       paint(x-17,y-12,34,13,ink);
       paint(x-15,y-10,30,9,gold);paint(x-15,y-3,30,3,deep);
       for(const o of [-15,-3,9]){paint(x+o-2,y-22,10,12,ink);paint(x+o,y-20,6,11,gold);paint(x+o+1,y-20,4,4,rgb('ff4d6a'));}
@@ -92,6 +92,23 @@ export class Blob{
       for(const k of edge){data[k]=line[0];data[k+1]=line[1];data[k+2]=line[2];data[k+3]=255;}
     }
     this.ctx.putImageData(this.image,0,0);
+  }
+  spot(u,v){
+    const {wide,heights}=this;
+    const i=Math.max(0,Math.min(W-1,Math.round(u*RADIUS*wide+W/2))),j=Math.max(0,Math.min(D-1,Math.round(v*RADIUS*wide+D/2)));
+    return [u*RADIUS*wide*PX+width/2,(v*RADIUS*wide+D/2)*TOP+(TALL-Math.max(3,heights[j*W+i]))*FRONT];
+  }
+  // The same point on the screen, for a blob drawn at (x, y).
+  at(u,v,x,y,r){
+    const k=r/(RADIUS*PX),[a,b]=this.spot(u,v);
+    return [x+(a-width/2)*k,y+(b-middle)*k];
+  }
+  // Just the crown again, so that nothing hides who had a bite of the King.
+  crowned(ctx,x,y,r){
+    if(!this.crown)return;
+    const k=r/(RADIUS*PX),[a,b,w,h]=this.crown;
+    ctx.imageSmoothingEnabled=k<1;
+    ctx.drawImage(this.canvas,a,b,w,h,x+(a-width/2)*k,y+(b-middle)*k,w*k,h*k);
   }
   draw(ctx,x,y,r){
     const k=r/(RADIUS*PX);
