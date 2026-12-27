@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {STAY,left,plainName,seedOf} from '../rooms.mjs';
 import {Crowd} from '../tools/crowd.mjs';
-import {SEATS,HOUSE,KING,MOUNTAIN,GLOB,LIMIT,LEVEL,trigger,order} from '../public/world.mjs';
+import {SEATS,HOUSE,KING,MOUNTAIN,GLOB,LIMIT,LEVEL,SPEED,trigger,order} from '../public/world.mjs';
 
 const of=(me,type)=>me.got.filter(m=>m.t===type);
 const people=(c,...ids)=>ids.map(id=>c.person(id));
@@ -251,7 +251,7 @@ test('Bad, repeated and rushed inputs get nobody anywhere',()=>{
   c.run(1000);
   // Joining late doesn't give anybody the steps they missed.
   assert.ok(s.steps-from<=60+32,'time is the same for everyone');
-  assert.ok(s.blob.x-x<60*.112*s.blob.r*2);
+  assert.ok(s.blob.x-x<60*SPEED*s.blob.r*2);
 });
 test('Names are made to fit',()=>{
   assert.equal(plainName(' Zoë  the Great and Powerful'),'ZOE THE GREA');

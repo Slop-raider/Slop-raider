@@ -1,4 +1,4 @@
-import {scan,kinds,relics,size,canEat,face,shelter,minds,plenty,hunting,ranking,heading,toughness,SPARED,POWER,MOONFALL,FALL,HEALTH,EYE,FLIGHT,
+import {scan,kinds,relics,size,canEat,face,shelter,minds,plenty,hunting,ranking,heading,toughness,SPEED,SPARED,POWER,MOONFALL,FALL,HEALTH,EYE,FLIGHT,
   angleOf,slopeOf,COIN,SLIME,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,MOON,RELIC,GLOB} from './world.mjs';
 import {Scene,color as light} from './scene.mjs';
 import {Blob,coats} from './blob.mjs';
@@ -77,8 +77,8 @@ export class View{
       return;
     }
     if(type==='shoot'){
-      if(who===p){this.kick=1;this.shake=Math.max(this.shake,.06);}
-      else this.others[who.i].swell=.12;
+      if(who===p)this.kick=1;
+      else this.others[who.i].swell=.1;
       return;
     }
     if(type==='splash'||type==='block'||type==='clang'&&s){
@@ -106,18 +106,18 @@ export class View{
       if(who===p&&!(s&&g.guest)){
         this.stings.push({x:x.x,y:x.y,age:0});
         if(this.stings.length>4)this.stings.shift();
-        this.shake=Math.max(this.shake,.3);this.bounce-=.14;
+        this.shake=Math.max(this.shake,.14);this.bounce-=.08;
       }
       return;
     }
     if(type==='splat'){
-      this.burst({x:who.x,y:who.y,r:who.r,kind:GLOB},34,who.r*.11,this.goo(who));
+      this.burst({x:who.x,y:who.y,r:who.r,kind:GLOB},24,who.r*.1,this.goo(who));
       this.decal(who.x,who.y,who.r*2,this.goo(who)[0]);
       this.feed.push({a:x,b:who,age:0});
       if(this.feed.length>3)this.feed.shift();
       if(x===p){this.killed=26;this.pop('SPLAT!',who.x,who.y,gold,who.z+who.r*1.8);}
       if(who===p){
-        this.shake=1.2;this.white=10;this.bounce-=.5;
+        this.shake=.55;this.white=7;this.bounce-=.28;
         this.banner={head:'SPLATTED!',line:'BY '+x.name+'. SAFE UNTIL YOU SHOOT BACK',sprite:art.glob(),age:0};
       }
       return;
@@ -129,12 +129,12 @@ export class View{
       if(type==='gulp')return;
     }
     if(type==='bite'){
-      this.burst({x:who.x,y:who.y,r:who.r,kind:GLOB},16,who.r*.09,this.goo(who));
+      this.burst({x:who.x,y:who.y,r:who.r,kind:GLOB},12,who.r*.08,this.goo(who));
       if(x===p){
-        this.bounce+=.25;this.mouth=1;
+        this.bounce+=.2;this.mouth=1;
         this.pop('GULP!',who.x,who.y,lime,who.r*1.5);
       }else if(who===p){
-        this.shake=1;this.white=10;this.bounce-=.5;
+        this.shake=.45;this.white=7;this.bounce-=.25;
         this.stings.push({x:x.x,y:x.y,age:0});
         this.pop('OUCH, '+x.name+'!',0,0,red,null);
       }
@@ -142,35 +142,35 @@ export class View{
     }
     if(type==='close'||type==='spared'){
       if(x!==p&&who!==p)return;
-      this.bounce-=.22;
+      this.bounce-=.14;
       return this.why(type==='close'?'TOO CLOSE IN SIZE':'STILL SAFE');
     }
     if(type==='feast'){
-      this.burst(x,40,x.r*.13);
-      this.shake=who===p?1.4:.5;
+      this.burst(x,30,x.r*.12);
+      this.shake=who===p?.6:.25;
       this.banner={head:who===p?'YOU BIT THE KING!':who.name+' BIT THE KING',line:p.bit||who===p?'NOW BE THE BIGGEST FOR THE MOON':'HE SHRINKS. GET YOUR BITE!',
         sprite:art.king(),age:0};
       return;
     }
     if(type==='over'){
       // Everybody watches the winner.
-      this.shake=1.6;
-      if(who===p){this.mouth=1;this.bounce=1;}
+      this.shake=.65;
+      if(who===p){this.mouth=1;this.bounce=.6;}
       this.bellies[x.i].eat({kind:MOON,r:kinds[MOON].r},x);
       const at=x.r*.16;
-      this.burst({...x,kind:MOON},70,at);
-      for(const kind of [COIN,RELIC,SLIME])this.burst({...x,kind},22,at);
+      this.burst({...x,kind:MOON},50,at);
+      for(const kind of [COIN,RELIC,SLIME])this.burst({...x,kind},16,at);
       return;
     }
     if(type==='pop'||type==='eat'){
       // Shot down: seen at once, and heard of again when the server agrees.
       if(type==='eat'&&x.hidden>g.time)return;
-      if(who!==p){if(x.r>p.r*.2)this.burst(x,5,x.r*.1);return;}
+      if(who!==p){if(x.r>p.r*.2)this.burst(x,4,x.r*.09);return;}
       const share=Math.min(1.4,x.r/p.r);
-      this.bounce+=.06+.17*share;
+      this.bounce+=.04+.12*share;
       this.mouth=1;
       this.ghosts.push({model:this.shape(x,g),x:x.x,y:x.y,r:x.r,age:0});
-      this.burst(x,Math.round(4+share*13),p.r*(.05+.05*share));
+      this.burst(x,Math.round(3+share*9),p.r*(.045+.045*share));
       if(share>.55&&x.kind!==GLOB&&x.kind!==RELIC&&this.t-this.lastPop>24){
         this.lastPop=this.t;
         this.pop(['GULP!','CRUNCH!','YUM!','CHOMP!'][x.id%4],x.x,x.y,lime,x.r*2);
@@ -179,20 +179,20 @@ export class View{
     }
     if(who!==p)return;
     if(type==='hurt'){
-      this.shake=1;this.white=10;this.bounce-=.5;
+      this.shake=.45;this.white=7;this.bounce-=.25;
       if(x.x!==undefined)this.stings.push({x:x.x,y:x.y,age:0});
       this.pop('OUCH!',0,0,red,null);
-    }else if(type==='cut'){this.burst(x,6,p.r*.09);this.cut.set(x,this.t+5);}
-    else if(type==='clang')this.shake=Math.max(this.shake,.4);
-    else if(type==='leap')this.bounce+=.35;
-    else if(type==='land'){this.bounce-=.55;this.shake=Math.max(this.shake,.35);this.dust(p);}
+    }else if(type==='cut'){this.burst(x,5,p.r*.08);this.cut.set(x,this.t+5);}
+    else if(type==='clang')this.shake=Math.max(this.shake,.2);
+    else if(type==='leap')this.bounce+=.25;
+    else if(type==='land'){this.bounce-=.3;this.shake=Math.max(this.shake,.18);this.dust(p);}
     else if(type==='relic')this.banner={head:relics[x.relic].name,line:relics[x.relic].line,sprite:art.relic(x.relic),age:0};
     else if(type==='tier'){
       const last=x>=KING;
       if(last&&p.bit)return;
       this.banner={head:last?kinds[x].plural:'EAT '+kinds[x].plural,line:last?'NOW YOU ARE BIGGER!':'YOU ARE BIG ENOUGH',
         sprite:portrait(x,themeOf(g)),age:0};
-    }else if(type==='king'){this.shake=1;this.banner={head:'THE SLOP KING',line:'SHOOT HIM SMALL. ONE BITE EACH',sprite:art.king(),age:0};}
+    }else if(type==='king'){this.shake=.45;this.banner={head:'THE SLOP KING',line:'SHOOT HIM SMALL. ONE BITE EACH',sprite:art.king(),age:0};}
     else if(type==='moon')this.banner={head:'THE MOON FALLS',line:'THE BIGGEST BLOB EATS IT',sprite:art.moon(),age:0};
   }
   // Say why there was no bite, but not all the time. Returns the words.
@@ -248,10 +248,10 @@ export class View{
     const p=g.p,seen=g.over?g.champ:p;
     this.t++;
     if(seen!==p&&this.t%6===0)scan(g,seen);
-    this.r*=(seen.r/this.r)**.045;
+    this.r*=(seen.r/this.r)**.035;
     this.bounce+=-this.spring*.13;this.bounce*=.84;this.spring+=this.bounce*.55;
     this.spring=clamp(this.spring,-.45,.45);
-    this.shake*=.88;this.kick*=.78;
+    this.shake*=.84;this.kick*=.78;
     if(this.white)this.white--;
     if(this.marker)this.marker--;
     if(this.killed)this.killed--;
@@ -259,7 +259,7 @@ export class View{
     const turn=angleOf(p.aim)-this.yaw;
     this.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*.1;
     this.pitch+=(clamp(slopeOf(p.tilt),-.5,.4)-this.pitch)*.08;
-    if(!p.leap)this.walked+=Math.min(1.6,Math.hypot(p.vx,p.vy)/(p.r*.112));
+    if(!p.leap)this.walked+=Math.min(1.6,Math.hypot(p.vx,p.vy)/(p.r*SPEED));
     for(const b of g.blobs)if(b!==p){
       const o=this.others[b.i];
       o.look=towards(o.look,heading[1+b.aim],.25);
@@ -365,13 +365,13 @@ export class View{
     }else if(food&&t.kind!==GLOB&&near)sq=1+Math.sin(beat*1.4)*.04;
     if(t.kind===RELIC)lift+=t.r*(.5+.2*Math.sin(beat));
     if(t.kind===COIN)lift+=t.r*.25;
-    if(t.mode==='windup'){sq=.78;x+=((this.t&2)-1)*t.r*.05;}
+    if(t.mode==='windup'){sq=.82;x+=((this.t>>1&2)-1)*t.r*.03;}
     if(t.mode==='lunge')sq=1.14;
-    if(t.mode==='alert')sq=1+.25*Math.sin((34-t.wait)*.18);
+    if(t.mode==='alert')sq=1+.2*Math.sin((52-t.wait)*.14);
     if(t.mode==='tired')sq=.92+.04*Math.sin(beat);
     let line=0,edge;
     if(food&&near){line=this.dot*.55;edge=t.kind===RELIC?lit.gold:t.kind===GLOB?lit.white:lit.lime;}
-    else if(t.kind===KING&&!p.bit||t.hunts&&t.kind!==KING&&(active||near&&t.r<2.6*p.r)){line=this.dot*(active?1.1:.7);edge=active&&this.t%10<4?lit.pale:lit.red;}
+    else if(t.kind===KING&&!p.bit||t.hunts&&t.kind!==KING&&(active||near&&t.r<2.6*p.r)){line=this.dot*(active?1:.65);edge=active&&this.t%24<10?lit.pale:lit.red;}
     const flash=this.cut.get(t)>this.t;
     // Houses are a bit smaller than they claim, so that nobody walks into their corners.
     const k=r/model.r*(t.kind===HOUSE?.86:1);
@@ -437,7 +437,7 @@ export class View{
       x-=v*q;y+=u*q;z-=q*.8;
     }
     if(!mine||flown>1)this.scene.put(form.cube(),x,y,z-s.r,s.r*1.9,{face:[s.hx,s.hy],tint:tintOf(c),glow:.55,line:this.dot*.35,edge:tintOf(l),haze:.6});
-    if(this.painted!==this.t)this.bit({x,y,z,vx:0,vy:0,vz:0,fall:s.r*.012,size:s.r*1.1,color:l,life:9});
+    if(this.painted!==this.t&&this.t%2===0)this.bit({x,y,z,vx:0,vy:0,vz:0,fall:s.r*.01,size:s.r*.95,color:l,life:8});
   }
   moon(g,ui){
     const eye=this.eye,soon=Math.min(1,g.time/MOONFALL),m=form.moon();
@@ -451,7 +451,7 @@ export class View{
       // It comes in at an angle, and right before the eyes of whoever is about to eat it.
       const from=this.fallen??=c.x===g.p.x&&c.y===g.p.y?eye.yaw:a;
       x+=(c.x+Math.cos(from)*high*1.5-x)*k;y+=(c.y+Math.sin(from)*high*1.5-y)*k;z+=(high+c.r*.3-z)*k;r+=(c.r-r)*k;
-      if(wait<.35)this.shake=Math.max(this.shake,.35*(1-wait));
+      if(wait<.35)this.shake=Math.max(this.shake,.18*(1-wait));
       this.shadow(c.x,c.y,c.r*(1.2-wait*.8),.15+.4*(1-wait));
     }
     this.scene.put(m,x,y,z,r/18.5,{face:towards([0,1],[eye.x-x,eye.y-y].map(n=>n/(Math.hypot(eye.x-x,eye.y-y)||1)),1),haze:0,glow:.35,
@@ -474,7 +474,7 @@ export class View{
     }
   }
   camera(ui){
-    const {g}=ui,p=g.p,{r}=this,wobble=this.shake*.022;
+    const {g}=ui,p=g.p,{r}=this,wobble=this.shake*.011;
     const jolt=[Math.sin(this.t*2.1)*wobble,Math.cos(this.t*2.7)*wobble];
     if(g.over){
       // Walk around whoever won.
@@ -483,19 +483,19 @@ export class View{
     }else{
       this.endT=undefined;
       const mine=ui.mode==='play'||ui.mode==='paused',ahead=ui.mode==='play'?ui.ahead||0:0,yaw=mine?ui.yaw:this.yaw,pitch=mine?ui.pitch:this.pitch;
-      const bob=Math.sin(this.walked*.34)*.035*Math.min(1,Math.hypot(p.vx,p.vy)/(p.r*.1));
-      this.eye={x:p.x+p.vx*ahead,y:p.y+p.vy*ahead,z:p.z+r*(EYE+bob+this.spring*.12),r,yaw:yaw+jolt[0],pitch:clamp(pitch+jolt[1]+this.kick*.008,-1.5,1.5)};
+      const bob=Math.sin(this.walked*.34)*.018*Math.min(1,Math.hypot(p.vx,p.vy)/(p.r*SPEED));
+      this.eye={x:p.x+p.vx*ahead,y:p.y+p.vy*ahead,z:p.z+r*(EYE+bob+this.spring*.06),r,yaw:yaw+jolt[0],pitch:clamp(pitch+jolt[1]+this.kick*.003,-1.5,1.5)};
     }
-    this.scene.look({...this.eye,zoom:this.zoom*(g.p.powers.sauce&&!g.over?1.08:1),range:g.over?[12,40]:[8,17]});
+    this.scene.look({...this.eye,zoom:this.zoom*(g.p.powers.sauce&&!g.over?1.03:1),range:g.over?[12,40]:[8,17]});
   }
   hand(g){
     const {scene,dot}=this,p=g.p,{powers}=p,wide=this.world.width/this.world.height,goo=powers.sauce?HOTCOAT:powers.mirror?MAILCOAT:PINK;
-    const pace=Math.min(1,Math.hypot(p.vx,p.vy)/(p.r*.1)),a=this.walked*.17,sway=Math.sin(a)*.035*pace,dip=Math.abs(Math.cos(a))*.03*pace;
+    const pace=Math.min(1,Math.hypot(p.vx,p.vy)/(p.r*SPEED)),a=this.walked*.17,sway=Math.sin(a)*.022*pace,dip=Math.abs(Math.cos(a))*.018*pace;
     const gun=form.gun(goo,!!powers.fang),zoom=this.zoom/.7,x=-Math.min(.62,.4*wide*zoom)-sway;
     // The gun ducks when I am hit, and jumps when it fires.
-    scene.hold(gun,[x,.62-this.kick*.16,-.6*zoom-dip+this.spring*.22-(p.leap?.05:0)],wide<1?.0195:.0225,{tilt:.06+this.kick*.16,turn:-.13,
-      tint:this.white>5?lit.white:undefined,strength:.6});
-    if(this.kick>.6)scene.hold(form.cube(),[x*.79,1.6,-.3*zoom],.13*this.kick*(.7+.5*Math.random()),{tint:tintOf(powers.sauce?'ffe04a':'ffc4e8'),strength:1,glow:1});
+    scene.hold(gun,[x,.62-this.kick*.12,-.6*zoom-dip+this.spring*.14-(p.leap?.04:0)],wide<1?.0195:.0225,{tilt:.06+this.kick*.11,turn:-.13,
+      tint:this.white>4?lit.white:undefined,strength:.5});
+    if(this.kick>.6)scene.hold(form.cube(),[x*.79,1.6,-.3*zoom],.11*this.kick*(.7+.4*Math.random()),{tint:tintOf(powers.sauce?'ffe04a':'ffc4e8'),strength:1,glow:1});
   }
   paint(ui){
     const {g}=ui,{scene}=this;
@@ -569,7 +569,7 @@ export class View{
   // My own face, as in the old shooters: it chews, winces and shows what I just ate.
   me(g,x,y,r){
     const {ctx}=this,p=g.p,{powers}=p,left=shelter(p);
-    const turn=clamp(this.bellies[p.i].lean,-1,1)*.4,look=[Math.sin(turn+(p.vx/(p.r*.112))*.2),1],n=Math.hypot(...look);
+    const turn=clamp(this.bellies[p.i].lean,-1,1)*.4,look=[Math.sin(turn+(p.vx/(p.r*SPEED))*.2),1],n=Math.hypot(...look);
     this.look=[look[0]/n,look[1]/n];
     if(this.baked!==this.t>>1||this.white){
       this.baked=this.t>>1;
@@ -729,11 +729,11 @@ export class View{
     this.cross(ui);
     this.pain(ui);
     text(ctx,size(p.r).toFixed(1)+' M',5*d,5*d,2*d,pink,0);
-    const left=Math.max(0,Math.ceil((MOONFALL-g.time)/60)),late=left<=30;
+    const left=Math.max(0,Math.ceil((MOONFALL-g.time)/60)),late=left<=15;
     const clock=g.moon?'NOW!':Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
     const cx=w*(flat?.5:.47),m=art.moon(),k=13*d/m.w;
     stamp(ctx,m,cx-10*d,10*d+(m.oy-m.h/2)*k,k);
-    text(ctx,clock,cx-d,6.5*d,d*(late&&this.t%30<15?1.5:1.25),late?rose:cream,0);
+    text(ctx,clock,cx-d,6.5*d,d*1.25,late?rose:cream,0);
     this.icons(false);
     const under=this.ladder(g,flat?19*d:21*d,flat?12:20);
     let y=flat?23*d:under;
@@ -767,7 +767,7 @@ export class View{
     }
     const b=this.banner;
     if(b){
-      const pop=b.age<8?1.25-.03*b.age:1,wide=flat?w*.62:w-30*d,big=Math.min(flat?1.75:2,wide/(measure(b.head)*d));
+      const pop=b.age<8?1.08-.01*b.age:1,wide=flat?w*.62:w-30*d,big=Math.min(flat?1.75:2,wide/(measure(b.head)*d));
       // Clear of the crosshair.
       const y=flat?41*d:Math.max(h*.22,96*d);
       ctx.globalAlpha=b.age>115?(130-b.age)/15:1;
@@ -977,7 +977,7 @@ export class View{
     if(ui.mode==='paused')this.paused(ui);
     if(ui.mode==='over'&&ui.t-ui.endedAt>100)this.result(ui);
     if(ui.toast&&ui.t<ui.expires)this.fit(ui.toast,this.canvas.height*.8,lime);
-    // A hit is a flash.
-    if(this.white>8&&ui.mode==='play'){this.ctx.globalAlpha=(this.white-8)*.12;box(this.ctx,0,0,this.canvas.width,this.canvas.height,'#ffffff');this.ctx.globalAlpha=1;}
+    // A hit is a soft blush.
+    if(this.white>5&&ui.mode==='play'){this.ctx.globalAlpha=(this.white-5)*.04;box(this.ctx,0,0,this.canvas.width,this.canvas.height,'#ffd6dc');this.ctx.globalAlpha=1;}
   }
 }

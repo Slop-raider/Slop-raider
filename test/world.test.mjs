@@ -100,6 +100,12 @@ test('Nothing far beyond the slop\'s own size hunts it',()=>{
   const g=stage(1,{kind:KNIGHT,x:6,r:4,hunts:true});
   assert.equal(go(g,400).of('spot').length,0);
 });
+test('At most one hunter chases a blob at a time',()=>{
+  const g=stage(10,{kind:HOUSE,x:35,r:13,hunts:true},{kind:HOUSE,x:-35,r:13,hunts:true},{kind:HOUSE,y:35,r:13,hunts:true});
+  const events=go(g,120);
+  assert.equal(events.of('spot').length,1);
+  assert.equal(g.p.chased,1);
+});
 test('Relics: blades cut things down, boots leap, mail protects, mana pulls and sauce speeds up',()=>{
   const fang=stage(3,{kind:KNIGHT,x:8,r:4.1});
   fang.p.powers.fang=POWER;

@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-27-r17",
+  "round_number": 17,
+  "locked_at_utc": "2026-12-27T20:40:21Z",
+  "status": "built",
+  "proposal": {
+    "builder": "gemini",
+    "id": "prop_3e26ba6eaf76",
+    "title": "Can you make it less hectic gameplay",
+    "text": "Can you make it less hectic gameplay",
+    "author_name": "Dot-F139"
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 2
+  },
+  "built_by": "gemini"
+}

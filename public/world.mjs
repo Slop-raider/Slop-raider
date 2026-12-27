@@ -27,20 +27,20 @@ export const angleOf=aim=>aim*2*Math.PI/DIRS, slopeOf=tilt=>(tilt-LEVEL)/LEVEL*S
 // The menu, smallest first. Things are r to r*spread in radius, and the slop
 // can eat whatever is smaller than itself. Cells are the grid they grow on.
 export const kinds=[
-  {id:'coin',plural:'COINS',r:.5,spread:1.2,cell:9,chance:.9,gain:.13},
-  {id:'slime',plural:'SLIMES',r:1.15,spread:1.35,cell:8,chance:.9,gain:.1,moves:true,hunters:1},
-  {id:'chest',plural:'CHESTS',r:2,spread:1.35,cell:14,chance:.75,gain:.08,solid:true,hunters:.4},
-  {id:'knight',plural:'KNIGHTS',r:3.2,spread:1.3,cell:21,chance:.8,gain:.034,moves:true,hunters:1},
-  {id:'tree',plural:'TREES',r:5,spread:1.35,cell:32,chance:.8,gain:.022,solid:true,hunters:0},
-  {id:'house',plural:'HOUSES',r:9,spread:1.3,cell:54,chance:.85,gain:.022,solid:true,hunters:.4},
-  {id:'mountain',plural:'MOUNTAINS',r:18,spread:1.4,cell:100,chance:.85,gain:.026,solid:true,hunters:.35},
+  {id:'coin',plural:'COINS',r:.5,spread:1.2,cell:9,chance:.9,gain:.12},
+  {id:'slime',plural:'SLIMES',r:1.15,spread:1.35,cell:8,chance:.9,gain:.09,moves:true,hunters:.55},
+  {id:'chest',plural:'CHESTS',r:2,spread:1.35,cell:14,chance:.75,gain:.072,solid:true,hunters:.25},
+  {id:'knight',plural:'KNIGHTS',r:3.2,spread:1.3,cell:21,chance:.8,gain:.031,moves:true,hunters:.6},
+  {id:'tree',plural:'TREES',r:5,spread:1.35,cell:32,chance:.8,gain:.02,solid:true,hunters:0},
+  {id:'house',plural:'HOUSES',r:9,spread:1.3,cell:54,chance:.85,gain:.02,solid:true,hunters:.25},
+  {id:'mountain',plural:'MOUNTAINS',r:18,spread:1.4,cell:100,chance:.85,gain:.024,solid:true,hunters:.25},
   {id:'king',plural:'THE SLOP KING',r:42,spread:1,gain:.5,moves:true},
   {id:'moon',plural:'THE MOON',r:62,spread:1,gain:1}
 ];
 export const COIN=0,SLIME=1,CHEST=2,KNIGHT=3,TREE=4,HOUSE=5,MOUNTAIN=6,KING=7,MOON=8;
 export const RELIC='relic',GLOB='glob';
 // Short powers, in ticks. The first two on offer are always Fang and Boots.
-export const POWER=540;
+export const POWER=660;
 export const relics={
   fang:{name:'TWIN FANG',line:'TWO BARRELS AND TWO BLADES'},
   boots:{name:'FROG BOOTS',line:'HOP TO LEAP OVER EVERYTHING'},
@@ -53,12 +53,13 @@ export const KINGTIME=[95*60,130*60];
 export const MOONFALL=180*60, FALL=270;
 export const LEAP=36, PAUSE=13;
 export const SEATS=8, BITE=1.12; // A blob must be this much bigger to bite another.
-const SPEED=.112, SMALLEST=.92;
+export const SPEED=.088;
+const SMALLEST=.92;
 // How far a blob can see, in its own radii. Beyond that there is only haze.
 export const WIDE=17, TALL=17;
 // The slop gun. Everything is counted in the shooter's own size: a shot flies 16 radii.
-export const COOL=10, HOT=5, FLIGHT=17, EYE=1.15, HEALTH=100, STING=12;
-const FAST=.95, FAT=.14;
+export const COOL=12, HOT=6, FLIGHT=17, EYE=1.15, HEALTH=100, STING=9;
+const FAST=.95, FAT=.22;
 // How wide and how tall things are for a shot, in their own radii.
 const shapes=[[1,3.1],[1,1.8],[1,1.9],[1.05,3],[1,3.1],[1,2.6],[.8,1.75],[1,2.2]];
 
@@ -66,11 +67,11 @@ export const size=r=>r*.4; // Radius to the metres on screen.
 // Can this blob eat that thing? One bite of the King each.
 export const canEat=(p,t)=>t.kind===RELIC||t.kind===GLOB||t.r<p.r&&!(t.kind===KING&&p.bit);
 export const canBite=(a,b)=>a.r>b.r*BITE&&!b.safe&&!b.spared;
-export const SPARED=480; // How long other blobs leave a bitten one alone.
+export const SPARED=660; // How long other blobs leave a bitten one alone.
 // For how many more ticks nobody can bite this blob.
 export const shelter=p=>Math.max(p.safe,p.spared);
-// How many shots it takes. Food needs three at most, and what is bigger than the shooter a lot more.
-export const toughness=(p,t)=>{const k=t.r/p.r;return Math.max(1,k<1?3*k*k:4*k*k*k);};
+// How many shots it takes. Food needs two at most, and what is bigger than the shooter a lot more.
+export const toughness=(p,t)=>{const k=t.r/p.r;return Math.max(1,k<1?2.2*k*k:4*k*k*k);};
 // How a rival looks to me: 'teeth' can bite me, 'scared' I can bite and 'flat' is too close
 // in size. Nothing when only a bubble or mirror mail is in the way: those show by themselves.
 export const face=(p,b)=>canBite(b,p)&&!p.powers.mirror?'teeth':canBite(p,b)&&!b.powers.mirror?'scared':
@@ -205,8 +206,8 @@ function prune(g){
   });
 }
 
-// Everyone starts in a ring, close enough to see each other.
-const starts=Array.from({length:SEATS},(_,i)=>heading[1+i*DIRS/SEATS].map(n=>n*13));
+// Everyone starts in a ring, close enough to see each other with room to breathe.
+const starts=Array.from({length:SEATS},(_,i)=>heading[1+i*DIRS/SEATS].map(n=>n*19));
 // What grows where is the same for every round in a world.
 const atlas=new Map();
 function mapOf(seed){
@@ -290,24 +291,24 @@ const luck=(g,p)=>.4+.6*Math.min(1,p.r/biggest(g.blobs).r);
 // Bites knock pieces off. Most of them can be gobbled back up.
 function shed(g,p,loss,share,dx,dy){
   loss=Math.max(0,Math.min(loss,p.m-SMALLEST*SMALLEST));
-  p.vx=dx*p.r*.34;
-  p.vy=dy*p.r*.34;
+  p.vx=dx*p.r*.24;
+  p.vy=dy*p.r*.24;
   if(!loss)return 0;
   p.m-=loss;
   p.r=Math.sqrt(p.m);
   p.hp=HEALTH;
   for(let i=0;i<7;i++){
-    const [x,y]=heading[1+(Math.floor(roll(g)*146)+i*146)%DIRS],v=p.r*(.16+.12*roll(g));
+    const [x,y]=heading[1+(Math.floor(roll(g)*146)+i*146)%DIRS],v=p.r*(.14+.1*roll(g));
     add(g,{kind:GLOB,x:p.x+x*p.r*.9,y:p.y+y*p.r*.9,vx:x*v,vy:y*v,r:Math.sqrt(loss/7),worth:loss*share/7,
-      look:i,ends:g.time+420});
+      look:i,ends:g.time+480});
   }
   return loss;
 }
 function hurt(g,p,t,dx,dy,emit){
-  shed(g,p,p.m*.17,.8,dx,dy);
-  p.safe=150;
+  shed(g,p,p.m*.12,.8,dx,dy);
+  p.safe=210;
   p.hits++;
-  t.mode='tired';t.wait=100;t.rest=220;
+  t.mode='tired';t.wait=130;t.rest=280;
   emit('hurt',t,p);
 }
 const pairOf=(a,b)=>Math.min(a.i,b.i)*SEATS+Math.max(a.i,b.i);
@@ -317,7 +318,7 @@ function bump(g,a,b,dx,dy,why,emit){
   if(g.time<(g.bumps.get(pair)||0)||(a.vx-b.vx)*dx+(a.vy-b.vy)*dy<=0)return;
   g.bumps.set(pair,g.time+40);
   // A giant hardly notices a small one.
-  const back=(Math.max(0,a.vx*dx+a.vy*dy)+a.r*.1)*Math.min(1,1.6*b.r/a.r),away=Math.max(0,-b.vx*dx-b.vy*dy)+b.r*.1;
+  const back=(Math.max(0,a.vx*dx+a.vy*dy)+a.r*.07)*Math.min(1,1.6*b.r/a.r),away=Math.max(0,-b.vx*dx-b.vy*dy)+b.r*.07;
   a.vx-=dx*back;a.vy-=dy*back;
   b.vx+=dx*away;b.vy+=dy*away;
   emit(why,a,b);
@@ -334,20 +335,20 @@ function clash(g,emit){
     dx/=dist;dy/=dist;
     // Blades give the small one a chance to bite back.
     if(b.powers.fang&&!a.safe&&!a.spared&&dist<a.r*.85+b.r*2.6){
-      shed(g,a,a.m*.12,.9,-dx,-dy);
-      a.safe=90;a.spared=240;a.hits++;
+      shed(g,a,a.m*.1,.9,-dx,-dy);
+      a.safe=110;a.spared=300;a.hits++;
       emit('bite',b,a);
     }
     const reached=dist<a.r*.9+b.r*.55;
     if(reached&&canBite(a,b)){
       if(b.powers.mirror){
-        a.vx=-dx*a.r*.4;a.vy=-dy*a.r*.4;
+        a.vx=-dx*a.r*.32;a.vy=-dy*a.r*.32;
         b.spared=40;
         emit('clang',a,b);
         continue;
       }
-      const loss=shed(g,b,b.m*.17,.5,dx,dy);
-      b.safe=150;b.spared=SPARED;b.hits++;
+      const loss=shed(g,b,b.m*.12,.5,dx,dy);
+      b.safe=180;b.spared=SPARED;b.hits++;
       // Time to get apart before the next bump.
       g.bumps.set(pairOf(a,b),g.time+60);
       emit('bite',a,b);
@@ -415,33 +416,33 @@ function think(g,t,emit){
   }
   if(!big){
     if(t.mode!=='idle'&&t.mode!=='flee'){t.mode='idle';t.wait=0;}
-    if((kind.moves||t.hunts)&&dist<5*R+t.r){
+    if((kind.moves||t.hunts)&&dist<4*R+t.r){
       if(t.mode!=='flee'){t.mode='flee';emit('flee',t,p);}
-      return go(-dx,-dy,v*(king?.52:t.kind===KNIGHT?.46:.36));
+      return go(-dx,-dy,v*(king?.46:t.kind===KNIGHT?.36:.28));
     }
     if(t.mode==='flee'){t.mode='idle';t.wait=0;}
     // The King is too proud to leave, even when he is the snack.
-    if(king)go(dx,dy,v*.5);
-    else if(kind.moves)wander(g,t,v*.16);
+    if(king)go(dx,dy,v*.45);
+    else if(kind.moves)wander(g,t,v*.14);
     else go(0,0,0);
     return;
   }
   switch(t.mode){
     case 'alert':
       go(0,0,0);
-      if(t.wait<=0){t.mode='chase';t.wait=king?200:270;}
+      if(t.wait<=0){t.mode='chase';t.wait=king?180:210;}
       return;
     case 'chase':
-      go(dx,dy,v*(king?.64:.69));
-      if(t.wait<=0){t.mode='tired';t.wait=80;t.rest=140;}
-      else if(dist<2.3*R+t.r&&t.wait<(king?160:235)){t.mode='windup';t.wait=king?34:26;emit('windup',t,p);}
+      go(dx,dy,v*(king?.54:.56));
+      if(t.wait<=0){t.mode='tired';t.wait=100;t.rest=180;}
+      else if(dist<2.3*R+t.r&&t.wait<(king?150:180)){t.mode='windup';t.wait=king?46:40;emit('windup',t,p);}
       return;
     case 'windup':
-      go(-dx,-dy,v*.2);
-      if(t.wait<=0){t.mode='lunge';t.wait=24;t.vx=dx*v*1.75;t.vy=dy*v*1.75;}
+      go(-dx,-dy,v*.18);
+      if(t.wait<=0){t.mode='lunge';t.wait=24;t.vx=dx*v*1.45;t.vy=dy*v*1.45;}
       return;
     case 'lunge':
-      if(t.wait<=0){t.mode='tired';t.wait=king?70:85;t.rest=king?30:140;}
+      if(t.wait<=0){t.mode='tired';t.wait=king?90:110;t.rest=king?60:220;}
       return;
     case 'tired':
       go(0,0,0);
@@ -449,14 +450,14 @@ function think(g,t,emit){
       return;
   }
   if(t.mode==='flee')t.mode='idle';
-  const hungry=king?!p.bit:t.hunts&&t.r<2.6*R&&dist<6.5*R+t.r&&p.chased<(R<9?1:2);
+  const hungry=king?!p.bit:t.hunts&&t.r<2.6*R&&dist<5.5*R+t.r&&p.chased<1;
   // Far from his prey, the King simply walks over.
-  if(king&&hungry&&dist>14*R+t.r)return go(dx,dy,v*.9);
+  if(king&&hungry&&dist>14*R+t.r)return go(dx,dy,v*.8);
   if(hungry&&!t.rest&&!p.safe){
-    t.mode='alert';t.wait=king?50:34;t.prey=p;
+    t.mode='alert';t.wait=king?64:52;t.prey=p;
     if(!king)p.chased++;
     emit('spot',t,p);
-  }else if(kind.moves)wander(g,t,v*.16);
+  }else if(kind.moves)wander(g,t,v*.14);
   else go(0,0,0);
 }
 
@@ -539,7 +540,7 @@ export function move(p,input,emit=noop){
   p.z=4*s*(1-s)*(powers.boots?2.1:.9)*p.r;
   p.input=input;
   if(walk)p.way=walk;
-  const v=SPEED*p.r*(powers.sauce?1.5:1)*(p.leap?powers.boots?1.85:1.15:1),ease=p.safe>125?.05:.15;
+  const v=SPEED*p.r*(powers.sauce?1.38:1)*(p.leap?powers.boots?1.6:1.15:1),ease=p.safe>185?.06:.15;
   p.vx+=(ix*v-p.vx)*ease;
   p.vy+=(iy*v-p.vy)*ease;
   p.x+=p.vx;p.y+=p.vy;
@@ -671,12 +672,12 @@ function strike(g,s,t,emit){
   t.vx+=s.hx*push;t.vy+=s.hy*push;
   // It knows where that came from.
   if(t.hunts&&t.r>=p.r&&t.r<2.6*p.r&&t.mode==='idle'&&!t.rest&&!p.safe){
-    t.mode='alert';t.wait=34;t.prey=p;t.asleep=0;p.chased++;
+    t.mode='alert';t.wait=52;t.prey=p;t.asleep=0;p.chased++;
     emit('spot',t,p);
   }
 }
 // How fast shots wear the King down, and how far.
-const WHITTLE=.003, LEAST=.74;
+const WHITTLE=.0038, LEAST=.74;
 // A shot hits a blob. That takes health, and only an empty one costs slop.
 function sting(g,s,b,emit){
   const p=s.by;
@@ -694,8 +695,8 @@ function sting(g,s,b,emit){
   b.hp-=STING*Math.max(.5,Math.min(1.5,p.r/b.r));
   b.stung=g.time;
   if(b.hp>0)return;
-  const loss=shed(g,b,b.m*.17,.5,s.hx,s.hy);
-  b.hp=HEALTH;b.safe=150;b.spared=SPARED;b.hits++;
+  const loss=shed(g,b,b.m*.12,.5,s.hx,s.hy);
+  b.hp=HEALTH;b.safe=180;b.spared=SPARED;b.hits++;
   p.splats++;
   emit('splat',p,b);
   grow(p,loss*.35,emit);
@@ -774,7 +775,7 @@ export function advance(g,emit=noop){
     t.x+=t.vx;t.y+=t.vy;
   }
   fly(g,emit);
-  if(!g.guest)for(const p of g.blobs)if(p.hp<HEALTH&&g.time-p.stung>180)p.hp=Math.min(HEALTH,p.hp+.5);
+  if(!g.guest)for(const p of g.blobs)if(p.hp<HEALTH&&g.time-p.stung>120)p.hp=Math.min(HEALTH,p.hp+.6);
   // Walkers go around houses and hills.
   if(g.time%4===0){
     // They hardly ever change, so now and then is often enough to look for them.

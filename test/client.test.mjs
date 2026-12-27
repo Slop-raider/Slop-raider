@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {open} from '../tools/browser.mjs';
-import {aimOf} from '../public/world.mjs';
+import {aimOf,SPEED} from '../public/world.mjs';
 
 // How far somebody has turned to the right, the short way around.
 const turned=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
@@ -32,7 +32,7 @@ test('Mouse, keys and thumbs walk, aim and shoot, and breaks, invites, sound and
   // Speed as seen by whoever walks: ahead and to the right.
   const speed=()=>{
     const {vx,vy,r}=ui.g.p,c=Math.cos(ui.yaw),s=Math.sin(ui.yaw);
-    return [vx*c+vy*s,vy*c-vx*s].map(v=>Math.round(v/r/.112*2)/2+0);
+    return [vx*c+vy*s,vy*c-vx*s].map(v=>Math.round(v/r/SPEED*2)/2+0);
   };
 
   page.key('KeyW');await page.pass(30);

@@ -1,3 +1,4 @@
+import {SPEED} from './world.mjs';
 // What a blob has just eaten still sticks out of it for a few seconds. This is only
 // for the eye: the simulation and the server know nothing about it.
 const SHOWN=3; // More would hide the blob, and cost a phone too much.
@@ -31,7 +32,7 @@ export class Belly{
   lose(key){this.list=this.list.filter(m=>m.key!==key);}
   // One tick. Returns what has just been digested, one thing at a time.
   step(p){
-    this.swing=(this.swing+(clamp(p.vx/(p.r*.112),-1.6,1.6)-this.lean)*.1)*.88;
+    this.swing=(this.swing+(clamp(p.vx/(p.r*SPEED),-1.6,1.6)-this.lean)*.1)*.88;
     this.lean+=this.swing;
     this.quiet++;
     for(const m of this.list)m.age++;

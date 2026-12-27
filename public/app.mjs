@@ -250,8 +250,8 @@ function effect(type,x,p=ui.g.p,s){
   const near=o=>Math.max(0,1-Math.hypot(o.x-g.p.x,o.y-g.p.y)/(16*g.p.r));
   const buzz=n=>{try {navigator.vibrate?.(n);}catch{}};
   if(type==='bite'){
-    if(x===g.p){play.bite(1);ui.hold=4;buzz(12);}
-    else if(mine){play.hurt();ui.hold=5;buzz(60);status.textContent=x.name+' bit you';}
+    if(x===g.p){play.bite(1);ui.hold=2;buzz(12);}
+    else if(mine){play.hurt();buzz(40);status.textContent=x.name+' bit you';}
     return;
   }
   switch(type){
@@ -282,18 +282,18 @@ function effect(type,x,p=ui.g.p,s){
     case 'pop':case 'eat':
       if(type==='eat'&&x.hidden>g.time)break;
       play.bite(share);
-      if(share>.6){
-        ui.hold=Math.max(ui.hold,share>.8?4:2);
-        buzz(12);
+      if(share>.8){
+        ui.hold=Math.max(ui.hold,2);
+        buzz(10);
       }
       break;
     case 'leap':if(p.powers.boots)play.leap();else play.hop();break;
-    case 'hurt':play.hurt();ui.hold=5;buzz(60);break;
+    case 'hurt':play.hurt();buzz(40);break;
     case 'tier':
       play.tier();
       status.textContent='You can eat '+kinds[x].plural.toLowerCase();
       break;
-    case 'feast':play.feast();ui.hold=16;break;
+    case 'feast':play.feast();ui.hold=8;break;
     case 'over':play.feast();break;
     case 'spot':
       if(ui.t-spotted>40){spotted=ui.t;play.spot();}
@@ -355,8 +355,8 @@ function handle(){
   const {g}=ui;
   let way=0;
   for(const code of held)way+=turns[code]||0;
-  spin=way?Math.min(1,spin+.12):0;
-  if(way)turn(Math.sign(way)*(.018+.04*spin),0);
+  spin=way?Math.min(1,spin+.08):0;
+  if(way)turn(Math.sign(way)*(.016+.032*spin),0);
   // The mouse is still free: the edges of the screen turn, too.
   ui.free=ui.steer==='mouse'&&!ui.touch&&!locked();
   if(ui.free&&mouse){

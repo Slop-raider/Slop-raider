@@ -48,7 +48,7 @@ function target(g,p,nerve,view){
   }
   for(const b of g.blobs)if(b!==p&&!shelter(b)&&!b.powers.mirror){
     const shots=b.hp/(STING*clamp(p.r/b.r,.5,1.5));
-    look(b,nerve*(b.m*.05+(canBite(b,p)?p.m*.1:0)),shots,10);
+    look(b,nerve*(b.m*.035+(canBite(b,p)?p.m*.08:0)),shots,8.5);
   }
   return mark;
 }
@@ -83,8 +83,8 @@ function walker({pace,fear,sight,wobble,nerve,random}){
       const dx=b.x-p.x,dy=b.y-p.y,d=Math.sqrt(dx*dx+dy*dy)||1e-9;
       if(canBite(p,b)){
         // A chase is only worth it when the snack is close.
-        const score=nerve*b.m*.12/(d+p.r*1.2);
-        if(d<4*p.r+b.r&&score>best){best=score;target=[dx/d,dy/d];}
+        const score=nerve*b.m*.09/(d+p.r*1.2);
+        if(d<3*p.r+b.r&&score>best){best=score;target=[dx/d,dy/d];}
       }else if(b.r>p.r*BITE&&!p.spared&&d<b.r*1.6+p.r*3*fear)flee.push([dx/d,dy/d,(b.r+p.r*3)/d]);
     }
     if(!target)target=heading[p.way];
@@ -109,5 +109,5 @@ export function computers(count,random=Math.random){
 }
 export const temper=(random=Math.random)=>{
   const skill=random();
-  return pilot({pace:Math.round(56-28*skill),fear:.5+.4*skill,sight:4.2+2*skill,wobble:Math.round(20-11*skill),nerve:.3+.5*random(),aim:.05+.45*skill,random});
+  return pilot({pace:Math.round(64-28*skill),fear:.5+.4*skill,sight:4.2+2*skill,wobble:Math.round(20-11*skill),nerve:.15+.25*random(),aim:.05+.32*skill,random});
 };

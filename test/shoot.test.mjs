@@ -54,11 +54,11 @@ test('Big things take many shots, and more the bigger they are',()=>{
   g.go(1,g.at(30));g.go(20,0);
   assert.equal(g.things[0].prey,g.p);
 });
-test('Nine good hits splat a rival: it loses slop, wears a bubble, and is never out of the game',()=>{
+test('Twelve good hits splat a rival: it loses slop, wears a bubble, and is never out of the game',()=>{
   const g=range([{r:3},{r:3,x:20}]),[a,b]=g.blobs;
   let n=0;
   while(!g.of('splat').length&&n++<300)g.go(1,g.at(20,3));
-  assert.equal(g.of('sting').length,9);
+  assert.equal(g.of('sting').length,12);
   assert.deepEqual(g.of('splat').map(e=>[e[1],e[2]]),[[a,b]]);
   assert.ok(b.m<9&&b.m>9*.8&&a.m>9);
   assert.deepEqual([a.splats,b.hits,b.hp],[1,1,HEALTH]);
@@ -83,7 +83,7 @@ test('The small hurt the big, only less, and whoever shoots leaves the bubble',(
     return g.of('sting').length;
   };
   const [up,even,down]=[hits(2,6),hits(4,4),hits(6,3)];
-  assert.ok(up>even&&even>down&&up<=18&&down>=5,[up,even,down].join());
+  assert.ok(up>even&&even>down&&up<=24&&down>=6,[up,even,down].join());
   const g=range([{r:3,spared:400,safe:100},{r:3,x:20}]);
   g.go(1,g.at(20,3));
   assert.ok(shelter(g.p)>300,'firing alone is fine');
@@ -91,10 +91,10 @@ test('The small hurt the big, only less, and whoever shoots leaves the bubble',(
   assert.equal(shelter(g.p),0);
 });
 test('Hot Sauce fires twice as fast, Twin Fang has two barrels, and Mirror Mail sends shots back',()=>{
-  const count=powers=>{const g=range([{r:2}]);Object.assign(g.p.powers,powers);g.go(100,g.at(30,9));return g.of('shoot').length;};
-  assert.equal(count({}),100/COOL);
-  assert.equal(count({sauce:POWER}),100/HOT);
-  assert.equal(count({fang:POWER}),200/COOL);
+  const count=powers=>{const g=range([{r:2}]);Object.assign(g.p.powers,powers);g.go(120,g.at(30,9));return g.of('shoot').length;};
+  assert.equal(count({}),120/COOL);
+  assert.equal(count({sauce:POWER}),120/HOT);
+  assert.equal(count({fang:POWER}),240/COOL);
   const g=range([{r:3},{r:3,x:20}]),[a,b]=g.blobs;
   b.powers.mirror=POWER;
   g.go(1,g.at(20,3.4));g.go(FLIGHT*2,0);
@@ -148,7 +148,7 @@ test('Over the line: my shots count on the server, everyone sees who shoots, and
   for(const me of all)me.events.length=0;
   let seen=0,shown=1;
   all[0].steer=()=>order(0,0,tiltOf(Math.atan2(2-3.45,20)),true);
-  c.run(3000,()=>{
+  c.run(3600,()=>{
     if(all[2].round.g.shots.some(s=>s.by.i===p.i))seen++;
     shown=Math.min(shown,all[2].round.g.blobs[q.i].hp/HEALTH);
   });
@@ -159,7 +159,7 @@ test('Over the line: my shots count on the server, everyone sees who shoots, and
     assert.equal(me.round.g.blobs[p.i].splats,1);
   }
   const hurt=all[1].events.filter(e=>e[0]==='sting'&&!e[3]);
-  assert.equal(hurt.length,9);
+  assert.equal(hurt.length,12);
   assert.ok(hurt.every(e=>e[1].i===p.i&&e[2].i===q.i));
   assert.equal(all[2].events.filter(e=>e[0]==='sting'&&!e[3]).length,0,'none of their business');
   assert.ok(q.m<9&&Math.abs(all[1].round.g.p.m-q.m)<.2);

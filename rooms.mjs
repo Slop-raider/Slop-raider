@@ -20,7 +20,7 @@ export function seedOf(day){
 
 // Drives a blob along a real run from earlier today, until somebody comes close.
 export function follow(track,random=Math.random){
-  const wits=pilot({pace:14,fear:1,sight:7,wobble:3,random});
+  const wits=pilot({pace:16,fear:1,sight:7,wobble:4,nerve:.65,aim:.45,random});
   let at=1,alert=0;
   return (g,p)=>{
     // It walks the trail, but it looks and shoots for itself.
@@ -30,8 +30,8 @@ export function follow(track,random=Math.random){
     const want=track[now][2]**2;
     if(p.m<want){p.m+=(want-p.m)*.004;p.r=Math.sqrt(p.m);p.top=Math.max(p.top,p.r);}
     for(const b of g.blobs)if(b!==p&&b.kind==='player'){
-      const reach=5.5*Math.max(p.r,b.r);
-      if(Math.abs(b.x-p.x)<reach&&Math.abs(b.y-p.y)<reach)alert=g.time+90;
+      const reach=4.2*Math.max(p.r,b.r);
+      if(Math.abs(b.x-p.x)<reach&&Math.abs(b.y-p.y)<reach)alert=g.time+60;
     }
     if(alert>g.time||g.king&&!p.bit&&g.king.r<p.r)return mind;
     while(at<track.length-1&&(at<now-25||Math.hypot(track[at][0]-p.x,track[at][1]-p.y)<p.r*1.5))at++;
@@ -62,7 +62,7 @@ class Room{
       p.brain=runs[i]?follow(runs[i].track,random):temper(random);
     });
     // Nobody gets shot while still looking around.
-    for(const p of this.g.blobs)p.spared=240;
+    for(const p of this.g.blobs)p.spared=420;
     this.tracks=this.g.blobs.map(p=>[[p.x,p.y,p.r]]);
   }
   tell(...e){
@@ -95,7 +95,7 @@ class Room{
     // What it had already fired is nobody's merit.
     g.shots=g.shots.filter(o=>o.by!==p);
     // A moment to find out where you are.
-    if(g.time){p.safe=Math.max(p.safe,120);p.spared=Math.max(p.spared,180);}
+    if(g.time){p.safe=Math.max(p.safe,180);p.spared=Math.max(p.spared,360);}
     this.tell('swap',p.i,'player',s.name);
     // since, from: when it joined, and the mass it was given. own: the mass it has earned itself.
     Object.assign(s,{room:this,blob:p,queue:[],ack:0,known:new Set(),news:[],heard:0,quiet:0,steps:0,level:0,

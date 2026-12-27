@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Belly,depth,height} from '../public/belly.mjs';
-import {create,grown,tick,COIN,KNIGHT,HOUSE,MOUNTAIN,MOON,RELIC,GLOB} from '../public/world.mjs';
+import {create,grown,tick,SPEED,COIN,KNIGHT,HOUSE,MOUNTAIN,MOON,RELIC,GLOB} from '../public/world.mjs';
 import {Round,snapshot} from '../public/link.mjs';
 import {open} from '../tools/browser.mjs';
 
@@ -32,7 +32,7 @@ test('Every meal is digested within seconds, one burp at a time, and leans while
   for(let i=0;i<3;i++)b.eat(meal(KNIGHT,i),blob);
   assert.equal(height(b.list[0]),0);
   for(let i=0;i<500;i++){
-    if(b.step({r:10,vx:1.12}))burps.push(i);
+    if(b.step({r:10,vx:10*SPEED}))burps.push(i);
     for(const m of b.list)assert.ok(height(m)>=0&&height(m)<=1.25);
     if(i===60)assert.ok(b.lean>.5);
   }
