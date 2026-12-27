@@ -235,12 +235,16 @@ function effect(type,x,p=ui.g.p){
     if(ui.mode==='play'){play.tap();status.textContent=p.name+' joined';}
     return;
   }
-  view.effect(type,x,g,p);
+  const words=view.effect(type,x,g,p);
   if(ui.mode==='title'||ui.mode==='wait')return;
   const buzz=n=>{try {navigator.vibrate?.(n);}catch{}};
   if(type==='bite'){
     if(x===g.p){play.bite(1);ui.hold=4;buzz(12);}
     else if(mine){play.hurt();ui.hold=5;buzz(60);status.textContent=x.name+' bit you';}
+    return;
+  }
+  if(type==='close'||type==='spared'){
+    if(words){play.bump();buzz(8);status.textContent=type==='close'?'Too close in size':'Still safe';}
     return;
   }
   if(!mine){

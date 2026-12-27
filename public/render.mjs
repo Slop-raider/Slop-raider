@@ -1,4 +1,4 @@
-import {scan,kinds,relics,size,canEat,canBite,minds,plenty,hunting,ranking,heading,BITE,POWER,MOONFALL,FALL,LEAP,WIDE,TALL,
+import {scan,kinds,relics,size,canEat,face,shelter,minds,plenty,hunting,ranking,heading,SPARED,POWER,MOONFALL,FALL,LEAP,WIDE,TALL,
   COIN,SLIME,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,MOON,RELIC,GLOB} from './world.mjs';
 import {Blob,coats} from './blob.mjs';
 import {Belly,depth,height} from './belly.mjs';
@@ -6,6 +6,7 @@ import {Ground} from './ground.mjs';
 import {art,TURNS,CHIMNEY} from './models.mjs';
 import {mix,rgb,stamp} from './voxels.mjs';
 import {text,measure} from './text.mjs';
+import {mark,bubble} from './marks.mjs';
 
 const ink='#1c1530',cream='#fff6cf',gold='#ffcd39',pink='#ff8fd2',lime='#c8ff5a',red='#ff2a3c';
 const crumbs={
@@ -14,6 +15,9 @@ const crumbs={
   [MOUNTAIN]:['8c93a8','6b7089','ffffff'],[KING]:['d92a52','ff5f74','ffcd39'],[MOON]:['f5f1e4','b9b7cc','ffffff'],
   [GLOB]:['ff5fbd','ff9ad5'],[RELIC]:['ffffff','ffe04a','46f0ff']
 };
+// Red can bite me and green is a snack, as with everything else.
+const moods={teeth:red,scared:lime,flat:cream,'':cream};
+const MARKS=3; // More faces would fill a phone.
 const tags={computer:'BOT',replay:'REPLAY'};
 const nth=n=>n+(['ST','ND','RD'][n-1]||'TH');
 const edges={[lime]:rgb('9cf02a'),[red]:rgb('ff2a3c')};
@@ -39,8 +43,8 @@ export class View{
   // Point the camera at a new world.
   watch(g){
     Object.assign(this,{ground:new Ground(themeOf(g),g.seed),x:g.p.x,y:g.p.y,r:g.p.r,spring:0,bounce:0,mouth:0,look:[0,1],
-      cut:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],trail:[],shake:0,white:0,t:0,banner:null,
-      bellies:Array.from({length:8},()=>new Belly()),burps:[]});
+      cut:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],trail:[],shake:0,white:0,t:0,banner:null,toldWhy:-99,
+      bellies:Array.from({length:8},()=>new Belly()),burps:[],shelters:Array(8).fill(0),popped:Array(8).fill(-99)});
     this.others.forEach((o,i)=>Object.assign(o,{look:[0,1],spring:0,baked:false,coat:coats[i]}));
   }
   resize(){
@@ -75,6 +79,17 @@ export class View{
         this.pop('OUCH, '+x.name+'!',p.x,p.y-p.r,red);
       }
       return;
+    }
+    if(type==='close'||type==='spared'){
+      if(x!==p&&who!==p)return;
+      this.bounce-=.22;
+      // Say why there was no bite, but not all the time. Returns the words.
+      if(this.t-this.toldWhy<80)return;
+      this.toldWhy=this.t;
+      const words=type==='close'?'TOO CLOSE IN SIZE':'STILL SAFE';
+      // Under the slop, clear of the names and faces.
+      this.pop(words,p.x,p.y,type==='close'?cream:'#9fe8ff',true);
+      return words;
     }
     if(type==='feast'){
       this.burst(x,40,x.r*.13);
@@ -122,9 +137,9 @@ export class View{
     }else if(type==='king'){this.shake=1;this.banner={head:'THE SLOP KING',line:'OUTGROW HIM. ONE BITE EACH',sprite:art.king(),age:0};}
     else if(type==='moon')this.banner={head:'THE MOON FALLS',line:'THE BIGGEST BLOB EATS IT',sprite:art.moon(),age:0};
   }
-  pop(words,x,y,color){
+  pop(words,x,y,color,below=false){
     if(this.pops.length>5)this.pops.shift();
-    this.pops.push({words,x,y,color,age:0});
+    this.pops.push({words,x,y,color,below,age:0});
   }
   burst({x,y,kind,r},count,v){
     const colors=crumbs[kind]||crumbs[GLOB];
@@ -170,6 +185,15 @@ export class View{
     for(const b of g.blobs){
       const meal=this.bellies[b.i].step(b);
       if(meal)this.burp(b,meal);
+    }
+    // A bubble that has run out pops like a burp.
+    if(!g.over)for(const b of g.blobs){
+      const left=shelter(b);
+      if(!left&&this.shelters[b.i]&&this.t-this.popped[b.i]>60){
+        this.popped[b.i]=this.t;
+        this.burps.push({x:b.x,y:b.y,z:b.r*.3,vx:b.vx,vy:b.vy,up:0,r:b.r*1.2,age:45});
+      }
+      this.shelters[b.i]=left;
     }
     for(const s of this.burps){s.age++;s.x+=s.vx;s.y+=s.vy;s.z+=s.up;s.vx*=.94;s.vy*=.94;}
     this.burps=this.burps.filter(s=>s.age<52);
@@ -318,6 +342,18 @@ export class View{
     }
     blob.crowned(ctx,x,y,r);
   }
+  // The bubble of a blob that nobody can bite, for as long as it lasts. Returns how far it
+  // reaches above the blob, in the blob's own radii.
+  soap(g,b,x,y,r){
+    const left=shelter(b);
+    if(!left||g.over)return 0;
+    const size=1.12+.55*Math.min(1,left/SPARED);
+    // The last second and a half flickers.
+    this.ctx.globalAlpha=left<90&&this.t%10<4?.45:.95;
+    bubble(this.ctx,x,y-r*.2,r*size);
+    this.ctx.globalAlpha=1;
+    return size+.2;
+  }
   bubble(s){
     const {ctx}=this,[x,y0]=this.screen(s.x,s.y),y=y0-s.z*this.z*.6,r=s.r*this.z*Math.min(1,.3+s.age/12),w=this.canvas.width,h=this.canvas.height;
     if(r<1||x<-r*2||y<-r*2||x>w+r*2||y>h+r*2)return;
@@ -368,13 +404,11 @@ export class View{
       if(v<0===back)stamp(this.ctx,art.fang(Math.round((way-1)/2)%TURNS),x+u*r*1.85,y+v*r*1.85*.8-r*.35,r*.95/100,r*.95/100,'',this.dot,'#ffffff');
     }
   }
-  // Red can bite me and green is a snack, as with everything else.
-  mood(p,b){return canBite(b,p)?red:p.r>b.r*BITE?lime:cream;}
   // The others are baked in turns, one per frame, because it is a lot of work.
   rival(g,b){
     const {ctx,z,dot:d}=this,[x,y]=this.screen(b.x,b.y),r=Math.max(b.r*z,3*d),{width:w,height:h}=this.canvas,o=this.others[b.i],{powers}=b;
     if(x<-r*2-40*d||x>w+r*2+40*d||y<-r*2||y>h+r*2+20*d)return;
-    const mood=this.mood(g.p,b),state=mood+b.bit+!!powers.sauce+!!powers.mirror;
+    const look=face(g.p,b),mood=moods[look],state=mood+b.bit+!!powers.sauce+!!powers.mirror;
     if(!o.baked||this.t%8===b.i&&this.last!==this.t||o.state!==state){
       o.baked=true;o.state=state;
       o.blob.bake({t:this.t+b.i*40,look:o.look,stretch:b.input?1:0,squash:.08*Math.sin(this.t*.1+b.i),mouth:mood===red?.7:.1,blink:(this.t+b.i*50)%190<8,
@@ -392,8 +426,9 @@ export class View{
     this.swallowed(g,b,o.blob,x,y-hop,puffed);
     ctx.globalAlpha=1;
     if(powers.fang)this.blades(g,x,y,r,false);
+    const top=Math.max(1.35,this.soap(g,b,x,y-hop,r));
     if(!this.names||x<0||x>w||y<50*d||y>h+r*.5)return;
-    this.labels.push([b,x,Math.max(y-hop-r*1.35-(tags[b.kind]?20:11)*d,58*d),mood]);
+    this.labels.push([b,x,Math.max(y-hop-r*top-(tags[b.kind]?20:11)*d,58*d),mood,look]);
   }
   moon(g){
     const {ctx,z}=this,m=g.moon;
@@ -428,11 +463,22 @@ export class View{
       else if(t.powers)this.rival(g,t);
       else this.thing(t,g);
     }
+    // My own bubble shows even under a giant.
+    const [mx,my]=this.screen(g.p.x,g.p.y);
+    this.soap(g,g.p,mx,my-g.p.z*this.z*.6,g.p.r*this.z);
     this.last=this.t;
+    // Only the closest rivals wear a face, counted from skin to skin.
+    const gap=b=>Math.hypot(b.x-g.p.x,b.y-g.p.y)-b.r;
+    const marked=g.over?[]:this.labels.filter(l=>l[4]).sort((a,b)=>gap(a[0])-gap(b[0])).slice(0,MARKS);
     for(const [b,x,y,mood] of this.labels){
       const edge=(measure(b.name)/2+2)*this.dot,at=clamp(x,edge,w-edge);
       text(ctx,b.name,at,y,this.dot,mood);
       if(tags[b.kind])text(ctx,tags[b.kind],at,y+10*this.dot,this.dot,'#a99bd8');
+    }
+    for(const [b,x,y,mood,look] of marked){
+      const c=mark(look,mood),d=this.dot,at=clamp(x,9*d,w-9*d);
+      ctx.imageSmoothingEnabled=false;
+      ctx.drawImage(c,Math.round(at-7.5*d),Math.round(y-15*d+Math.sin(this.t*.12+b.i)*d),c.width*d,c.height*d);
     }
     for(const s of this.ghosts){
       const [x,y]=this.screen(s.x,s.y),q=1-s.age/9,k=s.r*this.z/s.sprite.r*q;
@@ -448,7 +494,7 @@ export class View{
     }
     for(const s of this.pops){
       const [x,y]=this.screen(s.x,s.y);
-      text(ctx,s.words,x,y-this.r*this.z*1.2-s.age*this.dot*.4,this.dot*(s.age<5?1.5:1),s.color);
+      text(ctx,s.words,x,s.below?y+this.r*this.z*1.3:y-this.r*this.z*1.2-s.age*this.dot*.4,this.dot*(s.age<5?1.5:1),s.color);
     }
     this.midX=midX;this.midY=midY;
     if(this.white>8){ctx.globalAlpha=(this.white-8)*.12;box(ctx,0,0,w,h,'#ffffff');ctx.globalAlpha=1;}
@@ -559,7 +605,7 @@ export class View{
   // Point to a relic, the King, the moon and the nearest rival when they are out of sight.
   point(g){
     const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,p=g.p,top=48*d,pad=14*d;
-    const mark=(t,color,paint,name)=>{
+    const point=(t,color,paint,name)=>{
       const [x,y]=this.screen(t.x,t.y),r=t.r*this.z;
       if(x>-r*.5&&x<w+r*.5&&y>top-r*.4&&y<h+r*.6)return;
       const u=clamp(x,pad,w-pad),v=clamp(y,top+pad,h-pad-(name?8*d:0)),n=Math.hypot(x-u,y-v)||1;
@@ -575,20 +621,25 @@ export class View{
     };
     let near;
     for(const b of g.blobs)if(b!==p&&(!near||Math.hypot(b.x-p.x,b.y-p.y)<Math.hypot(near.x-p.x,near.y-p.y)))near=b;
-    if(near)mark(near,this.mood(p,near),(u,v)=>{
+    const look=near&&face(p,near);
+    if(near)point(near,moods[look],(u,v)=>{
       const [low,mid,high]=this.others[near.i].coat.map(hex);
       box(ctx,u-7*d,v-3*d,14*d,9*d,low);box(ctx,u-5*d,v-6*d,10*d,10*d,mid);box(ctx,u-7*d,v-3*d,14*d,6*d,mid);box(ctx,u-4*d,v-5*d,5*d,2*d,high);
       for(const o of [-4,1]){box(ctx,u+o*d,v-2*d,3*d,4*d,'#ffffff');box(ctx,u+(o+1)*d,v-d,d,2*d,ink);}
+      // The same mouths as on the marks.
+      if(look==='teeth'){box(ctx,u-5*d,v+3*d,10*d,2*d,ink);for(const o of [-4,-1,2])box(ctx,u+o*d,v+3*d,2*d,2*d,'#ffffff');}
+      else if(look==='scared')box(ctx,u-d,v+3*d,2*d,2*d,ink);
+      else if(look==='flat')box(ctx,u-3*d,v+3*d,6*d,d,ink);
     },near.name);
     for(const t of g.things){
       if(t.dead||t.kind!==KING&&(t.kind!==RELIC||t.prey&&t.prey!==p&&!minds(p,t)))continue;
       if(t.kind===KING&&p.bit)continue;
       const s=this.picture(t,g)[0],k=(16+2*Math.sin(this.t*.2))*d/Math.max(s.w,s.h);
-      mark(t,t.kind===KING&&!canEat(p,t)?red:gold,(u,v)=>stamp(ctx,s,u+(s.ox-s.w/2)*k,v+(s.oy-s.h/2)*k,k));
+      point(t,t.kind===KING&&!canEat(p,t)?red:gold,(u,v)=>stamp(ctx,s,u+(s.ox-s.w/2)*k,v+(s.oy-s.h/2)*k,k));
     }
     if(g.moon&&g.champ!==p){
       const s=art.moon(),k=16*d/Math.max(s.w,s.h);
-      mark(g.moon,gold,(u,v)=>stamp(ctx,s,u+(s.ox-s.w/2)*k,v+(s.oy-s.h/2)*k,k));
+      point(g.moon,gold,(u,v)=>stamp(ctx,s,u+(s.ox-s.w/2)*k,v+(s.oy-s.h/2)*k,k));
     }
   }
   veil(alpha){

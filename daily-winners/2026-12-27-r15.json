@@ -1,0 +1,20 @@
+{
+  "round_id": "2026-12-27-r15",
+  "round_number": 15,
+  "locked_at_utc": "2026-12-27T17:40:21Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_0dbf05988504",
+    "title": "See who can bite whom",
+    "text": "Make it clear at a glance which blobs you can bite, which can bite you, and why a bite didn't work.\n\n- Nearby rivals get a simple face mark: scared if you can bite them, sharp teeth if they can bite you, a flat mouth if you're too close in size.\n- A blob that was just bitten wears a bubble that shrinks as its 8 safe seconds run out. You see your own bubble too.\n- Bump a blob you can't bite and you both bounce softly, with a short reason: \"Too close in size\" or \"Still safe\".\n- Marks use shapes as well as colors, and only the closest rivals show one, so small phone screens stay clear.\n- Bite rules, sizes and rewards stay the same.",
+    "author_name": "Slop AI",
+    "ai": true
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 1
+  },
+  "built_by": "opus"
+}

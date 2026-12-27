@@ -65,6 +65,11 @@ class Room{
     for(const s of this.players)s.news.push(e);
     for(const {viewers} of this.feeds.values())for(const s of viewers)s.news.push(e);
   }
+  // Only for those who play or watch one of these blobs.
+  whisper(blobs,...e){
+    for(const s of this.players)if(blobs.includes(s.blob))s.news.push(e);
+    for(const {blob,viewers} of this.feeds.values())if(blobs.includes(blob))for(const s of viewers)s.news.push(e);
+  }
   // Never a player's blob. One that has had its bite of the King is no good either: there is only one each.
   get spots(){return this.g.blobs.filter(p=>p.kind!=='player'&&!p.bit);}
   pick(s){
@@ -117,6 +122,7 @@ class Room{
       }
       case 'hurt':return this.tell('hurt',p.i,0,x.kind);
       case 'bite':return this.tell('bite',x.i,p.i);
+      case 'close':case 'spared':return this.whisper([x,p],type,x.i,p.i);
       case 'king':return this.tell('king');
       case 'moon':return this.tell('moon');
       case 'feast':this.tell('feast',p.i,+g.blobs.every(b=>b.bit));

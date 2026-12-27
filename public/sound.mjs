@@ -66,6 +66,7 @@ export const play={
     }
   },
   hurt(){tone(240,50,.32,0,'sawtooth',.09);crunch(700,.2,.35);run=0;},
+  bump(){tone(210,330,.11,0,'sine',.16);tone(300,190,.12,.07,'sine',.1);},
   spot(){tone(620,620,.06,0,'square',.05);tone(930,930,.12,.08,'square',.05);},
   windup(){tone(150,420,.32,0,'sawtooth',.03);},
   cut(){crunch(4200,.08,.22);tone(1500,700,.09,0,'triangle',.08);},

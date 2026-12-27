@@ -10,10 +10,10 @@ One player against seven computer blobs, as on a quiet day.
 
 | Player, 6 seeds each | House size | Bit the King | Ate the moon | Mean rank | Hits | Bitten | Bites | Relics | Median size | House at | King at | Round |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Beginner | 100% | 50% | 0% | 5.3 | 9.8 | 3.8 | 3.3 | 11.5 | 11.9 m | 97 s | 153 s | 170 s |
-| Casual | 83% | 67% | 50% | 3.2 | 8.3 | 2.8 | 4.2 | 11.3 | 27.9 m | 83 s | 131 s | 151 s |
-| Good | 100% | 100% | 67% | 2.0 | 4.0 | 2.5 | 4.7 | 9.3 | 29.5 m | 75 s | 136 s | 142 s |
-| Perfect | 100% | 100% | 67% | 1.3 | 3.7 | 1.3 | 4.8 | 10.3 | 31.2 m | 59 s | 117 s | 123 s |
+| Beginner | 100% | 67% | 17% | 4.0 | 10.5 | 3.5 | 2.5 | 11.5 | 14.6 m | 109 s | 164 s | 173 s |
+| Casual | 100% | 83% | 17% | 4.0 | 8.3 | 1.5 | 3.0 | 11.3 | 15.2 m | 90 s | 148 s | 158 s |
+| Good | 100% | 100% | 50% | 1.8 | 6.2 | 1.2 | 3.8 | 9.3 | 30.8 m | 75 s | 120 s | 126 s |
+| Perfect | 100% | 83% | 50% | 3.0 | 5.8 | 1.0 | 3.3 | 10.5 | 30.9 m | 73 s | 118 s | 133 s |
 
 These players are one autopilot (`public/pilot.mjs`) with different reaction times, eyesight, caution and wobble. They are not people, and six seeds is a small sample. Expect real first runs to land near Beginner or below it.
 
@@ -21,6 +21,8 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 
 - A hit or a bite costs 17% of a blob's mass. Nobody is ever knocked out.
 - A blob must be 12% bigger to bite another. It swallows a third of the piece and the rest can be eaten back by anyone. The victim is safe from other blobs for 8 seconds.
+- A bump without a bite bounces both blobs softly, each in its own size, at most every 40 ticks for the same two. It costs nothing. On 36 rounds with the same other seeds, players got 3.7 bites with it and 3.0 without, and were bitten 2.1 and 2.3 times: no more than chance.
+- `face` in `public/world.mjs` decides which mark a rival wears. The closest three show one. Nobody can bite whoever wears a bubble, and its size is the time left out of 8 seconds.
 - Twin Fang lets a small blob cut a big one. Mirror Mail bounces biters off.
 - Relics come up to 2.5 times as often to a small blob as to the biggest.
 - Hunters are slower than their prey, warn before they start and wind up before they lunge.
