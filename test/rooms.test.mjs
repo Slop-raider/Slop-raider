@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {STAY,left,plainName,seedOf} from '../rooms.mjs';
 import {Crowd} from '../tools/crowd.mjs';
-import {SEATS,HOUSE,KING,MOUNTAIN,GLOB} from '../public/world.mjs';
+import {SEATS,HOUSE,KING,MOUNTAIN,GLOB,LIMIT,LEVEL,trigger,order} from '../public/world.mjs';
 
 const of=(me,type)=>me.got.filter(m=>m.t===type);
 const people=(c,...ids)=>ids.map(id=>c.person(id));
@@ -79,16 +79,27 @@ test('Votes and ideas are only for what a player ate after joining',()=>{
   room.emit('eat',{kind:GLOB,key:-1,r:9,worth:200},p);
   room.climb(s);
   assert.equal(s.level,0);
-  room.emit('eat',{kind:MOUNTAIN,key:-2,r:30},p);
+  room.emit('eat',{kind:MOUNTAIN,key:-2,r:39},p);
   room.climb(s);c.run(200);
   const share=b.round.share;
   assert.ok(s.level<HOUSE&&share>30&&share<70);
-  for(let i=0;i<2;i++)room.emit('eat',{kind:MOUNTAIN,key:-3,r:30},p);
+  for(let i=0;i<2;i++)room.emit('eat',{kind:MOUNTAIN,key:-3,r:39},p);
   room.climb(s);c.run(200);
   assert.ok(s.level>=HOUSE&&s.level<KING);
   assert.equal(b.round.share,100);
   p.bit=true;room.climb(s);
   assert.equal(levels('b').at(-1),KING);
+  // A shot that was already in the air when somebody took over the blob is not theirs either.
+  const e=new Crowd(),[host,heir]=people(e,'host','heir');
+  host.play();e.run(100);
+  const world=host.session.room.g,bot=world.blobs.find(q=>q.kind!=='player');
+  Object.assign(bot,{r:1.5,m:2.25,aim:0,tilt:LEVEL,cool:0,powers:{}});Object.assign(host.session.blob,{r:2,m:4});
+  for(const q of world.blobs)if(q!==bot&&q.kind!=='player')q.bit=true;
+  trigger(world,bot,order(0,0,LEVEL,true));
+  assert.ok(world.shots.some(o=>o.by===bot));
+  heir.play();
+  assert.equal(heir.session.blob,bot);
+  assert.ok(!world.shots.some(o=>o.by===bot));
   // Whoever was in from the start earns by growing, as ever.
   const d=new Crowd(),[x]=people(d,'x');
   x.play();d.run(100);
@@ -230,7 +241,7 @@ test('Bad, repeated and rushed inputs get nobody anywhere',()=>{
   me.play();c.run(30);
   const s=me.session;
   me.round=null;
-  assert.equal(c.hall.input(s,[1,65]),false);
+  assert.equal(c.hall.input(s,[1,LIMIT]),false);
   assert.equal(c.hall.input(s,[1,'1']),false);
   assert.equal(c.hall.input(s,['x',1]),false);
   const {x}=s.blob,from=s.steps,next=s.heard+1;

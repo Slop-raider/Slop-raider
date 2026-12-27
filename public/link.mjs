@@ -1,6 +1,6 @@
 // One round over the wire: what the server tells a player, and how the player's own
 // copy of the world runs ahead of it without waiting.
-import {create,scan,biggest,drive,move,slide,advance,add,finish,fall,grow,meal,minds,hunting,canEat,shelter,lively,stir,grown,kinds,relics,
+import {create,scan,biggest,drive,trigger,move,slide,advance,add,finish,fall,grow,meal,minds,hunting,canEat,shelter,lively,stir,grown,kinds,relics,
   POWER,WIDE,TALL,KING,RELIC,SEATS} from './world.mjs';
 
 const modes=['idle','flee','alert','chase','windup','lunge','tired','stun'];
@@ -31,9 +31,9 @@ export function pack(g,me,known,viewer=false){
   for(const key of known)if(!seen.has(key)){known.delete(key);lost.push(key);}
   const p=me;
   return {t:g.time,
-    p:viewer?undefined:[round(p.x,1000),round(p.y,1000),round(p.vx,1e4),round(p.vy,1e4),round(p.m,1e4),p.way,p.safe,p.spared,p.leap,p.rest,p.hits,+p.bit,...powers.map(id=>p.powers[id]||0)],
+    p:viewer?undefined:[round(p.x,1000),round(p.y,1000),round(p.vx,1e4),round(p.vy,1e4),round(p.m,1e4),p.way,p.safe,p.spared,p.leap,p.rest,p.hits,+p.bit,Math.ceil(p.hp),...powers.map(id=>p.powers[id]||0)],
     b:g.blobs.map(b=>b===me&&!viewer?0:[round(b.x,q),round(b.y,q),round(b.r,100),b.input,b.leap,
-      powers.reduce((n,id,i)=>n|(b.powers[id]?1<<i:0),0)|(b.bit?32:0)|(b.safe?64:0)|(b.spared?128:0),
+      powers.reduce((n,id,i)=>n|(b.powers[id]?1<<i:0),0)|(b.bit?32:0)|(b.safe?64:0)|(b.spared?128:0),Math.ceil(b.hp),
       ...shelter(b)?[shelter(b)]:[]]),
     f:fresh.length?fresh:undefined,m:moves.length?moves:undefined,l:lost.length?lost:undefined};
 }
@@ -46,7 +46,7 @@ export function snapshot(g,me){
   // The coins around the start are only there once.
   for(let i=0;i<SEATS*8;i++)if(!g.live.has(COINS+i))gone.push(COINS+i);
   return {t:g.time,gone,bites:g.bites,king:+g.kingCame,moon:g.moon?.wait,
-    blobs:g.blobs.map(b=>[round(b.x,1000),round(b.y,1000),round(b.vx,1e4),round(b.vy,1e4),round(b.m,1e4),b.way,b.tier,+b.bit])};
+    blobs:g.blobs.map(b=>[round(b.x,1000),round(b.y,1000),round(b.vx,1e4),round(b.vy,1e4),round(b.m,1e4),b.way,b.tier,+b.bit,b.aim,b.splats])};
 }
 
 // --- The player's side ---
@@ -63,9 +63,9 @@ export class Round{
   enter({t,gone,bites,king,moon,blobs}){
     const {g}=this;
     Object.assign(g,{time:t,bites,kingCame:!!king,gone:new Set(gone)});
-    blobs.forEach(([x,y,vx,vy,m,way,tier,bit],i)=>{
+    blobs.forEach(([x,y,vx,vy,m,way,tier,bit,aim,splats],i)=>{
       const r=Math.sqrt(m);
-      Object.assign(g.blobs[i],{x,y,vx,vy,m,r,way,tier,top:r,bit:!!bit});
+      Object.assign(g.blobs[i],{x,y,vx,vy,m,r,way,tier,top:r,bit:!!bit,aim,splats});
     });
     g.things=g.things.filter(t=>!g.gone.has(t.key));
     g.live=new Set(g.things.map(t=>t.key));
@@ -78,15 +78,15 @@ export class Round{
     }
   }
   // The player's own events. A meal counts at once and is checked later.
-  hear=(type,x,p)=>{
+  hear=(type,x,p,s)=>{
     if(type==='eat'&&p===this.g.p)this.guesses.set(x.key,{t:x,seq:this.seq,m:meal(x)});
-    this.emit(type,x,p);
+    this.emit(type,x,p,s);
   };
   step(input){
     const {g}=this;
     if(g.over)return;
     if(this.viewer){
-      for(const b of g.blobs)move(b,b.input);
+      for(const b of g.blobs)this.follow(b);
       advance(g,this.emit);
       if(g.moon)g.moon.wait=Math.max(1,g.moon.wait);
       return;
@@ -94,11 +94,16 @@ export class Round{
     this.seq++;
     this.pending.push(input);
     drive(g,g.p,input,this.hear);
-    for(const b of g.blobs)if(b!==g.p)move(b,b.input);
+    for(const b of g.blobs)if(b!==g.p)this.follow(b);
     this.off=this.off.map((d,i)=>{g.p[i?'y':'x']+=d*.1;return d*.9;});
     advance(g,this.hear);
     if(g.moon)g.moon.wait=Math.max(1,g.moon.wait);
     if(this.seq-this.sent>=3)this.flush();
+  }
+  // The others go on with what they were last seen doing, shooting included.
+  follow(b){
+    move(b,b.input);
+    trigger(this.g,b,b.input,this.emit);
   }
   flush(){
     const fresh=this.seq-this.sent;
@@ -147,18 +152,17 @@ export class Round{
     msg.b.forEach((s,i)=>{
       const b=g.blobs[i];
       if(!s)return;
-      const [x,y,r,input,leap,flags,left=0]=s,far=Math.abs(x-b.x)+Math.abs(y-b.y),k=far>6*r?1:.35;
+      const [x,y,r,input,leap,flags,hp,left=0]=s,far=Math.abs(x-b.x)+Math.abs(y-b.y),k=far>6*r?1:.35;
       b.x+=(x-b.x)*k;b.y+=(y-b.y)*k;
-      b.r=r;b.m=r*r;b.input=input;b.leap=leap;b.bit=!!(flags&32);
+      b.r=r;b.m=r*r;b.input=input;b.hp=hp;b.leap=leap;b.bit=!!(flags&32);
       b.safe=flags&64?Math.max(b.safe,8):0;b.spared=left;
-      if(input)b.way=input;
       powers.forEach((id,n)=>{if(flags&1<<n)b.powers[id]||=POWER;else delete b.powers[id];});
     });
     if(msg.p)this.correct(msg.p);
   }
   // Take the server's word for where the blob was, and walk the steps since then again.
-  correct([x,y,vx,vy,m,way,safe,spared,leap,rest,hits,bit,...left]){
-    const {g}=this,p=g.p,now={...p,x,y,vx,vy,m,way,safe,spared,leap,rest,hits,bit:!!bit,powers:{}};
+  correct([x,y,vx,vy,m,way,safe,spared,leap,rest,hits,bit,hp,...left]){
+    const {g}=this,p=g.p,now={...p,x,y,vx,vy,m,way,safe,spared,leap,rest,hits,hp,bit:!!bit,powers:{}};
     powers.forEach((id,i)=>{if(left[i])now.powers[id]=left[i];});
     for(const [key,guess] of this.guesses){
       if(this.ack>=guess.seq+20){
@@ -218,7 +222,10 @@ export class Round{
       p.bit=true;
       if(g.king){this.emit(type,g.king,p);if(b){g.king.dead=true;g.king=null;}}
     }else if(type==='hurt')this.emit(type,{kind:c},g.blobs[a]);
-    else if(type==='bite'||type==='close'||type==='spared')this.emit(type,g.blobs[a],g.blobs[b]);
+    else if(type==='bite'||type==='close'||type==='spared'||type==='sting'||type==='splat'){
+      if(type==='splat')g.blobs[a].splats++;
+      this.emit(type,g.blobs[a],g.blobs[b]);
+    }
     else if(type==='swap'){
       const p=g.blobs[a];
       p.kind=b;
@@ -252,7 +259,7 @@ export class Round{
     for(const t of g.things)t.prey=t.eye=null;
     this.guesses.clear();
     for(const p of g.blobs){
-      p.cells.clear();p.near=null;
+      p.cells.clear();p.near=null;p.cool=0;
       p.relicAt=Math.max(p.relicAt,g.time+300);
       if(p===g.p)continue;
       p.kind='computer';

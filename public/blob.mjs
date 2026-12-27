@@ -1,12 +1,12 @@
 import {PX,TOP,FRONT,rgb,noise,makeCanvas} from './voxels.mjs';
+import {coatColors} from './models.mjs';
 
 // The slop is soft, so its voxels are rebuilt for every frame.
 const W=28, D=26, TALL=17, RADIUS=10.5;
 const width=W*PX, height=D*TOP+TALL*FRONT, middle=TALL*FRONT+D*TOP/2;
 const [low,mid,high,shine,ink]=['b0278a','f24db4','ff8fd2','fff0fb','2a1040'].map(rgb);
 // Everyone else gets a colour of their own.
-export const coats=[['8f3a12','f08030','ffc070'],['1c6e78','35c0c8','a0f4f0'],['31409c','5f7cf0','b4c6ff'],['5a2a94','a066ee','dcb8ff'],
-  ['8a6410','eec22e','fff08a'],['5a5670','b4b2c8','f2f0ff'],['7a2c1c','c05a44','f0a088'],['14604c','2fae86','9af0cc']].map(c=>c.map(rgb));
+export const coats=coatColors.slice(0,8).map(c=>c.map(rgb));
 const hot=['c23a10','ff7a2a','ffc04a'].map(rgb),mail=['3b62c0','7fd8f5','d8fbff'].map(rgb);
 
 export class Blob{

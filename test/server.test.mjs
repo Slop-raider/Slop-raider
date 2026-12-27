@@ -8,7 +8,7 @@ import {once} from 'node:events';
 import {Server} from 'node:http';
 import {pilot} from '../public/pilot.mjs';
 import {Round} from '../public/link.mjs';
-import {HOUSE,KING} from '../public/world.mjs';
+import {HOUSE,KING,LIMIT} from '../public/world.mjs';
 
 const sleep=ms=>new Promise(done=>setTimeout(done,ms));
 async function until(check,ms=8000){
@@ -48,7 +48,7 @@ test('HTTP, sockets and the ballot contract, with rewards for what the server sa
   const {port}=server.address(),site='http://127.0.0.1:'+port;
   const lines=[];
   t.after(()=>{for(const l of lines)l.ws.close();server.close();server.closeAllConnections();});
-  assert.equal(calls[0].body.goal,'Eat enough for house size after you join → Vote · Bite the Slop King → Idea');
+  assert.equal(calls[0].body.goal,'Shoot and eat your way to house size after you join → Vote · Bite the Slop King → Idea');
   const get=async(path,options)=>{const res=await web(site+path,options);return {status:res.status,type:res.headers.get('content-type'),text:await res.text()};};
   const online=async()=>JSON.parse((await get('/health')).text);
   assert.deepEqual(await online(),{status:'ok',online_players:0});
@@ -98,7 +98,7 @@ test('HTTP, sockets and the ballot contract, with rewards for what the server sa
   t.after(()=>clearInterval(runs));
   await sleep(1500);
   eight[7].ws.close();
-  eight[5].say([1,99]);
+  eight[5].say([1,LIMIT]);
   await until(()=>eight[5].closed!==null);
   await sleep(600);
   assert.equal(seat(7).kind,'computer');

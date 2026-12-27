@@ -65,6 +65,21 @@ export const play={
       tone(hz*2,hz*2,.1,.08,'square',.025);
     }
   },
+  // far: from 1 right here down to nothing.
+  shoot(far,hot){
+    if(far<.04)return;
+    tone(hot?620:430,hot?150:90,.09,0,'square',.045*far);
+    tone(210,60,.1,0,'sine',.22*far);
+    crunch(hot?2600:1500,.05,.16*far);
+  },
+  hit(){tone(880,1250,.045,0,'square',.035);},
+  sting(){tone(300,110,.12,0,'sawtooth',.06);crunch(900,.08,.2);},
+  splat(far){
+    if(far<.04)return;
+    crunch(900,.22,.55*far);crunch(420,.3,.4*far,.05);tone(260,40,.3,0,'triangle',.3*far);
+    if(far===1)chord([523,784,1047],.06,.18,'square',.045);
+  },
+  hop(){tone(240,420,.1,0,'sine',.12);},
   hurt(){tone(240,50,.32,0,'sawtooth',.09);crunch(700,.2,.35);run=0;},
   bump(){tone(210,330,.11,0,'sine',.16);tone(300,190,.12,.07,'sine',.1);},
   spot(){tone(620,620,.06,0,'square',.05);tone(930,930,.12,.08,'square',.05);},

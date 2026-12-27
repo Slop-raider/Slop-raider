@@ -2,25 +2,38 @@
 // it for everyone. Players run it too, to see their own moves at once, so only use
 // arithmetic that every engine rounds alike: + - * / and Math.sqrt.
 
-// One input per tick: 0 rests, 1 to 64 steer clockwise from east.
-export const DIRS=64;
+// The compass: 1 to DIRS are the headings clockwise from east, and 0 is standing still.
+export const DIRS=1024;
 const round=n=>Math.round(n*1e6)/1e6;
 export const heading=[[0,0],...Array.from({length:DIRS},(_,i)=>{
   const a=i*2*Math.PI/DIRS;
   return [round(Math.cos(a)),round(Math.sin(a))];
 })];
-export const validInput=k=>Number.isInteger(k)&&k>=0&&k<=DIRS;
+// How far up or down a blob looks, from STEEP below the horizon to STEEP above it.
+export const TILTS=256, LEVEL=TILTS/2, STEEP=80*Math.PI/180;
+const slopes=Array.from({length:TILTS},(_,i)=>{const a=(i-LEVEL)/LEVEL*STEEP;return [round(Math.cos(a)),round(Math.sin(a))];});
+// One input per tick, in one number: where to walk, where to look, and the two buttons.
+// Anything below WALKS only walks, and leaves the eyes where they are.
+export const WALKS=DIRS+1, LIMIT=WALKS*4*DIRS*TILTS;
+export const order=(walk,aim,tilt,fire,jump)=>walk+WALKS*((fire?1:0)+(jump?2:0)+4*(aim+DIRS*tilt));
+export const walkOf=k=>k%WALKS;
+export const firing=k=>((k-k%WALKS)/WALKS&1)===1;
+export const validInput=k=>Number.isInteger(k)&&k>=0&&k<LIMIT;
+// Angles in radians to steps, for whoever holds the mouse. Not for the simulation itself.
+export const aimOf=a=>((Math.round(a*DIRS/(2*Math.PI))%DIRS)+DIRS)%DIRS;
+export const tiltOf=a=>Math.max(0,Math.min(TILTS-1,Math.round(a/STEEP*LEVEL)+LEVEL));
+export const angleOf=aim=>aim*2*Math.PI/DIRS, slopeOf=tilt=>(tilt-LEVEL)/LEVEL*STEEP;
 
 // The menu, smallest first. Things are r to r*spread in radius, and the slop
 // can eat whatever is smaller than itself. Cells are the grid they grow on.
 export const kinds=[
-  {id:'coin',plural:'COINS',r:.5,spread:1.2,cell:9,chance:.9,gain:.2},
-  {id:'slime',plural:'SLIMES',r:1.15,spread:1.35,cell:8,chance:.9,gain:.17,moves:true,hunters:1},
-  {id:'chest',plural:'CHESTS',r:2,spread:1.35,cell:14,chance:.75,gain:.14,solid:true,hunters:.4},
-  {id:'knight',plural:'KNIGHTS',r:3.2,spread:1.3,cell:21,chance:.8,gain:.055,moves:true,hunters:1},
-  {id:'tree',plural:'TREES',r:5,spread:1.35,cell:32,chance:.8,gain:.036,solid:true,hunters:0},
-  {id:'house',plural:'HOUSES',r:9,spread:1.3,cell:54,chance:.85,gain:.037,solid:true,hunters:.4},
-  {id:'mountain',plural:'MOUNTAINS',r:18,spread:1.4,cell:100,chance:.85,gain:.043,solid:true,hunters:.35},
+  {id:'coin',plural:'COINS',r:.5,spread:1.2,cell:9,chance:.9,gain:.13},
+  {id:'slime',plural:'SLIMES',r:1.15,spread:1.35,cell:8,chance:.9,gain:.1,moves:true,hunters:1},
+  {id:'chest',plural:'CHESTS',r:2,spread:1.35,cell:14,chance:.75,gain:.08,solid:true,hunters:.4},
+  {id:'knight',plural:'KNIGHTS',r:3.2,spread:1.3,cell:21,chance:.8,gain:.034,moves:true,hunters:1},
+  {id:'tree',plural:'TREES',r:5,spread:1.35,cell:32,chance:.8,gain:.022,solid:true,hunters:0},
+  {id:'house',plural:'HOUSES',r:9,spread:1.3,cell:54,chance:.85,gain:.022,solid:true,hunters:.4},
+  {id:'mountain',plural:'MOUNTAINS',r:18,spread:1.4,cell:100,chance:.85,gain:.026,solid:true,hunters:.35},
   {id:'king',plural:'THE SLOP KING',r:42,spread:1,gain:.5,moves:true},
   {id:'moon',plural:'THE MOON',r:62,spread:1,gain:1}
 ];
@@ -29,10 +42,10 @@ export const RELIC='relic',GLOB='glob';
 // Short powers, in ticks. The first two on offer are always Fang and Boots.
 export const POWER=540;
 export const relics={
-  fang:{name:'TWIN FANG',line:'CUT BIG THINGS DOWN TO SIZE'},
-  boots:{name:'FROG BOOTS',line:'LEAP OVER EVERYTHING'},
-  sauce:{name:'HOT SAUCE',line:'RUN! RUN! RUN!'},
-  mirror:{name:'MIRROR MAIL',line:'NOTHING CAN HURT YOU'},
+  fang:{name:'TWIN FANG',line:'TWO BARRELS AND TWO BLADES'},
+  boots:{name:'FROG BOOTS',line:'HOP TO LEAP OVER EVERYTHING'},
+  sauce:{name:'HOT SAUCE',line:'RUN AND GUN! RUN AND GUN!'},
+  mirror:{name:'MIRROR MAIL',line:'SHOTS AND BITES BOUNCE OFF'},
   tap:{name:'MANA TAP',line:'FOOD COMES TO YOU'}
 };
 // The King comes for the first big blob, but in time for everyone.
@@ -41,8 +54,13 @@ export const MOONFALL=180*60, FALL=270;
 export const LEAP=36, PAUSE=13;
 export const SEATS=8, BITE=1.12; // A blob must be this much bigger to bite another.
 const SPEED=.112, SMALLEST=.92;
-// Half of what a screen can show, in slop radii.
-export const WIDE=14, TALL=17;
+// How far a blob can see, in its own radii. Beyond that there is only haze.
+export const WIDE=17, TALL=17;
+// The slop gun. Everything is counted in the shooter's own size: a shot flies 16 radii.
+export const COOL=10, HOT=5, FLIGHT=17, EYE=1.15, HEALTH=100, STING=12;
+const FAST=.95, FAT=.14;
+// How wide and how tall things are for a shot, in their own radii.
+const shapes=[[1,3.1],[1,1.8],[1,1.9],[1.05,3],[1,3.1],[1,2.6],[.8,1.75],[1,2.2]];
 
 export const size=r=>r*.4; // Radius to the metres on screen.
 // Can this blob eat that thing? One bite of the King each.
@@ -51,6 +69,8 @@ export const canBite=(a,b)=>a.r>b.r*BITE&&!b.safe&&!b.spared;
 export const SPARED=480; // How long other blobs leave a bitten one alone.
 // For how many more ticks nobody can bite this blob.
 export const shelter=p=>Math.max(p.safe,p.spared);
+// How many shots it takes. Food needs three at most, and what is bigger than the shooter a lot more.
+export const toughness=(p,t)=>{const k=t.r/p.r;return Math.max(1,k<1?3*k*k:4*k*k*k);};
 // How a rival looks to me: 'teeth' can bite me, 'scared' I can bite and 'flat' is too close
 // in size. Nothing when only a bubble or mirror mail is in the way: those show by themselves.
 export const face=(p,b)=>canBite(b,p)&&!p.powers.mirror?'teeth':canBite(p,b)&&!b.powers.mirror?'scared':
@@ -144,7 +164,7 @@ export function add(g,o){
   // Every thing has the same fields in the same order, because that is a lot faster to run.
   const t={id:++g.count,key:-g.count,kind:0,x:0,y:0,r:0,vx:0,vy:0,mode:'idle',wait:0,rest:0,cut:0,look:0,rare:0,hunts:false,
     dead:false,ends:0,born:g.time,way:1+Math.floor(roll(g)*DIRS),prey:null,stirred:false,
-    still:o.key>0&&!kinds[o.kind].moves&&!o.hunts,lands:0,worth:0,relic:'',royal:false,eye:null,asleep:0};
+    still:o.key>0&&!kinds[o.kind].moves&&!o.hunts,lands:0,worth:0,relic:'',royal:false,eye:null,asleep:0,dent:0,struck:-999,hidden:0};
   Object.assign(t,o);
   if(g.lively.from===g.things&&!t.still)g.lively.list.push(t);
   g.things.push(t);
@@ -200,13 +220,15 @@ function mapOf(seed){
 export function create(seed=1,crew=[{}],me=0,guest=false){
   seed>>>=0;
   const g={seed,dice:seed,time:0,over:'',count:0,guest,blobs:[],p:null,champ:null,
-    things:[],lively:{from:null,list:[]},walls:{at:-99,list:[]},plans:mapOf(seed),live:new Set(),gone:new Set(),king:null,kingCame:false,bites:0,moon:null,dropAt:0,bumps:new Map()};
+    things:[],shots:[],lively:{from:null,list:[]},walls:{at:-99,list:[]},plans:mapOf(seed),live:new Set(),gone:new Set(),king:null,kingCame:false,bites:0,moon:null,dropAt:0,bumps:new Map()};
   crew.forEach(({name='',kind='player',seat=0},i)=>{
     const [x,y]=starts[seat];
     g.blobs.push({i,seat,name,kind,x,y,vx:0,vy:0,m:1,r:1,way:1,input:0,safe:0,spared:0,leap:0,rest:0,z:0,powers:{},
+      // Everyone starts with a look at the others.
+      aim:(seat*DIRS/SEATS+DIRS/2)%DIRS,tilt:LEVEL,hp:HEALTH,stung:-999,cool:0,splats:0,
       ate:{},hits:0,tier:0,top:1,relicAt:8*60,bag:[],bit:false,chased:0,cells:new Map(),near:null,lookAt:0,brain:null});
     for(let j=0;j<8;j++){
-      const [u,v]=heading[1+j*8];
+      const [u,v]=heading[1+j*DIRS/8];
       add(g,{key:1e10+seat*8+j,kind:COIN,x:x+u*4,y:y+v*4,r:.5,look:j});
     }
   });
@@ -273,8 +295,9 @@ function shed(g,p,loss,share,dx,dy){
   if(!loss)return 0;
   p.m-=loss;
   p.r=Math.sqrt(p.m);
+  p.hp=HEALTH;
   for(let i=0;i<7;i++){
-    const [x,y]=heading[1+(Math.floor(roll(g)*9)+i*9)%DIRS],v=p.r*(.16+.12*roll(g));
+    const [x,y]=heading[1+(Math.floor(roll(g)*146)+i*146)%DIRS],v=p.r*(.16+.12*roll(g));
     add(g,{kind:GLOB,x:p.x+x*p.r*.9,y:p.y+y*p.r*.9,vx:x*v,vy:y*v,r:Math.sqrt(loss/7),worth:loss*share/7,
       look:i,ends:g.time+420});
   }
@@ -438,7 +461,8 @@ function think(g,t,emit){
 }
 
 function gifts(g,p,emit){
-  const [hx,hy]=heading[p.way];
+  // Right where it is looking.
+  const [hx,hy]=heading[1+p.aim];
   if(g.time>=p.relicAt){
     // One relic at a time. An ignored one moves on after a while.
     p.relicAt=g.time+22*60*luck(g,p);
@@ -468,8 +492,8 @@ function specials(g,emit){
   for(const p of g.blobs)gifts(g,p,emit);
   if(!g.kingCame&&!g.moon&&(g.time>=KINGTIME[1]||g.time>=KINGTIME[0]&&g.blobs.some(p=>p.r>=23))){
     g.kingCame=true;
-    const king=g.king=add(g,{kind:KING,r:kinds[KING].r,hunts:true}),p=nearest(g,king),[hx,hy]=heading[p.way],d=Math.max(15*p.r,p.r*5+100);
-    king.x=p.x-hx*d;king.y=p.y-hy*d;
+    const king=g.king=add(g,{kind:KING,r:kinds[KING].r,hunts:true}),p=nearest(g,king),[hx,hy]=heading[1+p.aim],d=Math.max(15*p.r,p.r*5+100);
+    king.x=p.x+hx*d;king.y=p.y+hy*d;
     emit('king',king);
   }
   // The King sheds snacks, so there is always a way to outgrow him.
@@ -487,7 +511,7 @@ export function fall(g,emit=noop){
 
 function useFangs(g,p,t,emit){
   for(const s of [0,DIRS/2]){
-    const [x,y]=heading[1+(g.time+s)%DIRS];
+    const [x,y]=heading[1+(g.time*16+s)%DIRS];
     for(const d of [1.5,2.3])if(length(p.x+x*d*p.r-t.x,p.y+y*d*p.r-t.y)<.42*p.r+t.r*.85){
       if(t.kind!==KING&&canEat(p,t))eat(g,p,t,emit);
       else if(t.r<5*p.r)trim(g,p,t,emit);
@@ -502,28 +526,30 @@ export function move(p,input,emit=noop){
   for(const id in powers)if(!--powers[id]){delete powers[id];emit('fade',id,p);}
   if(p.safe>0)p.safe--;
   if(p.spared>0)p.spared--;
-  // Frog Boots leap by themselves, in whatever direction the slop is steered.
+  const walk=input%WALKS,keys=(input-walk)/WALKS;
+  if(keys){p.aim=keys>>2&DIRS-1;p.tilt=keys>>12;}
+  // Everybody can hop. Frog Boots turn that into a leap over anything.
   let landed=false;
   if(p.leap>0){
     p.leap--;
-    if(!p.leap){p.rest=PAUSE;landed=true;}
-  }else if(powers.boots){
-    if(p.rest>0)p.rest--;
-    else if(input){p.leap=LEAP;emit('leap',p,p);}
-  }
-  const s=p.leap/LEAP,[ix,iy]=heading[input];
-  p.z=4*s*(1-s)*2.1*p.r;
+    if(!p.leap){p.rest=PAUSE;landed=!!powers.boots;}
+  }else if(p.rest>0)p.rest--;
+  else if(keys&2){p.leap=LEAP;emit('leap',p,p);}
+  const s=p.leap/LEAP,[ix,iy]=heading[walk];
+  p.z=4*s*(1-s)*(powers.boots?2.1:.9)*p.r;
   p.input=input;
-  if(input)p.way=input;
-  const v=SPEED*p.r*(powers.sauce?1.5:1)*(p.leap?1.85:1),ease=p.safe>125?.05:.15;
+  if(walk)p.way=walk;
+  const v=SPEED*p.r*(powers.sauce?1.5:1)*(p.leap?powers.boots?1.85:1.15:1),ease=p.safe>125?.05:.15;
   p.vx+=(ix*v-p.vx)*ease;
   p.vy+=(iy*v-p.vy)*ease;
   p.x+=p.vx;p.y+=p.vy;
   return landed;
 }
+// Nobody should get their eyes inside a big house.
+const contact=(p,t)=>Math.max((p.r+t.r)*.82,t.r+p.r*.6);
 // Too big to eat: slide around it. Ease out if a leap ended inside.
 export function slide(p,t){
-  const dx=p.x-t.x,dy=p.y-t.y,touch=(p.r+t.r)*.82;
+  const dx=p.x-t.x,dy=p.y-t.y,touch=contact(p,t);
   if(dx>touch||dx<-touch||dy>touch||dy<-touch)return;
   const dist=length(dx,dy)||1e-9;
   if(dist>=touch)return;
@@ -542,10 +568,144 @@ function around(g,p){
   }
   return p.near;
 }
-// One tick of one blob: it moves, eats and bumps into things.
+// --- The slop gun ---
+// Shots are not sent to anyone. Whoever knows where a blob looks and that it fires can see them
+// for themselves, but only the server says what they did.
+export function trigger(g,p,input,emit=noop){
+  if(p.cool>0)p.cool--;
+  if(p.cool||!firing(input))return;
+  p.cool=p.powers.sauce?HOT:COOL;
+  // Twin Fang is two barrels, side by side.
+  for(const side of p.powers.fang?[-.3,.3]:[0]){
+    const s=aimed(g,p,p.aim,p.tilt,side);
+    g.shots.push(s);
+    emit('shoot',s,p);
+  }
+}
+function aimed(g,p,aim,tilt,side=0){
+  const [hx,hy]=heading[1+aim],[flat,up]=slopes[tilt];
+  const s={by:p,x:p.x+(hx*.5-hy*side)*p.r,y:p.y+(hy*.5+hx*side)*p.r,z:p.z+EYE*p.r,hx,hy,flat,up,v:FAST*p.r,r:FAT*p.r,
+    left:FLIGHT,side,near:null};
+  s.near=ahead(g,s);
+  return s;
+}
+// What a blob would hit if it fired now: {hit,blob}, or nothing.
+export function lookAt(g,p,aim,tilt){
+  const s=aimed(g,p,aim,tilt);
+  s.v*=FLIGHT;
+  const at=meet(g,s);
+  return at.hit?at:null;
+}
+// Everything a shot might meet on its way.
+function ahead(g,s){
+  const p=s.by,far=s.v*(FLIGHT+1),slack=3*p.r;
+  return g.things.filter(t=>{
+    if(t.dead||t.kind===GLOB||t.kind===RELIC)return false;
+    const dx=t.x-s.x,dy=t.y-s.y,along=dx*s.hx+dy*s.hy;
+    if(along<-t.r-slack||along>far+t.r+slack)return false;
+    const side=dx*s.hy-dy*s.hx,most=t.r*1.1+slack;
+    return side<most&&side>-most&&minds(p,t);
+  });
+}
+// When in this tick, from 0 to 1, a shot runs into an upright drum. 2 is never.
+function pierce(s,x,y,r,low,high){
+  const dx=x-s.x,dy=y-s.y,along=dx*s.hx+dy*s.hy,off=dx*dx+dy*dy-along*along,reach=r+s.r;
+  if(off>=reach*reach||along<-reach)return 2;
+  const half=Math.sqrt(reach*reach-off),v=s.v*s.flat,start=(along-half)/v,end=(along+half)/v;
+  if(start>1||end<0)return 2;
+  const from=Math.max(0,start),to=Math.min(1,end),a=s.z+s.up*s.v*from,b=s.z+s.up*s.v*to;
+  return Math.min(a,b)<high+s.r&&Math.max(a,b)>low-s.r?from:2;
+}
+// The first thing in the way of a shot within one step of it.
+function meet(g,s){
+  let first=1.5,hit=null,blob=false,ground=false;
+  for(const t of s.near){
+    if(t.dead||t.hidden>g.time||g.time<t.lands)continue;
+    const [wide,tall]=shapes[t.kind],at=pierce(s,t.x,t.y,t.r*wide,0,t.r*tall);
+    if(at<first){first=at;hit=t;}
+  }
+  for(const b of g.blobs)if(b!==s.by){
+    const at=pierce(s,b.x,b.y,b.r,b.z,b.z+b.r*1.4);
+    if(at<first){first=at;hit=b;blob=true;}
+  }
+  const land=s.up<0?s.z/(-s.up*s.v):2;
+  if(land<=1&&land<first){first=land;hit=null;blob=false;ground=true;}
+  return {first,hit,blob,ground};
+}
+function fly(g,emit){
+  for(let i=0,count=g.shots.length;i<count;i++){
+    const s=g.shots[i],{first,hit,blob,ground}=meet(g,s);
+    if(ground)s.left=0;
+    const step=s.v*Math.min(1,first);
+    s.x+=s.hx*s.flat*step;s.y+=s.hy*s.flat*step;s.z+=s.up*step;
+    if(hit){
+      s.left=0;
+      if(blob)sting(g,s,hit,emit);else strike(g,s,hit,emit);
+    }else if(ground)emit('splash',s,s.by);
+    else s.left--;
+  }
+  if(g.shots.some(s=>!s.left))g.shots=g.shots.filter(s=>s.left);
+}
+// A shot hits a thing. What gives in is gulped down on the spot, from any distance.
+function strike(g,s,t,emit){
+  const p=s.by;
+  emit('hit',t,p,s);
+  // The guns of others are only for show here.
+  if(g.guest&&p!==g.p)return;
+  t.struck=g.time;
+  if(t.kind===KING){
+    if(g.guest||g.moon)return;
+    if(canEat(p,t))feast(g,p,t,emit);
+    else t.r=Math.max(t.r*(1-WHITTLE*Math.min(1.5,p.r/t.r)),Math.min(t.r,kinds[KING].r*KINGLY**g.bites*LEAST));
+    return;
+  }
+  t.dent+=1/toughness(p,t);
+  if(t.dent>.999){
+    // It goes out of sight until the server says who got it.
+    if(g.guest){t.hidden=g.time+45;t.dent=0;emit('pop',t,p,s);}
+    else eat(g,p,t,emit);
+    return;
+  }
+  if(g.guest||!kinds[t.kind].moves&&!t.hunts)return;
+  const push=.1*p.r*Math.min(1,p.r/t.r);
+  t.vx+=s.hx*push;t.vy+=s.hy*push;
+  // It knows where that came from.
+  if(t.hunts&&t.r>=p.r&&t.r<2.6*p.r&&t.mode==='idle'&&!t.rest&&!p.safe){
+    t.mode='alert';t.wait=34;t.prey=p;t.asleep=0;p.chased++;
+    emit('spot',t,p);
+  }
+}
+// How fast shots wear the King down, and how far.
+const WHITTLE=.003, LEAST=.74;
+// A shot hits a blob. That takes health, and only an empty one costs slop.
+function sting(g,s,b,emit){
+  const p=s.by;
+  if(shelter(b))return emit('block',p,b,s);
+  if(b.powers.mirror){
+    // Back to where it came from.
+    s.by=b;s.hx=-s.hx;s.hy=-s.hy;s.up=-s.up;s.left=FLIGHT;
+    s.near=ahead(g,s);
+    return emit('clang',p,b);
+  }
+  emit('sting',p,b,s);
+  if(g.guest)return;
+  // No shooting from inside a bubble.
+  p.safe=p.spared=0;
+  b.hp-=STING*Math.max(.5,Math.min(1.5,p.r/b.r));
+  b.stung=g.time;
+  if(b.hp>0)return;
+  const loss=shed(g,b,b.m*.17,.5,s.hx,s.hy);
+  b.hp=HEALTH;b.safe=150;b.spared=SPARED;b.hits++;
+  p.splats++;
+  emit('splat',p,b);
+  grow(p,loss*.35,emit);
+}
+
+// One tick of one blob: it moves, shoots, eats and bumps into things.
 export function drive(g,p,input,emit=noop){
   if(g.over)return;
-  const landed=move(p,input,emit),air=p.leap>0,{powers}=p,things=around(g,p);
+  const landed=move(p,input,emit),{powers}=p,air=p.leap>0&&!!powers.boots,things=around(g,p);
+  trigger(g,p,input,emit);
   // Eating changes the slop's size, so read it afresh for every thing.
   for(let i=0,count=things.length;i<count;i++){
     const t=things[i],near=(powers.tap?8:3)*p.r+t.r;
@@ -580,7 +740,7 @@ export function drive(g,p,input,emit=noop){
       }
       continue;
     }
-    if(dist>=(p.r+t.r)*.82)continue;
+    if(dist>=contact(p,t))continue;
     if(hunting(t)&&t.mode!=='alert'||t.kind===KING&&t.mode!=='stun'&&!p.bit){
       if(powers.mirror){
         if(!t.cut){
@@ -588,7 +748,7 @@ export function drive(g,p,input,emit=noop){
           t.vx=-dx*p.r*.3;t.vy=-dy*p.r*.3;
           emit('clang',t,p);
         }
-      }else if(!p.safe&&!g.guest)hurt(g,p,t,dx,dy,emit);
+      }else if(!p.safe&&!p.leap&&!g.guest)hurt(g,p,t,dx,dy,emit);
     }
     slide(p,t);
   }
@@ -613,6 +773,8 @@ export function advance(g,emit=noop){
     }else if(t.key>0||t.kind!==COIN)think(g,t,emit);
     t.x+=t.vx;t.y+=t.vy;
   }
+  fly(g,emit);
+  if(!g.guest)for(const p of g.blobs)if(p.hp<HEALTH&&g.time-p.stung>180)p.hp=Math.min(HEALTH,p.hp+.5);
   // Walkers go around houses and hills.
   if(g.time%4===0){
     // They hardly ever change, so now and then is often enough to look for them.

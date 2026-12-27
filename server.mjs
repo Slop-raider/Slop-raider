@@ -8,7 +8,7 @@ import {accept} from './socket.mjs';
 const host=process.env.HOST||'127.0.0.1',port=Number(process.env.PORT||8092);
 const url=process.env.SLOP_PLATFORM_URL||'http://127.0.0.1:8091';
 const tokenFile=process.env.SLOP_INTERNAL_TOKEN_FILE||'/etc/slop-game/internal.token';
-const goal='Eat enough for house size after you join → Vote · Bite the Slop King → Idea';
+const goal='Shoot and eat your way to house size after you join → Vote · Bite the Slop King → Idea';
 const LINES=400, PER_ADDRESS=32;
 const assets=new Map();
 for(const file of (await readdir(new URL('./public/',import.meta.url))).filter(f=>/^[\w-]+\.(mjs|html)$/.test(f))){

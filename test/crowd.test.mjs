@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Crowd} from '../tools/crowd.mjs';
-import {tick,ranking,kinds,HOUSE,KING} from '../public/world.mjs';
+import {tick,ranking,kinds,HOUSE,KING,DIRS} from '../public/world.mjs';
 
 test('Eight players on good, slow and dropped lines play a whole round',()=>{
   const c=new Crowd(),lines=[{lag:15},{lag:40,jitter:20},{lag:60,jitter:30},{lag:100,jitter:80},{lag:200,jitter:150},{lag:350,jitter:300},{lag:80,jitter:30,fps:20},{lag:60}];
@@ -19,7 +19,7 @@ test('Eight players on good, slow and dropped lines play a whole round',()=>{
   slow.steer=()=>1;
   c.run(120);
   assert.ok(p.x>x+.25*p.r);
-  slow.steer=()=>33;
+  slow.steer=()=>1+DIRS/2;
   c.run(220);
   assert.ok(p.vx<0);
   slow.steer=c.people[1].steer;

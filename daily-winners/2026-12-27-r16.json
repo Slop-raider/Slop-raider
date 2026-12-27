@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-27-r16",
+  "round_number": 16,
+  "locked_at_utc": "2026-12-27T18:53:22Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_4bcf2b34593f",
+    "title": "Make the game into a First Person shooter",
+    "text": "Make the game into a First Person shooter",
+    "author_name": "Dot-8DBA"
+  },
+  "tally": {
+    "votes": 3,
+    "total_ballot_votes": 3,
+    "total_proposals": 2
+  },
+  "built_by": "opus"
+}

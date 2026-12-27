@@ -28,6 +28,7 @@ class Context{
     const under=d[i+3]/255*(1-a),all=a+under;
     d[i]=(r*a+d[i]*under)/all;d[i+1]=(g*a+d[i+1]*under)/all;d[i+2]=(b*a+d[i+2]*under)/all;d[i+3]=all*255;
   }
+  clearRect(){this.canvas.data.fill(0);}
   span(x,y,w,h){
     if(![x,y,w,h,this.globalAlpha].every(Number.isFinite))throw Error('Bad numbers '+[x,y,w,h,this.globalAlpha]);
     const [a,d,e,f]=this.m;
@@ -83,7 +84,9 @@ export class Canvas extends EventTarget{
   set width(n){this.#w=Math.floor(n);this.#data=null;}
   set height(n){this.#h=Math.floor(n);this.#data=null;}
   get data(){return this.#data??=new Uint8ClampedArray(this.#w*this.#h*4);}
-  getContext(){return this.#ctx??=new Context(this);}
+  // `gl` is for a canvas that shows the world.
+  gl=null;
+  getContext(kind){return kind==='webgl2'?this.gl:this.#ctx??=new Context(this);}
 }
 export function png({width:w,height:h,data}){
   const raw=Buffer.alloc((w*4+1)*h);

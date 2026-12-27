@@ -80,10 +80,13 @@ test('Meals show on me and on my rivals, burps are heard, and nothing else chang
   assert.deepEqual([g.p.m,rival.m],before);
   for(const b of [g.p,rival])assert.equal(view.bellies[b.i].list.length,3);
   for(let i=0;i<20;i++)view.step(g);
-  const {ctx}=view,draw=()=>{const n=ctx.calls;view.draw(ui);return ctx.calls-n;};
+  const {gl}=page.world,draw=()=>{view.draw(ui);return gl.triangles;};
+  Object.assign(ui,{yaw:0,pitch:0});
   const most=draw();
   for(const b of view.bellies)b.list=[];
-  assert.ok(most-draw()<=40,'cheap enough for a phone');
+  const few=draw();
+  assert.ok(most>few,'they stick out of the rival in front of me');
+  assert.ok(most-few<30000,'cheap enough for a phone');
   view.effect('gulp',{kind:HOUSE,key:1,r:9,look:0},g,g.p);
   heard.length=0;
   for(let i=0;i<420;i++){view.step(g);if(view.burps.length&&i%9===0)view.draw(ui);}

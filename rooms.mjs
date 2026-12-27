@@ -1,5 +1,5 @@
 // Who plays with whom. No sockets in here: a player is anything with send() and backlog().
-import {create,drive,advance,meal,kinds,KING,MOUNTAIN,HOUSE,GLOB,RELIC,MOONFALL,FALL,SEATS,DIRS,validInput} from './public/world.mjs';
+import {create,drive,advance,meal,kinds,KING,MOUNTAIN,HOUSE,GLOB,RELIC,MOONFALL,FALL,SEATS,DIRS,validInput,walkOf} from './public/world.mjs';
 import {pilot,computers,temper} from './public/pilot.mjs';
 import {pack,snapshot,EVERY} from './public/link.mjs';
 
@@ -23,6 +23,8 @@ export function follow(track,random=Math.random){
   const wits=pilot({pace:14,fear:1,sight:7,wobble:3,random});
   let at=1,alert=0;
   return (g,p)=>{
+    // It walks the trail, but it looks and shoots for itself.
+    const mind=wits(g,p),along=way=>mind-walkOf(mind)+way;
     const now=Math.min(track.length-1,Math.floor(g.time/SAMPLE));
     // Grow like the run did. A bite taken out of it is made up for slowly.
     const want=track[now][2]**2;
@@ -31,12 +33,12 @@ export function follow(track,random=Math.random){
       const reach=5.5*Math.max(p.r,b.r);
       if(Math.abs(b.x-p.x)<reach&&Math.abs(b.y-p.y)<reach)alert=g.time+90;
     }
-    if(alert>g.time||g.king&&!p.bit&&g.king.r<p.r)return wits(g,p);
+    if(alert>g.time||g.king&&!p.bit&&g.king.r<p.r)return mind;
     while(at<track.length-1&&(at<now-25||Math.hypot(track[at][0]-p.x,track[at][1]-p.y)<p.r*1.5))at++;
     const [x,y]=track[at];
     // Lost the trail by a lot, or it has ended: fend for yourself.
-    if(at>=track.length-1||Math.hypot(x-p.x,y-p.y)>40*p.r)return wits(g,p);
-    return 1+(Math.round(Math.atan2(y-p.y,x-p.x)*DIRS/(2*Math.PI))+DIRS)%DIRS;
+    if(at>=track.length-1||Math.hypot(x-p.x,y-p.y)>40*p.r)return mind;
+    return along(1+(Math.round(Math.atan2(y-p.y,x-p.x)*DIRS/(2*Math.PI))+DIRS)%DIRS);
   };
 }
 
@@ -59,6 +61,8 @@ class Room{
       p.of=runs[i]?.id;
       p.brain=runs[i]?follow(runs[i].track,random):temper(random);
     });
+    // Nobody gets shot while still looking around.
+    for(const p of this.g.blobs)p.spared=240;
     this.tracks=this.g.blobs.map(p=>[[p.x,p.y,p.r]]);
   }
   tell(...e){
@@ -88,6 +92,8 @@ class Room{
   join(s){
     const {g}=this,p=this.pick(s),was=p.name;
     Object.assign(p,{kind:'player',name:s.name,brain:null,of:undefined,ate:{},top:p.r});
+    // What it had already fired is nobody's merit.
+    g.shots=g.shots.filter(o=>o.by!==p);
     // A moment to find out where you are.
     if(g.time){p.safe=Math.max(p.safe,120);p.spared=Math.max(p.spared,180);}
     this.tell('swap',p.i,'player',s.name);
@@ -122,7 +128,8 @@ class Room{
       }
       case 'hurt':return this.tell('hurt',p.i,0,x.kind);
       case 'bite':return this.tell('bite',x.i,p.i);
-      case 'close':case 'spared':return this.whisper([x,p],type,x.i,p.i);
+      case 'close':case 'spared':case 'sting':return this.whisper([x,p],type,x.i,p.i);
+      case 'splat':return this.tell('splat',x.i,p.i);
       case 'king':return this.tell('king');
       case 'moon':return this.tell('moon');
       case 'feast':this.tell('feast',p.i,+g.blobs.every(b=>b.bit));

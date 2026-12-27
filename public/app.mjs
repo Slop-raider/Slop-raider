@@ -1,11 +1,11 @@
-import {create,tick,kinds,size,ranking,DIRS,KING} from './world.mjs';
+import {create,tick,kinds,size,ranking,lookAt,order,aimOf,tiltOf,angleOf,KING,EYE,FLIGHT} from './world.mjs';
 import {Round} from './link.mjs';
 import {View,themeOf} from './render.mjs';
 import {warmUp} from './models.mjs';
 import {pilot,computers,temper} from './pilot.mjs';
 import {play,music,unlock,setMute,rest} from './sound.mjs';
 
-const main=document.querySelector('main'),canvas=document.querySelector('canvas'),status=document.querySelector('#status');
+const main=document.querySelector('main'),canvas=document.querySelector('#glass'),world=document.querySelector('#world'),status=document.querySelector('#status');
 function read(key,fallback){
   try {return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}
 }
@@ -16,9 +16,11 @@ function save(key,value){
 const bestKey='slopraider_size_v1',muteKey='slopraider_muted',authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1';
 const ui={mode:'title',t:0,best:Number(read(bestKey,0))||0,mute:read(muteKey,false),touch:matchMedia('(pointer:coarse)').matches,
   toast:'',expires:0,hover:'',down:'',stick:null,hint:false,
+  // Where I look, what I hold down, and whether the mouse is still free.
+  yaw:0,pitch:0,fire:false,jump:false,steer:'mouse',free:false,sight:null,ahead:0,
   round:null,queue:null,knock:'',invited:false,owed:0,joined:[],from:0,grown:false,since:0};
 setMute(ui.mute);
-const view=new View(canvas);
+const view=new View(canvas,world);
 view.burped=(p,deep)=>{
   if(ui.mode!=='title'&&ui.mode!=='wait'&&p===(ui.g.over?ui.g.champ:ui.g.p))play.burp(deep);
 };
@@ -27,9 +29,12 @@ view.burped=(p,deep)=>{
 let quality=1;
 function resize(){
   const w=innerWidth,h=innerHeight,ratio=Math.min(globalThis.devicePixelRatio||1,2);
-  const k=Math.min(ratio,Math.sqrt(1.8e6/Math.max(1,w*h)))*quality;
-  canvas.width=Math.max(160,Math.round(w*k));
-  canvas.height=Math.max(160,Math.round(h*k));
+  const k=Math.min(ratio,Math.sqrt(1.8e6/Math.max(1,w*h)));
+  // Letters stay sharp when the world gets coarser.
+  for(const [c,q] of [[canvas,k],[world,k*quality]]){
+    c.width=Math.max(160,Math.round(w*q));
+    c.height=Math.max(160,Math.round(h*q));
+  }
   view.resize();
 }
 resize();
@@ -120,6 +125,7 @@ function hear(m){
     case 'wait':
       if(ui.mode!=='wait')return;
       if(!ui.queue)status.textContent=(m.name?'Waiting for a spot next to '+m.name:'Every round is full')+(m.left?'. '+m.left+' seconds at most':'');
+      release();
       ui.queue={name:m.name,ahead:m.ahead,left:m.left,at:ui.t};
       giveUp=Infinity;
       return;
@@ -186,14 +192,15 @@ function demo(){
     const r=[3,3.6,2.4,1.8][i];
     Object.assign(p,{m:r*r,r,top:r,tier:2,brain:temper()});
   });
-  steer=pilot({pace:12});
+  steer=pilot({pace:12,aim:.8});
   view.watch(ui.g);
 }
 let warm=[][Symbol.iterator]();
 function mode(next){
   ui.mode=next;
-  ui.stick=null;
+  letGo();
   ui.hover=ui.down='';
+  if(next!=='play')release();
   status.textContent={title:'Slop Raider',wait:'Starting',play:'Playing',paused:'Paused'}[next]??status.textContent;
 }
 function start(now){
@@ -202,6 +209,8 @@ function start(now){
   mode('wait');
   play.start();
   window.focus();
+  // The browser only lends the mouse right after a click.
+  grab();
   Object.assign(ui,{queue:null,round:null,reward:'',guest:false});
   giveUp=ui.t+270;
   connect();
@@ -209,12 +218,12 @@ function start(now){
   tell({t:'play',join:now?undefined:joinCode()});
 }
 function begin(round,g=round.g){
-  Object.assign(ui,{round,g,hint:true,record:false,hold:0,owed:0,knock:'',queue:null,joined:[],from:g.p.r,grown:false,since:g.time});
+  Object.assign(ui,{round,g,hint:true,record:false,hold:0,owed:0,knock:'',queue:null,joined:[],from:g.p.r,grown:false,since:g.time,yaw:angleOf(g.p.aim),pitch:0,sight:null});
   heardAt=performance.now();
   view.watch(g);
   warm=warmUp(themeOf(g));
-  held.clear();
   mode('play');
+  grab();
   if(ui.guest)notify('OFFLINE. NO BALLOT REWARDS');
 }
 // Without a server there are only computer blobs to eat.
@@ -226,7 +235,7 @@ function alone(){
   notify('OFFLINE. NO BALLOT REWARDS');
 }
 let spotted=-99;
-function effect(type,x,p=ui.g.p){
+function effect(type,x,p=ui.g.p,s){
   const {g}=ui,mine=p===g.p;
   if(type==='join'){
     // The name may still change, so remember who it is.
@@ -235,13 +244,30 @@ function effect(type,x,p=ui.g.p){
     if(ui.mode==='play'){play.tap();status.textContent=p.name+' joined';}
     return;
   }
-  const words=view.effect(type,x,g,p);
+  const words=view.effect(type,x,g,p,s);
   if(ui.mode==='title'||ui.mode==='wait')return;
+  // How loud something is from here.
+  const near=o=>Math.max(0,1-Math.hypot(o.x-g.p.x,o.y-g.p.y)/(16*g.p.r));
   const buzz=n=>{try {navigator.vibrate?.(n);}catch{}};
   if(type==='bite'){
     if(x===g.p){play.bite(1);ui.hold=4;buzz(12);}
     else if(mine){play.hurt();ui.hold=5;buzz(60);status.textContent=x.name+' bit you';}
     return;
+  }
+  switch(type){
+    case 'shoot':return play.shoot(mine?1:.3*near(p),!!p.powers.sauce);
+    case 'hit':if(mine)play.hit();return;
+    case 'splash':return;
+    case 'block':case 'clang':if(s){if(x===g.p)play.clang();return;}break;
+    case 'sting':
+      if(s&&x===g.p)play.hit();
+      if(mine&&!(s&&g.guest)){play.sting();ui.hold=0;buzz(20);}
+      return;
+    case 'splat':
+      if(x===g.p){play.splat(1);buzz(30);status.textContent='You splatted '+p.name;}
+      else if(mine){play.hurt();buzz(80);status.textContent=x.name+' splatted you';}
+      else play.splat(.4*near(p));
+      return;
   }
   if(type==='close'||type==='spared'){
     if(words){play.bump();buzz(8);status.textContent=type==='close'?'Too close in size':'Still safe';}
@@ -253,13 +279,15 @@ function effect(type,x,p=ui.g.p){
   }
   const share=x?.r/p.r;
   switch(type){
-    case 'eat':
+    case 'pop':case 'eat':
+      if(type==='eat'&&x.hidden>g.time)break;
       play.bite(share);
       if(share>.6){
         ui.hold=Math.max(ui.hold,share>.8?4:2);
         buzz(12);
       }
       break;
+    case 'leap':if(p.powers.boots)play.leap();else play.hop();break;
     case 'hurt':play.hurt();ui.hold=5;buzz(60);break;
     case 'tier':
       play.tier();
@@ -285,26 +313,78 @@ function finish(){
     kinds.filter(k=>p.ate[k.id]).map(k=>p.ate[k.id]+' '+k.plural.toLowerCase()).join(', ');
 }
 
-// Steer with the mouse, the arrows or one thumb.
-const arrows={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0]};
-const held=new Set();
-let mouse=null;
-const aim=(x,y)=>1+(Math.round(Math.atan2(y,x)*DIRS/(2*Math.PI))+DIRS)%DIRS;
-function direction(){
-  if(held.size){
-    let x=0,y=0;
-    for(const code of held){x+=arrows[code][0];y+=arrows[code][1];}
-    return x||y?aim(x,y):0;
+// --- Hands on ---
+// WASD walks and the mouse looks, as in any shooter. Without a mouse the left and right
+// arrows turn, and on a phone one thumb walks while the other aims.
+const walks={ArrowUp:[1,0],KeyW:[1,0],ArrowDown:[-1,0],KeyS:[-1,0],KeyA:[0,-1],KeyD:[0,1]},turns={ArrowLeft:-1,KeyQ:-1,ArrowRight:1,KeyE:1};
+const triggers=['KeyF','KeyJ'],held=new Set();
+const STEEPEST=1.35;
+let spin=0,thumb=null,mouse=null,trigger=false;
+const locked=()=>document.pointerLockElement===main;
+function grab(){
+  if(ui.touch||locked())return;
+  // Some browsers answer with a promise, others with nothing.
+  try{main.requestPointerLock?.()?.catch?.(()=>{});}catch{}
+}
+function release(){try{if(locked())document.exitPointerLock();}catch{}}
+function letGo(){
+  held.clear();
+  ui.stick=thumb=null;
+  trigger=ui.fire=ui.jump=false;spin=0;
+}
+function turn(dx,dy){
+  ui.yaw=(ui.yaw+dx)%(2*Math.PI);
+  ui.pitch=Math.max(-STEEPEST,Math.min(STEEPEST,ui.pitch-dy));
+}
+// What is nearest to the crosshair, and how far off it is.
+function closest(){
+  const {g}=ui,p=g.p;
+  let best=.2,found=null;
+  const look=(t,z)=>{
+    const dx=t.x-p.x,dy=t.y-p.y,d=Math.hypot(dx,dy);
+    if(d>(FLIGHT-1)*p.r+t.r||d<1e-6)return;
+    const side=Math.atan2(dy,dx)-ui.yaw,yaw=Math.atan2(Math.sin(side),Math.cos(side)),off=Math.max(0,Math.abs(yaw)-Math.atan(t.r/d)*.6);
+    if(off+d/p.r*.004<best){best=off+d/p.r*.004;found={t,yaw,off,pitch:Math.atan2(z+t.r*.8-EYE*p.r-p.z,d)};}
+  };
+  for(const t of g.things)if(typeof t.kind==='number'&&!t.dead&&!(t.hidden>g.time)&&t.r>.18*p.r&&t.r<2.2*p.r&&!(t.kind===KING&&p.bit))look(t,0);
+  for(const b of g.blobs)if(b!==p)look(b,b.z);
+  return found;
+}
+// One tick of the hands: turn, help thumbs and keys a little, and pull the trigger.
+function handle(){
+  const {g}=ui;
+  let way=0;
+  for(const code of held)way+=turns[code]||0;
+  spin=way?Math.min(1,spin+.12):0;
+  if(way)turn(Math.sign(way)*(.018+.04*spin),0);
+  // The mouse is still free: the edges of the screen turn, too.
+  ui.free=ui.steer==='mouse'&&!ui.touch&&!locked();
+  if(ui.free&&mouse){
+    const x=mouse.x/innerWidth*2-1;
+    if(Math.abs(x)>.8)turn(Math.sign(x)*(Math.abs(x)-.8)*.22,0);
   }
-  if(ui.stick){
-    const {dx,dy}=ui.stick;
-    return Math.hypot(dx,dy)>.18?aim(dx,dy):0;
+  ui.fire=trigger;
+  if(ui.steer!=='mouse'||ui.touch){
+    // Nobody can aim up and down with arrows, and hardly with a thumb.
+    const near=closest(),calm=ui.touch&&thumb?.fresh>0?.04:.16;
+    if(thumb)thumb.fresh--;
+    ui.pitch+=((near?near.pitch:-.06)-ui.pitch)*calm;
+    if(near&&ui.touch&&near.off<.12)ui.yaw+=near.yaw*.05;
   }
-  if(mouse){
-    const [x,y]=view.screen(ui.g.p.x,ui.g.p.y),dx=mouse.x-x,dy=(mouse.y-y)/.8;
-    return Math.hypot(dx,dy)>ui.g.p.r*view.z*.5?aim(dx,dy):0;
+  ui.sight=lookAt(g,g.p,aimOf(ui.yaw),tiltOf(ui.pitch));
+  // On a phone the gun goes off by itself when there is something worth it in front.
+  if(ui.touch&&ui.sight){
+    const {hit,blob}=ui.sight;
+    if(blob?!hit.spared&&!hit.safe:hit.r<1.5*g.p.r||hit.kind===KING&&!g.p.bit)ui.fire=true;
   }
-  return 0;
+}
+// Everything my hands do in one tick, as one number for the server.
+function orders(){
+  let ahead=0,side=0;
+  for(const code of held)if(walks[code]){ahead+=walks[code][0];side+=walks[code][1];}
+  if(ui.stick&&Math.hypot(ui.stick.dx,ui.stick.dy)>.18){ahead=-ui.stick.dy;side=ui.stick.dx;}
+  const walk=ahead||side?1+aimOf(ui.yaw+Math.atan2(side,ahead)):0;
+  return order(walk,aimOf(ui.yaw),tiltOf(ui.pitch),ui.fire,ui.jump||held.has('Space'));
 }
 function activate(id){
   unlock();
@@ -316,9 +396,9 @@ function activate(id){
   if(id==='back'){tell({t:'leave'});unlook();mode('title');}
   if(id==='pause'){
     if(ui.mode==='play'){mode('paused');rest();}
-    else if(ui.mode==='paused')mode('play');
+    else if(ui.mode==='paused'){mode('play');grab();}
   }
-  if(id==='resume')mode('play');
+  if(id==='resume'){mode('play');grab();}
   if(id==='leave'){tell({t:'leave'});ui.round=null;demo();mode('title');}
   if(id==='sound'){ui.mute=!ui.mute;save(muteKey,ui.mute);setMute(ui.mute);play.tap();}
 }
@@ -327,34 +407,79 @@ window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
   const {code}=e,ok=code==='Space'||code==='Enter';
   if(ok&&e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible'))return;
-  if(!arrows[code]&&!ok&&!['Escape','KeyP','KeyM'].includes(code))return;
+  const hand=walks[code]||turns[code]||triggers.includes(code);
+  if(!hand&&!ok&&!['Escape','KeyP','KeyM'].includes(code))return;
   e.preventDefault();
   if(e.repeat)return;
-  if(arrows[code]){unlock();held.add(code);mouse=null;}
+  if(ui.mode==='play'&&(hand||ok)){
+    unlock();
+    ui.touch=false;
+    held.add(code);
+    if(turns[code])ui.steer='keys';
+    if(triggers.includes(code)||code==='Enter')trigger=true;
+  }
   else if(code==='KeyM')activate('sound');
   else if(ok){if(primary[ui.mode])activate(primary[ui.mode]);}
-  else activate('pause');
+  else if(!hand)activate('pause');
 });
-window.addEventListener('keyup',e=>held.delete(e.code));
+window.addEventListener('keyup',e=>{
+  held.delete(e.code);
+  if(triggers.includes(e.code)||e.code==='Enter')trigger=false;
+});
 function away(){
-  held.clear();ui.stick=null;mouse=null;
+  letGo();mouse=null;
   if(ui.mode==='play')activate('pause');
   rest();
 }
 window.addEventListener('blur',away);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)away();else heardAt=performance.now();});
+// Escape gives the mouse back, and that is a break.
+let had=false;
+document.addEventListener('pointerlockchange',()=>{
+  if(had&&!locked()&&ui.mode==='play')activate('pause');
+  had=locked();
+  // It took a while, and the round is not on any more.
+  if(had&&ui.mode!=='play'&&(ui.mode!=='wait'||ui.queue))release();
+});
 try{window.parent.addEventListener('hashchange',()=>{ui.invited=!!joinCode();});}catch{}
 const spot=e=>({x:e.clientX*canvas.width/innerWidth,y:e.clientY*canvas.height/innerHeight});
+const within=(at,[x,y,r])=>Math.hypot(at.x-x,at.y-y)<r*1.25;
 window.addEventListener('pointerdown',e=>{
   unlock();
   ui.touch=e.pointerType!=='mouse';
-  if(!ui.touch){mouse=spot(e);return;}
-  if(ui.mode==='play'&&!ui.stick&&!(e.target instanceof HTMLButtonElement))ui.stick={id:e.pointerId,...spot(e),dx:0,dy:0};
+  if(ui.mode!=='play'||e.target instanceof HTMLButtonElement)return;
+  if(!ui.touch){
+    ui.steer='mouse';
+    grab();
+    if(!e.button)trigger=true;
+    return;
+  }
+  const at=spot(e),{fire,jump}=view.spots(),id=e.pointerId;
+  if(within(at,jump))ui.jump=id;
+  else if(within(at,fire)){trigger=true;thumb={id,...at,fresh:0,fire:true};}
+  else if(at.x<canvas.width*.45){if(!ui.stick)ui.stick={id,...at,dx:0,dy:0};}
+  else if(!thumb)thumb={id,...at,fresh:0};
 });
 window.addEventListener('pointermove',e=>{
-  const at=spot(e);
-  if(e.pointerType==='mouse'){mouse=at;return;}
-  const s=ui.stick;
+  if(e.pointerType==='mouse'){
+    mouse={x:e.clientX,y:e.clientY};
+    if(ui.mode!=='play')return;
+    ui.touch=false;
+    if(e.movementX||e.movementY){
+      ui.steer='mouse';
+      // Some browsers report a wild jump now and then.
+      const fine=n=>Math.max(-250,Math.min(250,n||0))*.0023;
+      turn(fine(e.movementX),fine(e.movementY));
+    }
+    return;
+  }
+  const at=spot(e),s=ui.stick;
+  if(thumb?.id===e.pointerId){
+    const k=.0085/view.dot;
+    turn((at.x-thumb.x)*k,(at.y-thumb.y)*k*.8);
+    Object.assign(thumb,at,{fresh:12});
+    return;
+  }
   if(s?.id!==e.pointerId)return;
   // The stick trails a thumb that wanders off.
   const reach=20*view.dot;
@@ -368,7 +493,10 @@ window.addEventListener('pointermove',e=>{
 });
 for(const type of ['pointerup','pointercancel'])window.addEventListener(type,e=>{
   ui.down='';
+  if(e.pointerType==='mouse'){trigger=false;return;}
   if(ui.stick?.id===e.pointerId)ui.stick=null;
+  if(ui.jump===e.pointerId)ui.jump=false;
+  if(thumb?.id===e.pointerId){if(thumb.fire)trigger=false;thumb=null;}
 });
 main.addEventListener('contextmenu',e=>e.preventDefault());
 
@@ -422,8 +550,10 @@ function step(){
   }else if(ui.mode==='over')view.step(g);
 }
 function advance(){
-  const {g}=ui,k=ui.mode==='play'?direction():0;
+  const {g}=ui,playing=ui.mode==='play';
   if(g.over)return;
+  if(playing)handle();
+  const k=playing?orders():0;
   if(ui.round)ui.round.step(k);else tick(g,k,effect);
   // A big blob that was handed out isn't a record yet, not even with the moon in it.
   if(!g.over&&g.p.top>ui.from*1.1)ui.grown=true;
@@ -444,7 +574,8 @@ function frame(now){
     elapsed+=Math.min(ui.round?300:100,dt);
     while(elapsed>=1000/60-.01){elapsed-=1000/60;step();}
     if(ui.g.over&&(ui.mode==='play'||ui.mode==='paused'))finish();
-    warm.next();
+    view.scene.prepare(warm.next().value);
+    ui.ahead=ui.hold?0:Math.min(1,elapsed/(1000/60));
     view.draw(ui);
     updateButtons();
     if(ui.mode==='play')music(Math.min(ui.g.p.tier,KING),!!ui.g.king||!!ui.g.moon);
@@ -453,7 +584,7 @@ function frame(now){
       frames++;
       if(dt>24)slow++;
       if(frames>=120){
-        if(slow>50&&quality>.45){quality*=.75;resize();}
+        if(slow>50&&quality>.4){quality*=.75;view.scene.coarse=1/quality;resize();}
         frames=slow=0;
       }
     }

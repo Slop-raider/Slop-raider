@@ -21,7 +21,7 @@ function coin(frame,up=0){
     v.set(x,4,z,d>.62?'ffc23a':'fff06a');
   }
   if(rx>4)v.box(5,4,5,1,1,10,cream).box(6,4,5,2,1,10,'f59a1f');
-  return v.above(up).bake(6.5,3,!!up);
+  return v.above(up).cast(6.5,3,!!up);
 }
 function slime(look,up=0){
   const [mid,lit,dark]=slimeColors[look],v=new Model(20,18,15);
@@ -36,7 +36,7 @@ function slime(look,up=0){
     v.box(6,5,12,9,8,2,gold);
     for(const x of [6,10,14])v.box(x,12,14,1,1,1,gold);
   }
-  return v.above(up).bake(9,9,!!up);
+  return v.above(up).cast(9,9,!!up);
 }
 function chest(open,up=0){
   const wood='a85a2c',dark='6b3320',v=new Model(20,17,18),lift=open?4:0;
@@ -50,7 +50,7 @@ function chest(open,up=0){
   for(const x of [3,15])v.box(x,2,0,2,13,12+lift,(i,j,k)=>v.get(i,j,k)?gold:null);
   if(!open)v.box(8,15,5,4,1,5,gold).box(9,15,6,2,1,2,ink);
   else for(const x of [4,12])v.box(x,13,12+lift,4,3,2,white).box(x+1,15,12+lift,2,1,2,'e0203c');
-  return v.above(up).bake(9.5,8.5,!!up);
+  return v.above(up).cast(9.5,8.5,!!up);
 }
 // Walks towards or away from the viewer. Mirrored art covers left and right.
 function knight(step,back){
@@ -70,7 +70,7 @@ function knight(step,back){
   // Sword on one side, shield on the other.
   v.box(18,11,7,1,2,12,'8ff2ff').box(18,11,6,2,2,1,gold).box(17,11,4,2,2,2,'8a4a2a');
   v.box(0,10,4,3,3,8,'2f62d8').box(0,12,6,3,1,3,gold);
-  return v.bake(8.5,8);
+  return v.cast(8.5,8);
 }
 // All that is left of him: two legs in the air.
 function legs(step){
@@ -80,7 +80,7 @@ function legs(step){
     const y=4+s,z=15+s*3;
     v.box(x,y,4,4,4,z-4,dark).box(x,y,8,4,4,3,shade).box(x,y,z,4,6,4,steel).box(x,y,z+4,4,6,1,shade);
   }
-  return v.bake(7.5,6,true);
+  return v.cast(7.5,6,true);
 }
 const leaves=[['2f9e4b','55c94f','1c7046'],['e0702b','ffab3d','a8422a'],['7a4fc0','b27cf0','4b3390'],['e76aa6','ffa9c9','ab3f83']];
 function tree(theme,look,up=0){
@@ -93,7 +93,7 @@ function tree(theme,look,up=0){
     v.ball(11,10,16,9.8,9,7.5,leaf).ball(7,8,21,6,6,5,leaf).ball(14,11,22,6,6,5.5,(x,y,z)=>z>24?lit:mid);
     if(!look)for(let i=0;i<7;i++)v.box(3+Math.floor(noise(i,1)*15),15+i%3,13+Math.floor(noise(i,2)*7),2,2,2,'ff4d4d');
   }
-  return v.above(up).bake(9.5,10,!!up);
+  return v.above(up).cast(9.5,10,!!up);
 }
 const roofs=['e2483d','3f7fe0','9b52d6','f0962e'];
 // Some houses get up and walk. Those have legs and a very cross face.
@@ -117,7 +117,7 @@ function house(look,legs,step=0,cut=0){
     v.box(10,20,0,6,1,8,beam).box(11,20,0,4,1,7,'b56c3c').box(14,20,3,1,1,1,gold);
     for(const x of [5,17])v.box(x,20,4,4,1,5,beam).box(x+1,20,5,2,1,3,'8ff2ff');
   }
-  return v.above(cut).bake(11,12,!!cut);
+  return v.above(cut).cast(11,12,!!cut);
 }
 const rocks=[['8c93a8','6b7089','5db84c'],['a8604a','7c4340','ffab3d'],['6a62a8','4c4484','c79bff'],['c98aa8','9b628c','ffd0e2']];
 function mountain(theme,look,awake,up=0){
@@ -134,7 +134,7 @@ function mountain(theme,look,awake,up=0){
     v.box(10,20,3,14,10,3,ink);
     for(let x=11;x<24;x+=4)v.box(x,29,5,2,1,1,cream);
   }
-  return v.above(up).bake(15.5,16,!!up);
+  return v.above(up).cast(15.5,16,!!up);
 }
 function king(){
   const v=new Model(36,32,36);
@@ -147,7 +147,7 @@ function king(){
   v.box(9,8,24,18,15,4,speckle(gold,'f0a92c')).box(11,10,27,14,11,1,'a3174b');
   for(const [x,y] of [[9,8],[24,8],[16,8],[9,20],[24,20],[16,20]])v.box(x,y,28,3,3,5,gold).box(x+1,y+1,33,1,1,2,'ff4d6a');
   v.box(16,23,25,4,1,3,'46f0ff');
-  return v.bake(16.5);
+  return v.cast(16.5);
 }
 function moon(up=0){
   const v=new Model(40,36,40);
@@ -162,12 +162,12 @@ function moon(up=0){
   // Fast asleep, for now.
   for(const x of [12,23])v.box(x,33,19,5,3,1,ink).box(x,33,20,1,3,1,ink).box(x+4,33,20,1,3,1,ink);
   v.box(18,34,14,4,2,2,ink);
-  return v.above(up).bake(18.5,18,!!up);
+  return v.above(up).cast(18.5,18,!!up);
 }
 function glob(){
   const v=new Model(9,8,8);
   v.ball(4.5,4,2,4.3,3.8,5,(x,y,z)=>z>4?'ff9ad5':z<1?'c22d93':'ff5fbd').box(2,2,6,2,1,1,white);
-  return v.bake(4);
+  return v.cast(4);
 }
 
 const relicArt={
@@ -206,7 +206,13 @@ const paints={w:'ffffed',c:'94ffff',b:'389ff5',B:'5751bd',y:'ffdc36',o:'ff9222',
 function relic(id){
   const rows=relicArt[id],v=new Model(15,rows.length,4);
   rows.forEach((row,y)=>[...row].forEach((c,x)=>{if(paints[c])v.box(x,y,0,1,1,3,paints[c]);}));
-  return v.bake(7);
+  return v.cast(7);
+}
+// The same thing standing up, for the world.
+function token(id){
+  const rows=relicArt[id],v=new Model(15,3,rows.length);
+  rows.forEach((row,y)=>[...row].forEach((c,x)=>{if(paints[c])v.box(x,0,rows.length-1-y,1,3,1,paints[c]);}));
+  return v.cast(7);
 }
 // Twin Fang blades, turned in steps so that they stay made of blocks.
 export const TURNS=32;
@@ -220,7 +226,7 @@ function fang(turn){
     else if(d>=9&&d<40&&s<Math.min(3.4,(40-d)*.6))c=s<.8?white:j*cos-i*sin<0?'9ff6ff':'41b8f5';
     if(c)v.box(x,y,1,1,1,c===gold?2:1,c);
   }
-  return v.bake(20);
+  return v.cast(20);
 }
 const letters={
   S:['.######.','########','###..###','###.....','.######.','.....###','###..###','########','.######.'],
@@ -253,7 +259,7 @@ function logo(){
   for(let y=0;y<D;y++)for(let x=0;x<W;x++){
     if([-1,0,1].some(i=>[-1,0,1].some(j=>solid(x+i,y+j))))v.set(x,y,0,'2a1540');
   }
-  return v.bake(25);
+  return v.cast(25);
 }
 
 // What sticks out of a slop that has eaten one of these, in the order of the menu.
@@ -264,38 +270,101 @@ const rests=[
 // Where the smoke leaves a house that was eaten, in pixels from its foot.
 export const CHIMNEY=[35,-63];
 
-// Every picture, by name. They bake on first use.
-export const art={
-  coin:frame=>once('coin'+(frame&3),()=>coin(frame&3)),
-  slime:look=>once('slime'+look%4,()=>slime(look%4)),
-  chest:open=>once('chest'+!!open,()=>chest(open)),
-  knight:(step,back)=>once('knight'+step+!!back,()=>knight(step,back)),
-  tree:(theme,look)=>once('tree'+theme+look%4,()=>tree(theme,look%4)),
-  house:(look,legs,step=0)=>once('house'+look%4+!!legs+step,()=>house(look%4,legs,step)),
-  mountain:(theme,look,awake)=>once('mountain'+theme+look%3+!!awake,()=>mountain(theme,look%3,awake)),
-  king:()=>once('king',king),
-  moon:()=>once('moon',()=>moon()),
+// --- Made for the view through the eyes of a slop ---
+export const coatColors=[['8f3a12','f08030','ffc070'],['1c6e78','35c0c8','a0f4f0'],['31409c','5f7cf0','b4c6ff'],['5a2a94','a066ee','dcb8ff'],
+  ['8a6410','eec22e','fff08a'],['5a5670','b4b2c8','f2f0ff'],['7a2c1c','c05a44','f0a088'],['14604c','2fae86','9af0cc'],
+  ['b0278a','f24db4','ff8fd2'],['c23a10','ff7a2a','ffc04a'],['3b62c0','7fd8f5','d8fbff']];
+export const PINK=8, HOTCOAT=9, MAILCOAT=10;
+// A rival, gun in hand. Its mouth tells who can bite whom, like the marks do.
+function body(coat,mood){
+  const [low,mid,high]=coatColors[coat],v=new Model(28,34,19);
+  v.ball(14,13,0,13.4,12.4,3,low).ball(14,13,1,11.6,10.6,15.5,(x,y,z)=>z<3?low:z>13?high:noise(x>>1,y>>1,z>>1)<.1?high:mid)
+    .ball(9,8,14,2.6,2.2,2.2,'fff0fb');
+  for(const x of [7,15]){
+    v.box(x,20,6,6,4,8,ink).box(x+1,23,7,4,2,6,white).box(x+2,24,8,2,2,3,ink).box(x+2,25,10,1,1,1,white);
+    if(mood==='teeth')v.box(x-(x===7?0:1),21,13,7,5,1,low);
+  }
+  if(mood==='teeth'){
+    v.box(8,20,1,12,4,4,ink);
+    for(let x=9;x<19;x+=3)v.box(x,23,4,2,2,1,white).box(x+1,23,1,1,2,1,white);
+  }else if(mood==='scared')v.box(12,21,2,4,3,3,ink);
+  else v.box(10,21,3,8,3,1,ink);
+  // Its right hand is on the left when it looks at you.
+  return v.box(1,14,5,4,14,4,'3d4569').box(0,17,8,5,6,4,'ff5fbd').box(1,28,5,4,3,4,gold).box(2,30,6,2,2,2,ink).ball(4,15,6,3.4,3.4,3.4,mid).cast(11.6,13);
+}
+function crown(){
+  const v=new Model(16,14,10);
+  v.box(1,1,0,14,12,4,gold).box(3,3,0,10,8,4,null).box(1,1,0,14,12,1,'e8902a');
+  for(const [x,y] of [[0,0],[12,0],[6,0],[0,10],[12,10],[6,10]])v.box(x,y,3,4,4,4,gold).box(x+1,y+1,7,2,2,2,'ff4d6a');
+  return v.cast(8);
+}
+// What I hold in my own hand. The muzzle points along y.
+function gun(goo,twin){
+  const v=new Model(20,40,20),steel='7f97bd',dark='3d4569',lit='b9cde6',[low,mid,high]=coatColors[goo];
+  v.box(6,4,6,8,18,6,speckle(dark,'47507a')).box(6,4,11,8,18,1,steel).box(7,2,7,6,2,4,steel);
+  for(const x of twin?[3,12]:[7]){
+    const w=twin?5:6;
+    v.box(x,20,6,w,17,w,speckle(steel,'8ea6cb')).box(x,20,6+w-1,w,17,1,lit).box(x-1,24,5,w+2,2,w+2,dark).box(x-1,34,5,w+2,4,w+2,gold)
+      .box(x+1,36,7,w-2,3,w-2,ink);
+  }
+  // The tank. You can see what is in there.
+  v.box(5,6,12,10,2,6,dark).box(5,18,12,10,2,6,dark).box(6,8,12,8,10,6,(x,y,z)=>z>15?noise(x,y,z)<.3?white:high:noise(x,y,z)<.2?high:mid)
+    .box(9,10,18,2,6,1,steel);
+  return v.box(8,6,1,4,5,5,'8a4a2a').ball(10,7,4,5.4,5,4.6,(x,y,z)=>z<3?low==='b0278a'?low:'b0278a':z>6?'ff8fd2':'f24db4').cast(20,0);
+}
+function tuft(theme,look){
+  const [mid,lit]=leaves[theme],v=new Model(9,9,9);
+  if(look===3)return v.box(2,3,0,5,4,2,'8c93a8').box(3,3,2,3,3,1,'b4b8c8').cast(4.5);
+  for(let i=0;i<6;i++){
+    const x=1+Math.floor(noise(i,look)*7),y=1+Math.floor(noise(i,look,3)*7),h=2+Math.floor(noise(i,look,5)*4);
+    v.box(x,y,0,1,1,h,i%2?mid:lit);
+  }
+  if(look>0)v.box(4,4,0,1,1,6,mid).box(3,3,6,3,3,2,look===1?'ffef7a':'ff8f8f').box(4,4,7,1,1,1,white);
+  return v.cast(4.5);
+}
+const cube=()=>new Model(1,1,1).box(0,0,0,1,1,1,white).cast(.5);
+const disc=()=>new Model(14,14,1).box(0,0,0,14,14,1,(x,y)=>Math.hypot(x-6.5,y-6.5)<7.2?white:null).cast(7);
+const shell=()=>new Model(26,26,26).ball(13,13,13,12.9,12.9,12.9,white).cast(13);
+
+// Everything there is, by name. The numbers of a look repeat after a while.
+const list={
+  coin:frame=>['coin'+(frame&3),()=>coin(frame&3)],
+  slime:look=>['slime'+look%4,()=>slime(look%4)],
+  chest:open=>['chest'+!!open,()=>chest(open)],
+  knight:(step,back)=>['knight'+step+!!back,()=>knight(step,back)],
+  tree:(theme,look)=>['tree'+theme+look%4,()=>tree(theme,look%4)],
+  house:(look,legs,step=0)=>['house'+look%4+!!legs+step,()=>house(look%4,legs,step)],
+  mountain:(theme,look,awake)=>['mountain'+theme+look%3+!!awake,()=>mountain(theme,look%3,awake)],
+  king:()=>['king',king],
+  moon:()=>['moon',()=>moon()],
   rest:(kind,theme,look,step=0)=>{
     look%=kind===MOUNTAIN?3:4;
-    return once('rest'+[kind,theme,look,step],()=>rests[kind](theme,look,step));
+    return ['rest'+[kind,theme,look,step],()=>rests[kind](theme,look,step)];
   },
-  glob:()=>once('glob',glob),
-  relic:id=>once('relic'+id,()=>relic(id)),
-  fang:turn=>once('fang'+turn,()=>fang(turn)),
-  logo:()=>once('logo',logo)
+  glob:()=>['glob',glob],
+  relic:id=>['relic'+id,()=>relic(id)],
+  token:id=>['token'+id,()=>token(id)],
+  fang:turn=>['fang'+turn,()=>fang(turn)],
+  logo:()=>['logo',logo],
+  body:(coat,mood)=>['body'+coat+mood,()=>body(coat,mood)],
+  crown:()=>['crown',crown],
+  gun:(goo,twin)=>['gun'+goo+!!twin,()=>gun(goo,twin)],
+  tuft:(theme,look)=>['tuft'+theme+look,()=>tuft(theme,look)],
+  cube:()=>['cube',cube],disc:()=>['disc',disc],shell:()=>['shell',shell]
 };
-// Bake a little at a time while the title is up, so nothing hitches mid-run.
+const all=use=>Object.fromEntries(Object.entries(list).map(([name,what])=>[name,(...args)=>use(...what(...args))]));
+// `form` gives the blocks themselves, and `art` a flat picture of them. Both are made on first use.
+export const form=all((key,make)=>once(key,make));
+export const art=all((key,make)=>once('picture '+key,()=>once(key,make).picture()));
+// A little at a time while the title is up, so nothing hitches mid-run.
 export function* warmUp(theme){
-  for(let i=0;i<4;i++){yield art.coin(i);yield art.slime(i);yield art.tree(theme,i);yield art.house(i,false);}
-  for(const open of [false,true])yield art.chest(open);
-  for(const step of [-1,0,1])for(const back of [false,true])yield art.knight(step,back);
-  for(let i=0;i<4;i++)for(const step of [-1,0,1])yield art.house(i,true,step);
-  for(let i=0;i<3;i++)for(const awake of [false,true])yield art.mountain(theme,i,awake);
-  yield art.king();yield art.moon();yield art.glob();
-  for(const kind of [COIN,CHEST,MOON])yield art.rest(kind,theme,0);
-  for(const step of [-1,0,1])yield art.rest(KNIGHT,theme,0,step);
-  for(let i=0;i<4;i++)for(const kind of [SLIME,TREE,HOUSE])yield art.rest(kind,theme,i);
-  for(let i=0;i<3;i++)yield art.rest(MOUNTAIN,theme,i);
-  for(const id in relicArt)yield art.relic(id);
-  for(let i=0;i<TURNS;i++)yield art.fang(i);
+  for(let i=0;i<4;i++){yield form.coin(i);yield form.slime(i);yield form.tree(theme,i);yield form.house(i,false);yield form.tuft(theme,i);}
+  for(const goo of [PINK,HOTCOAT,MAILCOAT])for(const twin of [false,true])yield form.gun(goo,twin);
+  for(const open of [false,true])yield form.chest(open);
+  for(const step of [-1,0,1])yield form.knight(step,false);
+  for(let i=0;i<8;i++)for(const mood of ['flat','teeth','scared'])yield form.body(i,mood);
+  for(let i=0;i<4;i++)for(const step of [-1,0,1])yield form.house(i,true,step);
+  for(let i=0;i<3;i++)for(const awake of [false,true])yield form.mountain(theme,i,awake);
+  for(const id in relicArt)yield form.token(id);
+  yield form.king();yield form.moon();yield form.glob();yield form.crown();yield form.shell();yield form.fang(0);
 }

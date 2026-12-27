@@ -6,6 +6,7 @@ import {spawn} from 'node:child_process';
 import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {order,DIRS,LEVEL} from '../public/world.mjs';
 
 const [people=120,arrive=60,after=15]=process.argv.slice(2).map(Number),port=18092;
 const sleep=ms=>new Promise(done=>setTimeout(done,ms));
@@ -43,7 +44,7 @@ async function person(i){
   ws.onclose=()=>{closed++;playing=false;};
   setInterval(()=>{
     if(!playing||ws.readyState!==1)return;
-    if(Math.random()<.04)way=1+Math.floor(Math.random()*64);
+    if(Math.random()<.04)way=order(1+Math.floor(Math.random()*DIRS),Math.floor(Math.random()*DIRS),LEVEL-8,1,0);
     ws.send(JSON.stringify([seq+1,way,way,way]));seq+=3;
   },50);
 }

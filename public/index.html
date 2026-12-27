@@ -8,7 +8,7 @@
     * { box-sizing:border-box; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent }
     html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#1c1530 }
     main { position:fixed; inset:0 }
-    canvas { display:block; width:100%; height:100% }
+    canvas { position:absolute; inset:0; display:block; width:100%; height:100% }
     button { position:absolute; border:0; padding:0; background:none; cursor:pointer }
     button:focus-visible { outline:3px solid #fff6cf; outline-offset:3px }
     #status { position:absolute; width:1px; height:1px; clip-path:inset(100%); overflow:hidden }
@@ -16,7 +16,8 @@
 </head>
 <body>
   <main aria-label="Slop Raider">
-    <canvas aria-label="Slop Raider. You are a blob of slop. Up to eight blobs race. Eat anything smaller than you, bite smaller blobs, and be the biggest when the moon falls. Steer with the mouse, the arrow keys or your thumb."></canvas>
+    <canvas id="world" aria-hidden="true"></canvas>
+    <canvas id="glass" aria-label="Slop Raider, a first person shooter. You are a blob of slop with a slop gun. Up to eight blobs race. Shoot or eat anything smaller than you to grow, splat your rivals, and be the biggest when the moon falls. Walk with W A S D, aim and shoot with the mouse, hop with Space. Without a mouse, turn with the arrow keys and shoot with F. On a phone, walk with the left thumb and aim with the right."></canvas>
     <div id="status" role="status"></div>
   </main>
   <script type="module" src="./app.mjs"></script>

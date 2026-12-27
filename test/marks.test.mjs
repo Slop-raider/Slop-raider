@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {create,tick,face,canBite,shelter,SPARED,POWER,GLOB} from '../public/world.mjs';
 import {Crowd} from '../tools/crowd.mjs';
 import {open} from '../tools/browser.mjs';
+import {form} from '../public/models.mjs';
 
 const place=(b,x,r,o)=>Object.assign(b,{x,y:0,r,m:r*r,top:r,vx:0,vy:0,safe:0,spared:0,relicAt:1e9,near:null,...o});
 // Two blobs on an empty stage. The first one walks east, into the other.
@@ -73,27 +74,33 @@ test('Three faces at most, a bubble that shrinks and pops, and a reason that doe
   t.after(page.close);
   await page.join();
   const {ui,view}=page,{g}=ui,p=g.p,{ctx}=view;
-  // Everybody close by, and not one of them moves.
+  // Everybody close by, in front of me, and not one of them moves.
   g.things=[];
   place(p,0,5);
-  g.blobs.slice(1).forEach((b,i)=>{place(b,0,4);Object.assign(b,{x:[-20,20,-20,20][i],y:[-20,-20,24,24][i]});});
-  Object.assign(view,{r:5,x:0,y:0});
+  g.blobs.slice(1).forEach((b,i)=>{place(b,0,4);Object.assign(b,{x:30+i*4,y:[-12,-4,4,12][i]});});
+  Object.assign(view,{r:5});Object.assign(ui,{yaw:0,pitch:0});
   const drawn=()=>{
-    const seen=[],{drawImage}=ctx;
+    const seen=[],{drawImage}=ctx,{put}=view.scene,bubbles=[],bodies=[];
     ctx.drawImage=function(c,...n){seen.push([c.width,c.height,n[2]]);return drawImage.call(this,c,...n);};
+    view.scene.put=function(model,...n){if(model===form.shell())bubbles.push(n[3]);if(model.r===11.6)bodies.push(model);return put.call(this,model,...n);};
     view.draw(ui);
-    delete ctx.drawImage;
-    return {faces:seen.filter(([w,h])=>w===15&&h===14).length,soap:seen.filter(([w,h])=>w===30&&h===30).map(s=>s[2])};
+    delete ctx.drawImage;delete view.scene.put;
+    return {faces:seen.filter(([w,h])=>w===15&&h===14).length,mine:seen.filter(([w,h])=>w===30&&h===30).map(s=>s[2]),bubbles,bodies};
   };
-  view.draw(ui);
-  assert.deepEqual(drawn(),{faces:3,soap:[]});
+  const calm=drawn();
+  assert.deepEqual([calm.faces,calm.mine.length,calm.bubbles.length,calm.bodies.length],[3,0,0,4]);
+  // The blobs themselves look scared or angry, too.
+  assert.ok(calm.bodies.every((m,i)=>m===form.body(i+1,'scared')));
+  g.blobs[1].r=9;
+  assert.equal(drawn().bodies[0],form.body(1,'teeth'));
+  g.blobs[1].r=4;
   g.blobs.slice(1).forEach(b=>b.spared=SPARED);
   p.spared=SPARED;
   const full=drawn();
-  assert.equal(full.faces,0);assert.equal(full.soap.length,5);
-  p.spared=100;
+  assert.equal(full.faces,0);assert.equal(full.bubbles.length,4);assert.equal(full.mine.length,1);
+  p.spared=100;g.blobs[1].spared=100;
   const late=drawn();
-  assert.ok(Math.min(...late.soap)<Math.min(...full.soap)*1.01&&late.soap.at(-1)<full.soap.at(-1)*.8);
+  assert.ok(late.bubbles[0]<full.bubbles[0]*.8&&late.mine[0]<full.mine[0]);
   view.step(g);view.burps=[];
   p.spared=0;view.step(g);
   assert.equal(view.burps.length,1,'pop');

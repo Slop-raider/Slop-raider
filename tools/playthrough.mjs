@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {open} from './browser.mjs';
 import {dice} from './crowd.mjs';
 import {pilot} from '../public/pilot.mjs';
-import {heading,RELIC} from '../public/world.mjs';
+import {RELIC} from '../public/world.mjs';
+import {play} from './hands.mjs';
 
 const inside=page=>{
   const {width,height}=page.canvas;
@@ -12,8 +13,9 @@ const inside=page=>{
   }
 };
 export async function playthrough(t,[width,height],seed){
-  const random=dice(seed),page=await open({touch:true,width,height,random});
+  const random=dice(seed),page=await open({touch:width<height,width,height,random});
   t.after(page.close);
+  page.phone=width<height;
   const {ui,view}=page;
   inside(page);
   page.click('start');await page.settle();page.draw(10);inside(page);
@@ -22,8 +24,7 @@ export async function playthrough(t,[width,height],seed){
   const steer=pilot({pace:9,random}),seen=new Set();
   await page.pass(14000,n=>{
     if(ui.mode!=='play')return false;
-    const [x,y]=heading[steer(ui.g)],[a,b]=view.screen(ui.g.p.x,ui.g.p.y),k=innerWidth/page.canvas.width;
-    page.pointer('pointermove',(a+x*view.scale*3)*k,(b+y*view.scale*2.4)*k,'mouse');
+    play(page,steer(ui.g));
     // Look closely now and then, and whenever something new shows up.
     const news=[...Object.keys(ui.g.p.powers),ui.g.king&&'king',ui.g.moon&&'moon',ui.g.p.bit&&'bit',ui.g.p.hits&&'hit',
       ui.g.things.some(t=>t.kind===RELIC)&&'relic'].filter(Boolean).find(x=>!seen.has(x));

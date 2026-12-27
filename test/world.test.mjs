@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create,tick,validInput,heading,canEat,canBite,ranking,kinds,relics,DIRS,LEAP,POWER,MOONFALL,SEATS,WIDE,TALL,
+import {create,tick,validInput,order,aimOf,tiltOf,angleOf,slopeOf,lookAt,toughness,LIMIT,TILTS,LEVEL,HEALTH,SPARED,heading,canEat,canBite,ranking,kinds,relics,DIRS,LEAP,POWER,MOONFALL,SEATS,WIDE,TALL,
   COIN,SLIME,CHEST,KNIGHT,HOUSE,KING,MOON,RELIC,GLOB} from '../public/world.mjs';
 import {pilot,computers,temper} from '../public/pilot.mjs';
 
@@ -30,11 +30,20 @@ const chaser=t=>g=>{
   return best;
 };
 
-test('Inputs are 64 directions or a rest',()=>{
-  for(const k of [0,1,64])assert.ok(validInput(k));
-  for(const k of [-1,65,1.5,'1',null,NaN])assert.ok(!validInput(k));
+test('One number holds everything that two hands do in a tick',()=>{
+  const all=order(DIRS,DIRS-1,TILTS-1,true,true);
+  assert.equal(all,LIMIT-1);
+  for(const k of [0,1,DIRS,all])assert.ok(validInput(k));
+  for(const k of [-1,LIMIT,1.5,'1',null,NaN])assert.ok(!validInput(k));
   assert.deepEqual(heading[1],[1,0]);
-  assert.deepEqual(heading[17],[0,1]);
+  assert.deepEqual(heading[1+DIRS/4],[0,1]);
+  const g=stage(1);
+  tick(g,order(1+DIRS/4,300,200,true,false));
+  assert.deepEqual([g.p.way,g.p.aim,g.p.tilt,g.shots.length],[1+DIRS/4,300,200,1]);
+  tick(g,1);
+  assert.deepEqual([g.p.way,g.p.aim,g.p.tilt],[1,300,200],'only walking leaves the eyes alone');
+  for(let a=-7;a<7;a+=.1)assert.ok(Math.abs(Math.sin((angleOf(aimOf(a))-a)/2))<.0016);
+  for(let a=-1.3;a<1.3;a+=.1)assert.ok(Math.abs(slopeOf(tiltOf(a))-a)<.006);
 });
 test('The same seed and inputs give the same run, and other seeds give other worlds',()=>{
   const inputs=[],a=create(77),steer=pilot({pace:10});
@@ -99,7 +108,7 @@ test('Relics: blades cut things down, boots leap, mail protects, mana pulls and 
 
   const boots=stage(3,{kind:HOUSE,x:9,r:3.5});
   boots.p.powers.boots=POWER;
-  const leaps=go(boots,LEAP*3,EAST);
+  const leaps=go(boots,LEAP*3,order(EAST,0,LEVEL,false,true));
   assert.ok(leaps.of('leap').length>=1&&leaps.of('land').length===0||leaps.of('leap').length>=2);
   assert.ok(boots.p.x>14,'over the house');
 

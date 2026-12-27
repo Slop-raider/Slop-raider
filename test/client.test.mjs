@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {open} from '../tools/browser.mjs';
+import {aimOf} from '../public/world.mjs';
 
-test('Mouse, arrows and thumb steer, and breaks, invites, sound and a lost line work',async t=>{
+// How far somebody has turned to the right, the short way around.
+const turned=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
+
+test('Mouse, keys and thumbs walk, aim and shoot, and breaks, invites, sound and a lost line work',async t=>{
   const identity={player_id:'123',name:'Player',token:'old'};
   const page=await open({storage:{slopraider_auth_v1:JSON.stringify(identity)},hash:'#join=friend22'});
   t.after(page.close);
@@ -25,18 +29,47 @@ test('Mouse, arrows and thumb steer, and breaks, invites, sound and a lost line 
     g.plans={size:0,get:()=>[]};
   }};
   clear();
-  const speed=()=>[ui.g.p.vx,ui.g.p.vy].map(v=>Math.sign(Math.round(v*50))||0);
+  // Speed as seen by whoever walks: ahead and to the right.
+  const speed=()=>{
+    const {vx,vy,r}=ui.g.p,c=Math.cos(ui.yaw),s=Math.sin(ui.yaw);
+    return [vx*c+vy*s,vy*c-vx*s].map(v=>Math.round(v/r/.112*2)/2+0);
+  };
 
-  page.key('ArrowRight');await page.pass(20);
+  page.key('KeyW');await page.pass(30);
   assert.deepEqual(speed(),[1,0]);
-  page.key('ArrowUp');page.key('ArrowRight','keyup');await page.pass(30);
-  assert.deepEqual(speed(),[0,-1]);
-  page.key('ArrowUp','keyup');await page.pass(40);
+  page.key('KeyD');page.key('KeyW','keyup');await page.pass(40);
+  assert.deepEqual(speed(),[0,1]);
+  // The mouse turns the eyes, and the feet follow them.
+  const {yaw}=ui;
+  page.mouse(300,-100);await page.pass(1);
+  assert.ok(turned(ui.yaw,yaw)>.5&&ui.pitch>.2);
+  await page.pass(40);
+  assert.deepEqual(speed(),[0,1]);
+  page.key('KeyD','keyup');await page.pass(50);
   assert.deepEqual(speed(),[0,0]);
-  page.pointer('pointermove',100,390,'mouse');await page.pass(30);
-  assert.equal(speed()[0],-1);
-  page.pointer('pointermove',640,389,'mouse');await page.pass(40);
-  assert.deepEqual(speed(),[0,0],'rest under the mouse');
+  page.mouse(0,9000);page.mouse(0,9000);page.mouse(0,9000);page.mouse(0,9000);page.mouse(0,9000);
+  assert.ok(ui.pitch>-1.5,'nobody looks through their own feet');
+  for(let i=0;i<3;i++)page.mouse(0,-250);
+  // The button shoots for as long as it is down, here and on the server.
+  const [room]=page.hall.rooms;
+  page.pointer('pointerdown',640,360,'mouse');await page.pass(30);
+  assert.ok(ui.fire&&ui.g.shots.some(s=>s.by===ui.g.p));
+  assert.ok(room.g.shots.some(s=>s.by===room.players[0].blob),'the server fires, too');
+  assert.equal(ui.g.blobs[ui.g.p.i].aim,aimOf(ui.yaw));
+  page.pointer('pointerup',640,360,'mouse');await page.pass(30);
+  assert.ok(!ui.g.shots.some(s=>s.by===ui.g.p));
+  page.key('Space');await page.pass(12);
+  assert.ok(ui.g.p.z>.3*ui.g.p.r);
+  page.key('Space','keyup');await page.pass(50);
+  assert.equal(ui.g.p.z,0);
+  // Arrows alone are enough: they turn, and the gun finds its own height.
+  const before=ui.yaw;
+  page.key('ArrowRight');await page.pass(20);page.key('ArrowRight','keyup');
+  assert.ok(turned(ui.yaw,before)>.4&&ui.steer==='keys');
+  page.key('ArrowUp');page.key('KeyF');await page.pass(30);
+  assert.deepEqual(speed(),[1,0]);
+  assert.ok(ui.fire&&Math.abs(ui.pitch)<.3);
+  page.key('ArrowUp','keyup');page.key('KeyF','keyup');await page.pass(50);
 
   // A break doesn't stop the others.
   page.key('Escape');page.draw();
@@ -50,26 +83,49 @@ test('Mouse, arrows and thumb steer, and breaks, invites, sound and a lost line 
   page.key('Enter');page.draw(5);
   assert.equal(ui.mode,'play');
 
-  // One thumb, anywhere. A second one changes nothing.
-  page.pointer('pointerdown',300,500);page.pointer('pointermove',300,560);await page.pass(30);
-  assert.deepEqual(speed(),[0,1]);
-  page.pointer('pointerdown',900,100,'touch',2);page.pointer('pointermove',800,100,'touch',2);await page.pass(5);
-  assert.deepEqual(speed(),[0,1]);
-  page.pointer('pointerup',300,560);await page.pass(40);
+  // The left thumb walks and the right one looks, at the same time.
+  page.pointer('pointerdown',300,500,'touch',1);page.pointer('pointermove',300,440,'touch',1);
+  assert.ok(ui.touch);
+  page.pointer('pointerdown',900,300,'touch',2);
+  const from=ui.yaw;
+  page.pointer('pointermove',960,300,'touch',2);
+  assert.ok(turned(ui.yaw,from)>.1);
+  await page.pass(40);
+  assert.deepEqual(speed(),[1,0]);
+  page.pointer('pointerup',960,300,'touch',2);page.pointer('pointerup',300,440,'touch',1);await page.pass(50);
   assert.deepEqual(speed(),[0,0]);
+  // The two buttons under the right thumb.
+  page.draw();
+  const at=([x,y])=>[x*innerWidth/page.canvas.width,y*innerHeight/page.canvas.height],{fire,jump}=page.view.spots();
+  page.pointer('pointerdown',...at(fire),'touch',3);await page.pass(4);
+  assert.ok(ui.fire);
+  page.pointer('pointerup',...at(fire),'touch',3);await page.pass(2);
+  assert.ok(!ui.fire);
+  page.pointer('pointerdown',...at(jump),'touch',4);await page.pass(10);
+  assert.ok(ui.g.p.z>0);
+  page.pointer('pointerup',...at(jump),'touch',4);await page.pass(50);
+  // Something to eat in front of a thumb player is shot without a button.
+  ui.g.things.push({...ui.g.p,key:-5e6,id:5e6,kind:0,r:.5*ui.g.p.r,x:ui.g.p.x+Math.cos(ui.yaw)*5*ui.g.p.r,y:ui.g.p.y+Math.sin(ui.yaw)*5*ui.g.p.r,
+    mode:'idle',ends:0,lands:0,hidden:0,dent:0,dead:false,still:false,stirred:true,vx:0,vy:0,prey:null,born:0});
+  const [dish]=ui.g.things.slice(-1);
+  await page.pass(3);
+  assert.ok(ui.fire);
+  await page.pass(8);
+  assert.ok(dish.hidden>ui.g.time&&!ui.fire);
+  ui.g.things=[];await page.pass(4);
   const inputs=sent.filter(Array.isArray);
   assert.ok(ui.round.seq-inputs.reduce((n,m)=>n+m.length-1,0)<3,'every step reaches the server');
 
   // The line drops: the same world goes on, alone, and a break is a real one.
-  const {g}=ui,{x}=g.p;
+  const {g}=ui,{x,y}=g.p;
   net.online=false;
   page.sockets[0].close();await page.settle();page.draw();
   assert.equal(ui.g,g);
   assert.ok(!ui.round&&ui.mode==='play');
   assert.match(ui.toast,/ALONE/);
   assert.ok(Math.abs(g.p.x-x)<g.p.r);
-  page.key('ArrowRight');page.draw(30);
-  assert.ok(g.p.x>x&&g.blobs.length===5&&g.blobs.slice(1).every(b=>b.kind==='computer'));
+  page.key('KeyW');page.draw(30);
+  assert.ok(Math.hypot(g.p.x-x,g.p.y-y)>g.p.r&&g.blobs.length===5&&g.blobs.slice(1).every(b=>b.kind==='computer'));
   page.win.dispatchEvent(new Event('blur'));page.draw();
   assert.equal(ui.mode,'paused');
   const still=g.time;
@@ -150,12 +206,12 @@ test('A full server shows a round and a countdown, and then lets me in, never of
   page.click('start');await page.settle();await page.pass(30);
   // Somebody leaves, and the blob is mine, however big it is.
   const {blob}=others[2];
-  Object.assign(blob,{r:9.5,m:9.5**2,top:9.5});
+  Object.assign(blob,{r:9.5,m:9.5**2,top:9.5,tier:5});
   hall.leave(others[2]);
-  await page.pass(40);page.draw();
+  await page.pass(40,()=>ui.mode!=='play');page.draw();
   assert.equal(ui.mode,'play');
-  assert.equal(page.view.banner.head,'YOU ARE IN!');
-  assert.ok(ui.g.p.r>7&&ui.g.p.name==='GUEST'&&ui.round.share<30);
+  assert.equal(page.view.banner?.head,'YOU ARE IN!');
+  assert.ok(ui.g.p.r>7&&!ui.g.p.name.startsWith('O')&&ui.round.share<30,[ui.g.p.r,ui.g.p.name,ui.round.share].join());
   assert.ok(!ui.toast.includes('OFFLINE'));
   // The end comes right away. What was handed out is not a record.
   const [room]=hall.rooms;
@@ -163,4 +219,36 @@ test('A full server shows a round and a countdown, and then lets me in, never of
   await page.pass(400,()=>ui.mode==='play');page.draw();
   assert.equal(ui.mode,'over');
   assert.ok(!ui.record&&ui.best===5);
+});
+test('The browser lends its mouse for a round, and Escape gives it back with a break',async t=>{
+  const page=await open({lock:true});
+  t.after(page.close);
+  const {ui,doc}=page,mine=()=>!!doc.pointerLockElement;
+  assert.ok(!mine());
+  await page.join();await page.pass(2);
+  assert.ok(mine()&&!ui.free);
+  doc.exitPointerLock();page.draw();
+  assert.equal(ui.mode,'paused');
+  page.click('resume');await page.settle();page.draw();
+  assert.ok(mine()&&ui.mode==='play');
+  page.key('KeyP');page.draw();
+  assert.ok(!mine()&&ui.mode==='paused');
+  page.click('leave');page.draw();
+  assert.ok(!mine());
+  // Without it there is still a way to aim: the edges of the screen turn.
+  const other=await open({});
+  t.after(other.close);
+  await other.join();
+  other.pointer('pointermove',1270,360,'mouse');
+  const {yaw}=other.ui;
+  await other.pass(20);
+  assert.ok(other.ui.free&&turned(other.ui.yaw,yaw)>.2);
+});
+test('A browser without WebGL 2 says so, and nothing breaks',async t=>{
+  const page=await open({online:false,webgl:false});
+  t.after(page.close);
+  await page.join();
+  page.draw(20);
+  assert.equal(page.ui.mode,'play');
+  assert.ok(!page.view.scene.ready);
 });

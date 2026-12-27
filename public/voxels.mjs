@@ -53,6 +53,24 @@ export class Model{
     v.cells=this.cells.slice(z*this.w*this.d);
     return v;
   }
+  // How it stands in the world: `r` is its radius in cells and `foot` the ground line, counted
+  // from the back. `line` puts a dark line around its picture.
+  cast(r,foot=this.d/2,line=false){return Object.assign(this,{r,foot,line});}
+  picture(){return this.bake(this.r,this.foot,this.line);}
+  // The same thing in blocks of two by two by two, for far away.
+  half(){
+    const v=new Model(Math.ceil(this.w/2),Math.ceil(this.d/2),Math.ceil(this.h/2));
+    for(let z=0;z<v.h;z++)for(let y=0;y<v.d;y++)for(let x=0;x<v.w;x++){
+      const sum=[0,0,0];
+      let n=0;
+      for(let i=0;i<8;i++){
+        const c=this.get(2*x+(i&1),2*y+(i>>1&1),2*z+(i>>2));
+        if(c){rgb(c).forEach((q,k)=>{sum[k]+=q;});n++;}
+      }
+      if(n>2)v.set(x,y,z,sum.map(q=>Math.round(q/n).toString(16).padStart(2,'0')).join(''));
+    }
+    return v;
+  }
   // `foot` is the ground line in cells from the back. `r` is the model's radius.
   // `line` puts a dark line around the picture for good.
   bake(r,foot=this.d/2,line=false){
