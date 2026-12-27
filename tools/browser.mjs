@@ -4,11 +4,11 @@ import {writeFileSync} from 'node:fs';
 import {Canvas,png} from './canvas.mjs';
 import {Hall,plainName} from '../rooms.mjs';
 
-export async function open({storage={},touch=false,width=1280,height=720,hash='',online=true,random}={}){
+export async function open({most,storage={},touch=false,width=1280,height=720,hash='',online=true,random}={}){
   const buttons=new Map(),store=new Map(Object.entries(storage)),errors=[],sent=[],synced=[],copied=[],sockets=[];
   let frame,now=performance.now();
   // The other end of the line is a real hall, on the clock of the frames.
-  const hall=new Hall({random,report:s=>s.send({t:'reward',progress:{level:s.level},rewards:s.level===5?['Vote']:s.level===7?['Idea']:[]})});
+  const hall=new Hall({random,most,report:s=>s.send({t:'reward',progress:{level:s.level},rewards:s.level===5?['Vote']:s.level===7?['Idea']:[]})});
   const net={online,silent:false};
   const soon=queueMicrotask;
   class Socket{
@@ -29,7 +29,7 @@ export async function open({storage={},touch=false,width=1280,height=720,hash=''
       if(Array.isArray(m)){if(!hall.input(s,m))throw Error('Bad input '+text);}
       else if(m.t==='hello'){s.name=plainName(m.auth.name);hall.host(s,m.code);}
       else if(m.t==='play')hall.play(s,now,m.join);
-      else if(m.t==='leave')hall.leave(s,now);
+      else if(m.t==='leave')hall.leave(s);
     }
     close(){
       if(this.readyState>1)return;
@@ -72,7 +72,7 @@ export async function open({storage={},touch=false,width=1280,height=720,hash=''
     for(let i=1;i<=n;i++){
       page.painting=paint&&i===n;
       now+=1000/60;
-      if(hall.rooms.size||hall.lobby)hall.tick(now);
+      hall.tick(now);
       frame(now);
     }
     if(errors.length)throw errors[0].find(e=>e instanceof Error)??Error(errors[0].join(' '));

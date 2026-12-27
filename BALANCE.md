@@ -2,7 +2,7 @@
 
 Up to eight blobs share one world and race to be the biggest when the moon falls. A blob grows from 0.4 m to about 30 m by eating its way up a ladder: coins, slimes, chests, knights, trees, houses, mountains and one bite of the Slop King. The biggest blob eats the moon. That happens at 3:00 at the latest, or sooner once the King has been bitten.
 
-House size earns the vote. A bite of the King earns the idea. Both count only when the server saw them in one of its own rounds.
+Eating enough for house size earns the vote. A bite of the King earns the idea. Both count only when the server saw them in one of its own rounds, and only for what a player ate or grew after joining: a big blob that was taken over starts at zero. Pieces knocked off a blob are not a new meal. For whoever is in from the start this is the same as reaching house size.
 
 ## Latest measurement
 
@@ -10,10 +10,10 @@ One player against seven computer blobs, as on a quiet day.
 
 | Player, 6 seeds each | House size | Bit the King | Ate the moon | Mean rank | Hits | Bitten | Bites | Relics | Median size | House at | King at | Round |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Beginner | 100% | 83% | 33% | 3.7 | 9.0 | 3.5 | 3.5 | 12.0 | 20.3 m | 93 s | 139 s | 151 s |
-| Casual | 100% | 100% | 17% | 2.5 | 5.8 | 4.8 | 5.0 | 11.3 | 21.7 m | 84 s | 143 s | 149 s |
-| Good | 100% | 100% | 100% | 1.0 | 3.8 | 1.7 | 3.7 | 10.2 | 33.3 m | 72 s | 125 s | 131 s |
-| Perfect | 100% | 83% | 67% | 2.2 | 6.5 | 1.0 | 5.7 | 10.8 | 31.1 m | 84 s | 128 s | 142 s |
+| Beginner | 100% | 50% | 0% | 5.3 | 9.8 | 3.8 | 3.3 | 11.5 | 11.9 m | 97 s | 153 s | 170 s |
+| Casual | 83% | 67% | 50% | 3.2 | 8.3 | 2.8 | 4.2 | 11.3 | 27.9 m | 83 s | 131 s | 151 s |
+| Good | 100% | 100% | 67% | 2.0 | 4.0 | 2.5 | 4.7 | 9.3 | 29.5 m | 75 s | 136 s | 142 s |
+| Perfect | 100% | 100% | 67% | 1.3 | 3.7 | 1.3 | 4.8 | 10.3 | 31.2 m | 59 s | 117 s | 123 s |
 
 These players are one autopilot (`public/pilot.mjs`) with different reaction times, eyesight, caution and wobble. They are not people, and six seeds is a small sample. Expect real first runs to land near Beginner or below it.
 
@@ -30,15 +30,21 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 
 ## How a round works
 
-- `rooms.mjs` gathers everyone who presses Play within 3.6 seconds and fills the empty spots: first with today's runs of other players (REPLAY), then with computer blobs (BOT). Replays live in memory, so a restart clears them.
+- A round always has eight blobs. A new one starts with today's runs of other players (REPLAY) and computer blobs (BOT), and a player takes one of them over, at any time. Replays live in memory, so a restart clears them. A run is kept as a replay when its player had the blob for at least half of the round.
+- Play goes to the round with the most real players that has a free spot and at least 60 seconds left. Only without one does a new round start.
+- A newcomer gets the biggest free blob that isn't bigger than the biggest player, and two seconds of peace. Players' blobs are never taken, nor blobs that have had their bite of the King.
+- An invite link leads to the host's round. If that is full or nearly over, friends watch it and come along to the host's next one.
+- When every round is full, people stand in line, watch a round and see how long it takes at most. First come, first served.
 - The world's seed is the UTC date.
 - The server runs `public/world.mjs` for everyone. Each player runs the same code ahead of it (`public/link.mjs`), so steering and eating show at once. The server's answers correct it 15 times a second. Only the server decides about hits, bites and the King.
-- One full round costs about 0.8 ms per tick, or 5% of a core. The hall opens 12 at most; after that, players play alone.
+- One full round costs about 0.45 ms per tick plus 0.1 ms for the messages. The hall opens 16 at most, and no new one while the server is busy for more than 75% of the time.
+- 120 players on real sockets, all in within a minute: 15 rounds, about 60% of a core, 99% of the messages within 77 ms of the one before (66.7 is perfect).
 - A player gets about 10 KB/s.
 
 ## Reproduce
 
 ```sh
 node tools/balance.mjs 4 1   # seeds per player, first seed; about a minute on two cores
-node --test                  # includes eight simulated players on slow and dropped lines
+node tools/load.mjs 120 60   # the real server with 120 sockets: people, seconds to arrive
+node --test --test-concurrency=2   # includes slow and dropped lines, and 120 people within a minute
 ```

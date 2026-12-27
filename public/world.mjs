@@ -69,6 +69,17 @@ function roll(g){
 }
 const length=(x,y)=>Math.sqrt(x*x+y*y);
 const noop=()=>{};
+// Most things never move or change. These are the others.
+export function lively(g){
+  const {lively:l}=g;
+  if(l.from!==g.things){l.from=g.things;l.list=g.things.filter(t=>!t.still||t.stirred);}
+  return l.list;
+}
+export function stir(g,t){
+  if(t.stirred)return;
+  t.stirred=true;
+  if(t.still&&g.lively.from===g.things)g.lively.list.push(t);
+}
 export const hunting=t=>t.mode==='chase'||t.mode==='alert'||t.mode==='windup'||t.mode==='lunge';
 
 // What grows in one cell of one kind's grid. It depends on nothing but the seed.
@@ -118,9 +129,12 @@ function crowded(g,o){
 }
 // Things that grew here have a key above zero, the same for everyone. Others count down.
 export function add(g,o){
+  // Every thing has the same fields in the same order, because that is a lot faster to run.
   const t={id:++g.count,key:-g.count,kind:0,x:0,y:0,r:0,vx:0,vy:0,mode:'idle',wait:0,rest:0,cut:0,look:0,rare:0,hunts:false,
     dead:false,ends:0,born:g.time,way:1+Math.floor(roll(g)*DIRS),prey:null,stirred:false,
-    still:o.key>0&&!kinds[o.kind].moves&&!o.hunts,...o};
+    still:o.key>0&&!kinds[o.kind].moves&&!o.hunts,lands:0,worth:0,relic:'',royal:false,eye:null,asleep:0};
+  Object.assign(t,o);
+  if(g.lively.from===g.things&&!t.still)g.lively.list.push(t);
   g.things.push(t);
   for(const p of g.blobs)p.near?.push(t);
   if(t.key>0)g.live.add(t.key);
@@ -174,7 +188,7 @@ function mapOf(seed){
 export function create(seed=1,crew=[{}],me=0,guest=false){
   seed>>>=0;
   const g={seed,dice:seed,time:0,over:'',count:0,guest,blobs:[],p:null,champ:null,
-    things:[],plans:mapOf(seed),live:new Set(),gone:new Set(),king:null,kingCame:false,bites:0,moon:null,dropAt:0};
+    things:[],lively:{from:null,list:[]},walls:{at:-99,list:[]},plans:mapOf(seed),live:new Set(),gone:new Set(),king:null,kingCame:false,bites:0,moon:null,dropAt:0};
   crew.forEach(({name='',kind='player',seat=0},i)=>{
     const [x,y]=starts[seat];
     g.blobs.push({i,seat,name,kind,x,y,vx:0,vy:0,m:1,r:1,way:1,input:0,safe:0,spared:0,leap:0,rest:0,z:0,powers:{},
@@ -299,7 +313,7 @@ function trim(g,p,t,emit){
   const king=t.kind===KING;
   if(king)t.r=Math.max(t.r*.97,kinds[KING].r*KINGLY**g.bites*.88);
   else t.r=Math.max(t.r*.82,kinds[t.kind].r*.55);
-  t.cut=14;t.stirred=true;
+  t.cut=14;stir(g,t);
   t.mode='stun';t.wait=king?14:45;
   emit('cut',t,p);
 }
@@ -512,7 +526,7 @@ export function drive(g,p,input,emit=noop){
     if(powers.tap&&food&&t.kind!==RELIC&&t.kind!==KING&&dist<8*p.r){
       const pull=SPEED*p.r*(1.5-dist/(8*p.r));
       t.x+=dx*pull;t.y+=dy*pull;
-      t.stirred=true;
+      stir(g,t);
     }
     if(air){
       // Snatch food from the air, but never touch the ground.
@@ -521,7 +535,7 @@ export function drive(g,p,input,emit=noop){
     }
     if(landed&&t.kind!==KING){
       if(food&&dist<1.9*p.r+t.r*.4){eat(g,p,t,emit);continue;}
-      if(!food&&dist<1.7*p.r+t.r){t.mode='stun';t.wait=70;t.rest=60;t.stirred=true;}
+      if(!food&&dist<1.7*p.r+t.r){t.mode='stun';t.wait=70;t.rest=60;stir(g,t);}
     }
     if(powers.fang&&!t.cut&&dist<3*p.r+t.r&&t.kind!==GLOB&&t.kind!==RELIC){
       useFangs(g,p,t,emit);
@@ -555,10 +569,11 @@ export function advance(g,emit=noop){
   g.time++;
   if(g.time%4===0){
     for(const p of g.blobs)p.chased=0;
-    for(const t of g.things)if(t.prey&&t.kind<KING&&hunting(t))t.prey.chased++;
+    for(const t of lively(g))if(t.prey&&t.kind<KING&&hunting(t))t.prey.chased++;
   }
-  for(let i=0,count=g.things.length;i<count;i++){
-    const t=g.things[i];
+  const some=lively(g);
+  for(let i=0,count=some.length;i<count;i++){
+    const t=some[i];
     if(t.still&&t.mode==='idle'&&!t.cut||t.asleep>g.time||t.dead||g.time<t.lands)continue;
     if(t.cut>0)t.cut--;
     if(t.ends&&g.time>=t.ends){t.dead=true;continue;}
@@ -570,14 +585,16 @@ export function advance(g,emit=noop){
   }
   // Walkers go around houses and hills.
   if(g.time%4===0){
-    const walls=g.things.filter(s=>!s.dead&&kinds[s.kind]?.solid&&s.mode==='idle').sort((a,b)=>a.x-b.x);
-    for(const t of g.things)if(!t.dead&&(t.vx||t.vy)&&t.kind<KING&&Math.abs(t.vx)+Math.abs(t.vy)>t.r*.002){
+    // They hardly ever change, so now and then is often enough to look for them.
+    if(g.time>=g.walls.at+24||g.time<g.walls.at)g.walls={at:g.time,list:g.things.filter(s=>!s.dead&&kinds[s.kind]?.solid&&s.mode==='idle').sort((a,b)=>a.x-b.x)};
+    const walls=g.walls.list;
+    for(const t of lively(g))if(!t.dead&&(t.vx||t.vy)&&t.kind<KING&&Math.abs(t.vx)+Math.abs(t.vy)>t.r*.002){
       const most=(kinds[MOUNTAIN].r*kinds[MOUNTAIN].spread+t.r)*.85;
       let i=0,end=walls.length;
       while(i<end){const mid=i+end>>1;if(walls[mid].x<t.x-most)i=mid+1;else end=mid;}
       for(;i<walls.length&&walls[i].x<t.x+most;i++){
         const s=walls[i],near=(s.r+t.r)*.85,dx=t.x-s.x,dy=t.y-s.y;
-        if(dx>near||dx<-near||dy>near||dy<-near||s===t||s.r<t.r*.6)continue;
+        if(dx>near||dx<-near||dy>near||dy<-near||s===t||s.r<t.r*.6||s.dead||s.mode!=='idle')continue;
         const d=length(dx,dy)||1e-9;
         if(d<near){const push=Math.min(near-d,t.r*.4);t.x+=dx/d*push;t.y+=dy/d*push;}
       }

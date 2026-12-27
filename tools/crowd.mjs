@@ -32,9 +32,12 @@ export class Crowd{
       const m=JSON.parse(me.inbox.shift().text);
       if(m.t==='start'){
         me.round=new Round(m,k=>{if(!me.lost)me.post(k);},(...e)=>me.events.push(e));
+        me.view=null;
         me.ticks=0;me.began=now;
         me.steer=pilot({pace:9,random:this.random,...me.skill});
-      }else if(m.p){
+      }else if(m.t==='watch')me.view=new Round(m,()=>{},()=>{},true);
+      else if(m.b&&!m.p){me.view?.apply(m);me.seen=(me.seen||0)+1;}
+      else if(m.p){
         me.round?.apply(m);
         me.gaps.push(me.round?.gap||0);
       }else me.got.push(m);
@@ -53,6 +56,7 @@ export class Crowd{
       for(const me of this.people){
         this.read(me);
         const {round}=me;
+        if(me.view&&!me.view.g.over)me.view.step();
         if(!round||round.g.over)continue;
         const due=Math.floor((this.now-me.began)*.06)-me.ticks;
         if(due<60/me.fps)continue;

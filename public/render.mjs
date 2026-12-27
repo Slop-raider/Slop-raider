@@ -50,6 +50,10 @@ export class View{
   // Called with each event of the simulation. `who` is the blob it happened to.
   effect(type,x,g,who=g.p){
     const p=g.p;
+    if(type==='in'){
+      this.banner={head:'YOU ARE IN!',line:'YOU TOOK OVER '+x,sprite:art.glob(),age:0};
+      return;
+    }
     if(type==='bite'){
       this.burst({x:who.x,y:who.y,r:who.r,kind:GLOB},16,who.r*.09);
       if(x===p){
@@ -333,7 +337,7 @@ export class View{
       box(ctx,x-r*.6,y-r*.8,r*1.2,r*1.6,s.color);
     }
     ctx.globalAlpha=1;
-    this.names=ui.mode==='play'||ui.mode==='paused'||ui.mode==='over'&&ui.t-ui.endedAt<=60;
+    this.names=ui.mode==='play'||ui.mode==='wait'&&!!ui.round&&!g.over||ui.mode==='paused'||ui.mode==='over'&&ui.t-ui.endedAt<=60;
     this.labels=[];
     for(const t of [...g.things.filter(t=>!t.dead),...g.blobs].sort((a,b)=>a.y-b.y)){
       if(t===g.p)this.slop(g);
@@ -426,6 +430,12 @@ export class View{
     let y=this.ladder(g,21*d);
     const rank=1+ranking(g).indexOf(p);
     text(ctx,nth(rank)+' OF '+g.blobs.length,5*d,y,d,rank===1?gold:cream,0);
+    // What counts is eaten after joining, so a big blob can still have some way to go.
+    if(ui.round&&!ui.guest&&!p.bit){
+      const {share}=ui.round;
+      text(ctx,share<100?'VOTE '+share+'%':'IDEA: BITE THE KING',5*d,y+11*d,d,share<100?lime:gold,0);
+    }
+    this.joined(ui,y+24*d);
     for(const id in p.powers){
       const s=art.relic(id),k=12*d/s.w,wide=44*d,x=w/2-wide/2;
       box(ctx,x+5*d,y+4*d,wide,5*d,ink);
@@ -524,23 +534,43 @@ export class View{
     if(ui.best)text(ctx,'RECORD '+size(ui.best).toFixed(1)+' M',w/2,by+57*d,d,gold);
     this.sound(w-18*d,3*d,15*d);
   }
-  // Who is in, and how long it takes.
+  // Who has just come in, for a few seconds.
+  joined(ui,y){
+    ui.joined.filter(j=>j.until>ui.t).forEach(({blob:b},i)=>{
+      const {dot:d}=this,color='#'+this.others[b.i].coat[2].map(n=>n.toString(16).padStart(2,'0')).join('');
+      text(this.ctx,b.name+' JOINED',5*d,y+i*11*d,d,color,0);
+    });
+  }
+  // No spot yet: watch a round, and see how long it takes.
   wait(ui){
-    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,flat=w>h*1.2,{lobby,host}=ui,dots='.'.repeat(1+Math.floor(this.t/20)%3);
-    let y=Math.max(this.logo(flat)+8*d,h*(flat?.46:.5));
-    if(host){
-      const left=Math.ceil(host.left-(ui.t-host.at)/60);
-      this.fit('NEXT ROUND WITH '+host.name,y,gold);
-      text(ctx,left>0?'STARTS WITHIN '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):'WAITING FOR '+host.name+dots,w/2,y+13*d,d,cream);
-      this.button('now','Play now without waiting',w/2-46*d,y+28*d,92*d,26*d,'PLAY NOW',true);
-      this.button('back','Back',w/2-46*d,y+61*d,92*d,17*d,'BACK');
-      return;
+    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,flat=w>h*1.2,{queue,round}=ui,dots='.'.repeat(1+Math.floor(this.t/20)%3);
+    if(!round){
+      const y=Math.max(this.logo(flat)+8*d,h*(flat?.46:.5));
+      if(!queue)return text(ctx,'JOINING'+dots,w/2,y,d,cream);
+      this.queue(ui,y,dots);
+      return this.exits(queue,y+30*d);
     }
-    if(!lobby)return text(ctx,'JOINING'+dots,w/2,y,d,cream);
-    const left=Math.max(1,Math.ceil((lobby.until-ui.t)/60));
-    text(ctx,String(left),w/2,y,4*d,gold);
-    text(ctx,lobby.names.length>1?lobby.names.length+' PLAYERS ARE IN':'WAITING FOR OTHERS',w/2,y+34*d,d,cream);
-    lobby.names.forEach((name,i)=>text(ctx,name,w/2+(i%2?1:-1)*(lobby.names.length>1?40*d:0),y+(47+11*Math.floor(i/2))*d,d,lime));
+    ctx.globalAlpha=.7;
+    box(ctx,0,0,w,45*d,ink);
+    ctx.globalAlpha=1;
+    if(!queue)return;
+    this.queue(ui,6*d,dots);
+    this.fit(ui.g.over?ui.g.champ.name+' ATE THE MOON!':'WATCHING '+ui.g.p.name,34*d,pink);
+    this.joined(ui,50*d);
+    this.exits(queue,h-(queue.name&&!flat?70:44)*d,flat);
+  }
+  queue(ui,y,dots){
+    const {ctx,dot:d}=this,{width:w}=this.canvas,{name,ahead,left,at}=ui.queue,s=Math.ceil(left-(ui.t-at)/60);
+    const head=name?'A SPOT NEXT TO '+name:'EVERY ROUND IS FULL';
+    text(ctx,head,w/2,y,Math.min(2*d,(w-10*d)/measure(head)),gold);
+    this.fit(s>0?(name?'NEXT ROUND WITHIN ':'YOU ARE IN WITHIN ')+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+(ahead?'. '+ahead+' BEFORE YOU':'')
+      :left?'ANY MOMENT NOW'+dots:'WAITING FOR '+(name||'A SPOT')+dots,y+17*d,cream);
+  }
+  // Next to each other on a wide screen, to keep the view free.
+  exits(queue,y,flat){
+    const {dot:d}=this,x=this.canvas.width/2-46*d,side=flat&&queue.name?48*d:0;
+    if(queue.name)this.button('now','Play now without waiting',x-side,y,92*d,26*d,'PLAY NOW',true);
+    this.button('back','Back',x+side,y+(queue.name&&!side?33*d:0),92*d,(side?26:17)*d,'BACK');
   }
   paused(ui){
     const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,x=w/2-46*d;

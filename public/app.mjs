@@ -16,7 +16,7 @@ function save(key,value){
 const bestKey='slopraider_size_v1',muteKey='slopraider_muted',authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1';
 const ui={mode:'title',t:0,best:Number(read(bestKey,0))||0,mute:read(muteKey,false),touch:matchMedia('(pointer:coarse)').matches,
   toast:'',expires:0,hover:'',down:'',stick:null,hint:false,
-  round:null,lobby:null,host:null,knock:'',invited:false,owed:0};
+  round:null,queue:null,knock:'',invited:false,owed:0,joined:[],from:0,grown:false,since:0};
 setMute(ui.mute);
 const view=new View(canvas);
 
@@ -86,7 +86,8 @@ function hangUp(){
   const old=line;
   line=null;
   try{old?.socket.close();}catch{}
-  if(ui.round){
+  if(ui.mode==='wait')alone();
+  else if(ui.round){
     // The world goes on right where it was.
     const {round}=ui;
     ui.round=null;
@@ -94,13 +95,13 @@ function hangUp(){
       round.alone(()=>temper());
       notify('CONNECTION LOST. YOU PLAY ALONE');
     }
-  }else if(ui.mode==='wait')alone();
+  }
   // Friends with my link should find me here.
   if(wanted&&old)setTimeout(connect,3000);
 }
 function hear(m){
   heardAt=performance.now();
-  if(m.p)return ui.round?.apply(m);
+  if(m.b)return ui.round?.apply(m);
   switch(m.t){
     case 'auth':return sync(m);
     case 'reward':
@@ -112,24 +113,27 @@ function hear(m){
         play.reward();
       }
       return;
-    case 'lobby':
-      if(ui.mode!=='wait')return;
-      if(m.names.length>(ui.lobby?.names.length||1))play.tap();
-      ui.host=null;
-      ui.lobby={names:m.names,until:ui.t+m.ms*.06};
-      giveUp=ui.lobby.until+240;
-      return;
+    // No spot yet. The server says how long it takes and shows a round meanwhile.
     case 'wait':
       if(ui.mode!=='wait')return;
-      ui.host={name:m.name,left:m.left,at:ui.t};
+      if(!ui.queue)status.textContent=(m.name?'Waiting for a spot next to '+m.name:'Every round is full')+(m.left?'. '+m.left+' seconds at most':'');
+      ui.queue={name:m.name,ahead:m.ahead,left:m.left,at:ui.t};
       giveUp=Infinity;
+      return;
+    case 'watch':
+      if(ui.mode!=='wait')return;
+      look(new Round(m,()=>{},effect,true));
+      return;
+    case 'dark':
+      if(ui.mode==='wait')unlook();
       return;
     case 'knock':ui.knock=m.name;notify(m.name+' WAITS FOR YOUR NEXT ROUND');return;
     case 'guest':ui.guest=true;if(ui.round)notify('OFFLINE. NO BALLOT REWARDS');return;
-    case 'full':if(ui.mode==='wait')alone();return;
     case 'start':
       if(ui.mode!=='wait')return tell({t:'leave'});
+      if(ui.queue)play.start();
       begin(new Round(m,tell,effect));
+      if(m.was)view.effect('in',m.was,ui.g);
   }
 }
 async function invite(){
@@ -157,6 +161,18 @@ function notify(words){
   status.textContent=words;
 }
 
+// Watch a round while there is no spot in one.
+function look(round){
+  Object.assign(ui,{round,g:round.g,joined:[]});
+  heardAt=performance.now();
+  view.watch(ui.g);
+  warm=warmUp(themeOf(ui.g));
+}
+function unlook(){
+  if(!ui.round)return;
+  ui.round=null;
+  demo();
+}
 let steer;
 const crowd=n=>[{name:'YOU'},...computers(n)].map((c,seat)=>({...c,seat}));
 const anySeed=()=>Math.floor(Math.random()*4294967296);
@@ -179,17 +195,18 @@ function mode(next){
 }
 function start(now){
   if(ui.mode==='wait'&&!now)return;
+  unlook();
   mode('wait');
   play.start();
   window.focus();
-  Object.assign(ui,{lobby:null,host:null,round:null,reward:'',guest:false});
+  Object.assign(ui,{queue:null,round:null,reward:'',guest:false});
   giveUp=ui.t+270;
   connect();
   if(!line)return alone();
   tell({t:'play',join:now?undefined:joinCode()});
 }
 function begin(round,g=round.g){
-  Object.assign(ui,{round,g,hint:true,record:false,hold:0,owed:0,knock:'',lobby:null,host:null});
+  Object.assign(ui,{round,g,hint:true,record:false,hold:0,owed:0,knock:'',queue:null,joined:[],from:g.p.r,grown:false,since:g.time});
   heardAt=performance.now();
   view.watch(g);
   warm=warmUp(themeOf(g));
@@ -208,6 +225,13 @@ function alone(){
 let spotted=-99;
 function effect(type,x,p=ui.g.p){
   const {g}=ui,mine=p===g.p;
+  if(type==='join'){
+    // The name may still change, so remember who it is.
+    if(!mine)ui.joined=[...ui.joined.filter(j=>j.blob!==p),{blob:p,until:ui.t+220}].slice(-3);
+    if(p.name===ui.knock)ui.knock='';
+    if(ui.mode==='play'){play.tap();status.textContent=p.name+' joined';}
+    return;
+  }
   view.effect(type,x,g,p);
   if(ui.mode==='title'||ui.mode==='wait')return;
   const buzz=n=>{try {navigator.vibrate?.(n);}catch{}};
@@ -245,7 +269,7 @@ function effect(type,x,p=ui.g.p){
 function finish(){
   const {g}=ui,{p}=g,table=ranking(g);
   ui.round=null;
-  ui.record=p.top>ui.best;
+  ui.record=ui.grown&&p.top>ui.best;
   if(ui.record){ui.best=p.top;save(bestKey,ui.best);}
   ui.endedAt=ui.t;
   mode('over');
@@ -282,7 +306,7 @@ function activate(id){
   if(id==='again'&&ui.t-ui.endedAt>75)start();
   if(id==='now')start(true);
   if(id==='invite')invite();
-  if(id==='back'){tell({t:'leave'});mode('title');}
+  if(id==='back'){tell({t:'leave'});unlook();mode('title');}
   if(id==='pause'){
     if(ui.mode==='play'){mode('paused');rest();}
     else if(ui.mode==='paused')mode('play');
@@ -365,7 +389,14 @@ function updateButtons(){
 function step(){
   ui.t++;
   const {g}=ui;
-  if(ui.mode==='title'||ui.mode==='wait'){
+  if(ui.mode==='wait'&&ui.round){
+    ui.round.step(0);
+    view.step(g);
+    if(!g.over){
+      ui.endedAt=ui.t;
+      if(performance.now()-heardAt>4000)hangUp();
+    }else if(ui.t-ui.endedAt>150)unlook();
+  }else if(ui.mode==='title'||ui.mode==='wait'){
     tick(g,steer?.(g)||0,effect);
     if(g.over)demo();
     else view.step(g);
@@ -387,8 +418,10 @@ function advance(){
   const {g}=ui,k=ui.mode==='play'?direction():0;
   if(g.over)return;
   if(ui.round)ui.round.step(k);else tick(g,k,effect);
+  // A big blob that was handed out isn't a record yet, not even with the moon in it.
+  if(!g.over&&g.p.top>ui.from*1.1)ui.grown=true;
   view.step(g);
-  if(g.time>420)ui.hint=false;
+  if(g.time-ui.since>420)ui.hint=false;
 }
 demo();
 warm=warmUp(themeOf(ui.g));

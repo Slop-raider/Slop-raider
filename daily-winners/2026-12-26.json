@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-26",
+  "round_number": 13,
+  "locked_at_utc": "2026-12-27T00:00:00Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_1b36da7c2714",
+    "title": "Jump into a running round",
+    "text": "Press Play and jump straight into a round that's already running, by taking over a bot.\n\nRight now, when many people play at once, new players get a solo game marked \"Offline. No ballot rewards\". When few people play, everyone is alone with bots. This fixes both.\n\n- I take over a bot or replay and get its size and spot, so I'm never hopelessly small.\n- Pick the round with the most real players that has at least 60 seconds left. Only start a new round if there is no free spot.\n- Never take over a real player's blob.\n- Getting a big blob doesn't earn anything by itself. Votes and ideas only count for what I eat after joining.\n- If everything is full, let me watch a round and show how long until I can join, instead of going offline.\n- Briefly show who joined.\n\nInvite links must keep working, so friends still end up in the same round. Test with 120 simulated players joining within a minute, and make sure the server stays fast.",
+    "author_name": "Dot-F692"
+  },
+  "tally": {
+    "votes": 1,
+    "total_ballot_votes": 1,
+    "total_proposals": 2
+  },
+  "built_by": "opus"
+}

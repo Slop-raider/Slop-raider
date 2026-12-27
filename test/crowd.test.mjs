@@ -1,22 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Crowd} from '../tools/crowd.mjs';
-import {tick,ranking,HOUSE,KING} from '../public/world.mjs';
-import {GATHER} from '../rooms.mjs';
+import {tick,ranking,kinds,HOUSE,KING} from '../public/world.mjs';
 
 test('Eight players on good, slow and dropped lines play a whole round',()=>{
   const c=new Crowd(),lines=[{lag:15},{lag:40,jitter:20},{lag:60,jitter:30},{lag:100,jitter:80},{lag:200,jitter:150},{lag:350,jitter:300},{lag:80,jitter:30,fps:20},{lag:60}];
   const all=lines.map((l,i)=>c.person('p'+i,l)),slow=all[5],lost=all[7];
   for(const me of all)me.play();
-  c.run(GATHER);
+  c.run(3600);
   assert.equal(c.hall.rooms.size,1);
   const [room]=c.hall.rooms;
   assert.ok(room.g.blobs.every(p=>p.kind==='player'));
   // Steering shows at once, whatever the line is like.
-  const p=slow.round.g.p,{x}=p;
+  const {p}=slow.round.g;
+  slow.steer=()=>0;
+  c.run(1000);
+  const {x}=p;
   slow.steer=()=>1;
   c.run(120);
-  assert.ok(p.x>x+.3);
+  assert.ok(p.x>x+.25*p.r);
   slow.steer=()=>33;
   c.run(220);
   assert.ok(p.vx<0);
@@ -41,7 +43,7 @@ test('Eight players on good, slow and dropped lines play a whole round',()=>{
   const {g}=lost.round;
   assert.ok(!g.guest&&g.blobs.length>=2&&g.blobs.slice(1).every(b=>b.kind==='computer'));
   assert.ok(g.p.m>before.m*.6&&Math.hypot(g.p.x-before.x,g.p.y-before.y)<before.r*60);
-  assert.equal(all[0].round.g.blobs[7].kind,'computer');
+  assert.equal(all[0].round.g.blobs[g.blobs[0].i].kind,'computer');
   c.run(140000,()=>{watch();return !all.every(me=>me.round.g.over);});
 
   assert.ok(room.g.over);
@@ -63,7 +65,9 @@ test('Eight players on good, slow and dropped lines play a whole round',()=>{
     const mine=c.reports.filter(r=>r[0]===me.id).map(r=>r[1]),blob=room.g.blobs[me.round.g.p.i];
     assert.deepEqual(mine,[...new Set(mine)]);
     if(me===lost)continue;
-    assert.equal(mine.includes(HOUSE)||mine.at(-1)>HOUSE,blob.top>9);
+    assert.equal(mine.includes(HOUSE)||mine.at(-1)>HOUSE,blob.bit||me.session.own>kinds[HOUSE].r**2);
+    // They were all in from the start, so whoever got that big has earned it.
+    if(blob.top>9.1)assert.ok(mine.at(-1)>=HOUSE);
     assert.equal(mine.includes(KING),blob.bit);
   }
   const bitten=room.g.blobs.filter(p=>p.bit);

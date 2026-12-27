@@ -16,7 +16,8 @@ test('Mouse, arrows and thumb steer, and breaks, invites, sound and a lost line 
   assert.deepEqual(sent[0].auth,identity);
   assert.deepEqual(sent[1],{t:'play',join:'friend22'});
   assert.equal(JSON.parse(store.get('slopraider_auth_v1')).token,'new');
-  assert.deepEqual(synced.slice(0,2),[{player_id:'1',token:'new',name:'P'},{count:0}]);
+  assert.deepEqual(synced.find(s=>s.token),{player_id:'1',token:'new',name:'P'});
+  assert.ok(synced.some(s=>s.count===0));
   assert.ok(ui.hint&&ui.round&&ui.g.blobs.length===8);
   // Nothing in the way, so that only the steering counts.
   const clear=()=>{for(const g of [ui.g,...[...page.hall.rooms].map(r=>r.g)]){
@@ -84,13 +85,17 @@ test('Mouse, arrows and thumb steer, and breaks, invites, sound and a lost line 
   assert.match(ui.toast,/LINK COPIED/);
   const code=copied[0].slice(-8);
   assert.equal(page.hall.hosts.get(code),page.sockets.at(-1).session);
-  const friend={name:'FAY',send(m){this.got=m;}};
+  const friend={name:'FAY',got:[],send(m){this.got.push(m);}};
   page.hall.play(friend,0,code);await page.settle();page.draw();
-  assert.equal(friend.got.t,'wait');
+  assert.equal(friend.got[0].t,'wait');
   assert.equal(ui.knock,'FAY');
   await page.join();
+  assert.ok(friend.room&&friend.got.some(m=>m.t==='start'));
+  await page.pass(8);page.draw();
   assert.ok(ui.g.blobs.some(b=>b.name==='FAY'&&b.kind==='player'));
-  assert.equal(friend.got.t==='start'||!!friend.room,true);
+  assert.deepEqual(ui.joined.map(j=>j.blob.name),['FAY'],'shows who joined');
+  await page.pass(240);
+  assert.ok(ui.joined.every(j=>j.until<ui.t),'but not for long');
   page.click('pause');page.draw();page.click('leave');page.draw();
 
   // No line at all: play alone within five seconds.
@@ -107,7 +112,7 @@ test('Waiting for a friend shows how long, with a way out, and a silent server i
   const {ui,buttons,hall,net}=page,host={id:'h',name:'HAL',send(){}};
   hall.host(host,'friend22');
   page.click('start');await page.settle();page.draw(5);
-  assert.equal(ui.host.name,'HAL');
+  assert.equal(ui.queue.name,'HAL');
   assert.deepEqual([...buttons.keys()].sort(),['back','now']);
   page.skip(700);
   assert.equal(ui.mode,'wait');
@@ -123,4 +128,39 @@ test('Waiting for a friend shows how long, with a way out, and a silent server i
   page.skip(299);
   assert.equal(ui.mode,'play');
   assert.ok(!ui.round);
+});
+test('A full server shows a round and a countdown, and then lets me in, never offline',async t=>{
+  const page=await open({most:1,storage:{slopraider_size_v1:'5'}});
+  t.after(page.close);
+  const {ui,buttons,hall}=page,others=Array.from({length:8},(_,i)=>({id:'o'+i,name:'O'+i,send(){}}));
+  for(const o of others)hall.play(o,performance.now());
+  await page.pass(60);
+  page.click('start');await page.settle();
+  await page.pass(400);page.draw();
+  assert.equal(ui.mode,'wait');
+  assert.ok(ui.round.viewer&&ui.g.p.name.startsWith('O'));
+  assert.ok(ui.queue.left>150);
+  assert.match(page.status.textContent,/full.*seconds/);
+  assert.deepEqual([...buttons.keys()],['back']);
+  assert.ok(ui.g.time>300,'it moves');
+  // Changed my mind, twice.
+  page.click('back');page.draw(3);
+  assert.equal(ui.mode,'title');
+  assert.ok(!ui.round&&!hall.line.size&&buttons.has('start'));
+  page.click('start');await page.settle();await page.pass(30);
+  // Somebody leaves, and the blob is mine, however big it is.
+  const {blob}=others[2];
+  Object.assign(blob,{r:9.5,m:9.5**2,top:9.5});
+  hall.leave(others[2]);
+  await page.pass(40);page.draw();
+  assert.equal(ui.mode,'play');
+  assert.equal(page.view.banner.head,'YOU ARE IN!');
+  assert.ok(ui.g.p.r>7&&ui.g.p.name==='GUEST'&&ui.round.share<30);
+  assert.ok(!ui.toast.includes('OFFLINE'));
+  // The end comes right away. What was handed out is not a record.
+  const [room]=hall.rooms;
+  room.g.time=10800-60;
+  await page.pass(400,()=>ui.mode==='play');page.draw();
+  assert.equal(ui.mode,'over');
+  assert.ok(!ui.record&&ui.best===5);
 });

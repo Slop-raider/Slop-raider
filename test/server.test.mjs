@@ -48,7 +48,7 @@ test('HTTP, sockets and the ballot contract, with rewards for what the server sa
   const {port}=server.address(),site='http://127.0.0.1:'+port;
   const lines=[];
   t.after(()=>{for(const l of lines)l.ws.close();server.close();server.closeAllConnections();});
-  assert.equal(calls[0].body.goal,'Grow to house size → Vote · Bite the Slop King → Idea');
+  assert.equal(calls[0].body.goal,'Eat enough for house size after you join → Vote · Bite the Slop King → Idea');
   const get=async(path,options)=>{const res=await web(site+path,options);return {status:res.status,type:res.headers.get('content-type'),text:await res.text()};};
   const online=async()=>JSON.parse((await get('/health')).text);
   assert.deepEqual(await online(),{status:'ok',online_players:0});
@@ -71,7 +71,7 @@ test('HTTP, sockets and the ballot contract, with rewards for what the server sa
       if(m.t==='start'){
         me.round=new Round(m,k=>{if(ws.readyState===1)ws.send(JSON.stringify(k));});
         me.began=clock();me.ticks=0;me.steer=pilot({pace:6,sight:11});
-      }else if(m.p)me.round?.apply(m);
+      }else if(m.b)me.round?.apply(m);
       else me.got.push(m);
     };
     ws.onclose=e=>{me.closed=e.code;};
@@ -140,6 +140,7 @@ test('HTTP, sockets and the ballot contract, with rewards for what the server sa
   for(const me of pair)me.say({t:'play'});
   hurry(6);
   await until(()=>pair.every(me=>me.round));
+  assert.equal(hall.rooms.size,1);
   const [{g}]=hall.rooms;
   g.time=95*60;
   for(const p of g.blobs)if(p.kind==='player')Object.assign(p,{r:44,m:44*44});

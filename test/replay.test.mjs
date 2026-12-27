@@ -1,18 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Crowd,dice} from '../tools/crowd.mjs';
-import {GATHER} from '../rooms.mjs';
 
 test('Earlier runs of real players fill empty spots, follow their trail and react',()=>{
   const c=new Crowd({random:dice(21)}),all=['p0','p1','p2'].map(id=>c.person(id,{lag:30}));
   for(const me of all)me.play();
-  c.run(GATHER+190000,()=>!all.every(me=>me.round?.g.over));
+  c.run(191000,()=>!all.every(me=>me.round?.g.over));
   const {seed}=all[0].round.g;
   // The runs of today fill the next round, with a label and in the same world.
   assert.ok(c.hall.replays.size===3);
   c.people.length=0;
   const quiet=c.person('quiet');
-  quiet.play();c.run(GATHER+100);
+  quiet.play();c.run(100);
   const ghosts=quiet.round.g.blobs.filter(b=>b.kind==='replay');
   assert.ok(ghosts.length===3);
   assert.ok(ghosts.every(b=>/^P\d$/.test(b.name)));

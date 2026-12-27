@@ -8,7 +8,7 @@ import {accept} from './socket.mjs';
 const host=process.env.HOST||'127.0.0.1',port=Number(process.env.PORT||8092);
 const url=process.env.SLOP_PLATFORM_URL||'http://127.0.0.1:8091';
 const tokenFile=process.env.SLOP_INTERNAL_TOKEN_FILE||'/etc/slop-game/internal.token';
-const goal='Grow to house size → Vote · Bite the Slop King → Idea';
+const goal='Eat enough for house size after you join → Vote · Bite the Slop King → Idea';
 const LINES=400, PER_ADDRESS=32;
 const assets=new Map();
 for(const file of (await readdir(new URL('./public/',import.meta.url))).filter(f=>/^[\w-]+\.(mjs|html)$/.test(f))){
@@ -35,7 +35,7 @@ async function platform(path,body){
 async function reward(s,{id:player_id,paid},level){
   let progress;
   try{
-    ({progress}=await platform('game/goal-progress',{player_id,label:level<HOUSE?'Growing to house size':'Growing to bite the Slop King',current:level,target:level<HOUSE?HOUSE:KING}));
+    ({progress}=await platform('game/goal-progress',{player_id,label:level<HOUSE?'Eating enough for house size':'Growing to bite the Slop King',current:level,target:level<HOUSE?HOUSE:KING}));
   }catch(err){console.warn('Ballot progress unavailable',err.message);}
   const rewards=[];
   for(const vote of [true,false]){
@@ -62,7 +62,15 @@ function report(s){
 }
 
 // --- Players ---
-export const hall=new Hall({report});
+// No new rounds while the rounds that are on already keep this process busy. People wait in line instead.
+const BUSY=.75;
+let load=0,before=performance.eventLoopUtilization();
+setInterval(()=>{
+  const now=performance.eventLoopUtilization();
+  load=performance.eventLoopUtilization(now,before).utilization;
+  before=now;
+},2000).unref();
+export const hall=new Hall({report,busy:()=>load>BUSY});
 const people=new Set();
 async function identify(s){
   const {player_id='',token='',name=''}=s.claims;
@@ -102,7 +110,7 @@ function hear(s,m){
     // The platform may be back by now.
     if(!s.id&&!s.asking)s.asking=identify(s).finally(()=>s.asking=null);
   }
-  else if(m.t==='leave')hall.leave(s,Date.now());
+  else if(m.t==='leave')hall.leave(s);
 }
 const server=http.createServer((req,res)=>{
   request(req,res).catch(err=>{
@@ -144,7 +152,7 @@ async function request(req,res){
   res.setHeader('Cache-Control','no-store');
   const path=req.url.split('?')[0];
   if(req.method==='GET'){
-    if(path==='/health')return send(res,200,{status:'ok',online_players:[...people].filter(s=>s.room||hall.waiting.has(s)||hall.lobby?.players.includes(s)).length});
+    if(path==='/health')return send(res,200,{status:'ok',online_players:[...people].filter(s=>hall.has(s)).length});
     if(assets.has(path)){
       res.writeHead(200,{'Content-Type':path.endsWith('.mjs')?'text/javascript; charset=utf-8':'text/html; charset=utf-8'});
       return res.end(assets.get(path));
