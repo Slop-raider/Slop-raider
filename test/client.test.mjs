@@ -1,10 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {open} from '../tools/browser.mjs';
-import {aimOf,SPEED} from '../public/world.mjs';
+import {add,aimOf,kingFloor,KING,SPEED} from '../public/world.mjs';
 
 // How far somebody has turned to the right, the short way around.
 const turned=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
+
+test('On a phone the King prompt follows growth off target, and auto-fire follows the prompt',async t=>{
+  const page=await open({online:false,touch:true,width:320,height:568});
+  t.after(page.close);
+  await page.join();
+  const {ui,view,status}=page,{g}=ui,{p}=g;
+  for(let i=0;i<300&&!g.time;i++)page.skip(1);
+  g.things=[];g.plans={size:0,get:()=>[]};g.kingCame=true;
+  for(const b of g.blobs)Object.assign(b,{brain:null,near:null,x:3000+b.i*500,y:0});
+  Object.assign(p,{x:0,r:26,m:26**2,tier:6,top:26});
+  Object.assign(ui,{yaw:0,pitch:0});
+  g.king=add(g,{kind:KING,r:kingFloor(g)+.01,x:160,mode:'stun',wait:500});
+  page.draw();
+  assert.ok(ui.fire);
+  assert.match(status.textContent,/Shoot to shrink!/);
+  page.draw(20);
+  assert.equal(ui.sight.hit,g.king);
+  assert.ok(!ui.fire);
+  assert.match(status.textContent,/Too small\. Eat more to grow\./);
+  const [x,y]=view.spots().fire;
+  page.pointer('pointerdown',x,y);page.draw();
+  assert.ok(ui.fire,'manual fire is still available');
+  page.pointer('pointerup',x,y);page.draw(20);
+  ui.yaw=Math.PI;
+  Object.assign(p,{r:32,m:32**2});
+  page.draw();
+  assert.ok(!ui.sight&&!ui.fire);
+  assert.match(status.textContent,/Shoot once to bite!/);
+  ui.yaw=0;
+  page.draw();
+  assert.ok(ui.fire);
+  page.draw(25);
+  assert.ok(p.bit&&!ui.fire);
+  assert.match(status.textContent,/King bitten!/);
+});
 
 test('Mouse, keys and thumbs walk, aim and shoot, and breaks, invites, sound and a lost line work',async t=>{
   const identity={player_id:'123',name:'Player',token:'old'};

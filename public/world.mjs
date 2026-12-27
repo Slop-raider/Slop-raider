@@ -66,6 +66,14 @@ const shapes=[[1,3.1],[1,1.8],[1,1.9],[1.05,3],[1,3.1],[1,2.6],[.8,1.75],[1,2.2]
 export const size=r=>r*.4; // Radius to the metres on screen.
 // Can this blob eat that thing? One bite of the King each.
 export const canEat=(p,t)=>t.kind===RELIC||t.kind===GLOB||t.r<p.r&&!(t.kind===KING&&p.bit);
+// Each bite lowers the limit for everyone. A shot can bite him only if already bigger.
+export const kingFloor=g=>kinds[KING].r*KINGLY**g.bites*LEAST;
+export function kingAction(g){
+  if(g.p.bit)return 'done';
+  if(!g.king||g.king.dead||g.moon)return '';
+  if(canEat(g.p,g.king))return 'bite';
+  return g.king.r<=kingFloor(g)?'grow':'shrink';
+}
 export const canBite=(a,b)=>a.r>b.r*BITE&&!b.safe&&!b.spared;
 export const SPARED=660; // How long other blobs leave a bitten one alone.
 // For how many more ticks nobody can bite this blob.
@@ -657,7 +665,7 @@ function strike(g,s,t,emit){
   if(t.kind===KING){
     if(g.guest||g.moon)return;
     if(canEat(p,t))feast(g,p,t,emit);
-    else t.r=Math.max(t.r*(1-WHITTLE*Math.min(1.5,p.r/t.r)),Math.min(t.r,kinds[KING].r*KINGLY**g.bites*LEAST));
+    else t.r=Math.max(t.r*(1-WHITTLE*Math.min(1.5,p.r/t.r)),Math.min(t.r,kingFloor(g)));
     return;
   }
   t.dent+=1/toughness(p,t);

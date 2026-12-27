@@ -1,4 +1,4 @@
-import {scan,kinds,relics,size,canEat,face,shelter,minds,plenty,hunting,ranking,heading,toughness,SPEED,SPARED,POWER,MOONFALL,FALL,HEALTH,EYE,FLIGHT,
+import {scan,kinds,relics,size,canEat,kingAction,face,shelter,minds,plenty,hunting,ranking,heading,toughness,SPEED,SPARED,POWER,MOONFALL,FALL,HEALTH,EYE,FLIGHT,
   angleOf,slopeOf,COIN,SLIME,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,MOON,RELIC,GLOB} from './world.mjs';
 import {Scene,color as light} from './scene.mjs';
 import {Blob,coats} from './blob.mjs';
@@ -17,6 +17,7 @@ const crumbs={
 };
 // Red can bite me and green is a snack, as with everything else.
 const moods={teeth:red,scared:lime,flat:cream,'':cream};
+export const kingTips={shrink:'Shoot to shrink!',grow:'Too small. Eat more to grow.',bite:'Shoot once to bite!',done:'King bitten!'};
 const MARKS=3; // More faces would fill a phone.
 const tags={computer:'BOT',replay:'REPLAY'};
 const nth=n=>n+(['ST','ND','RD'][n-1]||'TH');
@@ -148,7 +149,7 @@ export class View{
     if(type==='feast'){
       this.burst(x,30,x.r*.12);
       this.shake=who===p?.6:.25;
-      this.banner={head:who===p?'YOU BIT THE KING!':who.name+' BIT THE KING',line:p.bit||who===p?'NOW BE THE BIGGEST FOR THE MOON':'HE SHRINKS. GET YOUR BITE!',
+      this.banner={head:who===p?'YOU BIT THE KING!':who.name+' BIT THE KING',line:p.bit||who===p?'NOW BE THE BIGGEST FOR THE MOON':'ONE BITE EACH',
         sprite:art.king(),age:0};
       return;
     }
@@ -192,7 +193,7 @@ export class View{
       if(last&&p.bit)return;
       this.banner={head:last?kinds[x].plural:'EAT '+kinds[x].plural,line:last?'NOW YOU ARE BIGGER!':'YOU ARE BIG ENOUGH',
         sprite:portrait(x,themeOf(g)),age:0};
-    }else if(type==='king'){this.shake=.45;this.banner={head:'THE SLOP KING',line:'SHOOT HIM SMALL. ONE BITE EACH',sprite:art.king(),age:0};}
+    }else if(type==='king'){this.shake=.45;this.banner={head:'THE SLOP KING',line:'ONE BITE EACH',sprite:art.king(),age:0};}
     else if(type==='moon')this.banner={head:'THE MOON FALLS',line:'THE BIGGEST BLOB EATS IT',sprite:art.moon(),age:0};
   }
   // Say why there was no bite, but not all the time. Returns the words.
@@ -590,11 +591,15 @@ export class View{
       color=left?aqua:moods[look];name=t.name;part=t.hp/HEALTH;
       if(left)hard='STILL SAFE';
     }else if(t){
-      const food=canEat(p,t),many=toughness(p,t);
-      color=food?lime:t.hunts||t.kind===KING&&!p.bit?red:cream;
-      name=title(t);part=t.kind===KING?0:1-t.dent;
-      if(t.kind===KING)hard=p.bit?'HE HAD ENOUGH OF YOU':food?'':(t.r/p.r).toFixed(1)+' X YOUR SIZE';
-      else if(many>60)hard='TOO BIG FOR NOW';
+      const food=canEat(p,t);
+      color=food?lime:t.hunts?red:cream;
+      name=title(t);
+      if(t.kind===KING){
+        if(p.bit||g.moon)color=cream;
+      }else{
+        part=1-t.dent;
+        if(toughness(p,t)>60)hard='TOO BIG FOR NOW';
+      }
     }
     const gap=(3+5*this.kick)*d,arm=(3+(t?1:0))*d;
     for(const [u,v] of [[1,0],[-1,0],[0,1],[0,-1]]){
@@ -705,6 +710,20 @@ export class View{
       if(at)text(ctx,s.words,clamp(at[0],measure(s.words)*d/2,w-measure(s.words)*d/2),clamp(at[1],20*d,h*.86)-s.age*d*.4,d*(s.age<5?2:1.5),s.color);
     }
   }
+  // Keep the comparison in the ladder's spot while the player looks away to eat.
+  kingGuide(g,y,action){
+    const {ctx,dot:d}=this,w=this.canvas.width,x=w/2,k=Math.min(d,(w-4*d)/161);
+    const color=action==='bite'?lime:action==='grow'?rose:cream;
+    ctx.globalAlpha=.84;
+    box(ctx,x-80.5*k,y,161*k,25*k,ink);
+    ctx.globalAlpha=1;
+    const s=art.king(),fit=13*k/Math.max(s.w,s.h);
+    stamp(ctx,s,x+(s.ox-s.w/2)*fit,y+7*k+(s.oy-s.h/2)*fit,fit);
+    text(ctx,'YOU '+size(g.p.r).toFixed(2)+' M',x-11*k,y+4*k,k,pink,1);
+    text(ctx,'KING '+size(g.king.r).toFixed(2)+' M',x+11*k,y+4*k,k,gold,0);
+    text(ctx,kingTips[action],x,y+15*k,k,color);
+    return y+28*k;
+  }
   // The menu of the run: what is edible is lit, the rest is still a shadow.
   ladder(g,y,most){
     const {ctx,dot:d}=this,w=this.canvas.width,cell=Math.min(most*d,(w-6*d)/9),left=(w-cell*9)/2,k=g.p.tier;
@@ -731,22 +750,25 @@ export class View{
     text(ctx,size(p.r).toFixed(1)+' M',5*d,5*d,2*d,pink,0);
     const left=Math.max(0,Math.ceil((MOONFALL-g.time)/60)),late=left<=15;
     const clock=g.moon?'NOW!':Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
-    const cx=w*(flat?.5:.47),m=art.moon(),k=13*d/m.w;
+    // Leave room for a two-digit size on small phones.
+    const cx=Math.max(86*d,w*(flat?.5:.47)),m=art.moon(),k=13*d/m.w;
     stamp(ctx,m,cx-10*d,10*d+(m.oy-m.h/2)*k,k);
     text(ctx,clock,cx-d,6.5*d,d*1.25,late?rose:cream,0);
     this.icons(false);
-    const under=this.ladder(g,flat?19*d:21*d,flat?12:20);
-    let y=flat?23*d:under;
+    const action=kingAction(g),guide=action&&!p.bit,top=flat?19*d:21*d;
+    const under=guide?this.kingGuide(g,top,action):this.ladder(g,top,flat?12:20);
+    const side=flat&&(!guide||w>=280*d),y=side?23*d:under;
     const rank=1+ranking(g).indexOf(p);
     text(ctx,nth(rank)+' OF '+g.blobs.length,5*d,y,d,rank===1?gold:cream,0);
     text(ctx,'SPLATS '+p.splats,5*d,y+11*d,d,p.splats?pink:cream,0);
     // What counts is eaten after joining, so a big blob can still have some way to go.
-    if(ui.round&&!ui.guest&&!p.bit){
+    if(p.bit)text(ctx,'✓ '+kingTips.done,5*d,y+22*d,d,lime,0);
+    else if(ui.round&&!ui.guest&&!g.moon){
       const {share}=ui.round;
       text(ctx,share<100?'VOTE '+share+'%':'IDEA: BITE THE KING',5*d,y+22*d,d,share<100?lime:gold,0);
     }
     this.joined(ui,y+35*d);
-    const rr=(flat?24:20)*d,ry=(flat?22*d:under)+rr;
+    const rr=(flat?24:20)*d,ry=(side?22*d:under)+rr;
     this.radar(ui,w-rr-4*d,ry,rr);
     this.news(g,w-4*d,ry+rr+5*d);
     // My face and my health. Thumbs need the corners.
@@ -769,7 +791,7 @@ export class View{
     if(b){
       const pop=b.age<8?1.08-.01*b.age:1,wide=flat?w*.62:w-30*d,big=Math.min(flat?1.75:2,wide/(measure(b.head)*d));
       // Clear of the crosshair.
-      const y=flat?41*d:Math.max(h*.22,96*d);
+      const y=flat?(guide?50:41)*d:Math.max(h*.22,96*d);
       ctx.globalAlpha=b.age>115?(130-b.age)/15:1;
       const s=b.sprite,k=(flat?16:24)*d*pop/Math.max(s.w,s.h),at=flat?w/2-measure(b.head)*d*big/2-14*d:w/2,row=flat?y+8*d:y+11*d,top=flat?y:y+25*d;
       stamp(ctx,s,at+(s.ox-s.w/2)*k,row+(s.oy-s.h/2)*k,k,k,'',d,'#ffffff');
@@ -952,7 +974,7 @@ export class View{
       const s=portrait(k,themeOf(g)),fit=18*d/Math.max(s.w,s.h),q=clamp((ui.t-ui.endedAt-110-i*7)/8,0,1);
       if(!q)return;
       stamp(ctx,s,x-(s.w/2-s.ox)*fit,y+row*31*d+18*d-(s.h-s.oy)*fit,fit*q,fit*(2-q),'',d*.7,cream);
-      text(ctx,String(n),x,y+row*31*d+20*d,d,cream);
+      text(ctx,k===KING?'✓':String(n),x,y+row*31*d+20*d,d,k===KING?lime:cream);
     });
     y+=rows*31*d+3*d;
     if(note){text(ctx,note,w/2,y,d,lime);y+=12*d;}

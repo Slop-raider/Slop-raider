@@ -1,6 +1,6 @@
-import {create,tick,kinds,size,ranking,lookAt,order,aimOf,tiltOf,angleOf,KING,EYE,FLIGHT} from './world.mjs';
+import {create,tick,kinds,size,kingAction,ranking,lookAt,order,aimOf,tiltOf,angleOf,KING,EYE,FLIGHT} from './world.mjs';
 import {Round} from './link.mjs';
-import {View,themeOf} from './render.mjs';
+import {View,themeOf,kingTips} from './render.mjs';
 import {warmUp} from './models.mjs';
 import {pilot,computers,temper} from './pilot.mjs';
 import {play,music,unlock,setMute,rest} from './sound.mjs';
@@ -375,7 +375,10 @@ function handle(){
   // On a phone the gun goes off by itself when there is something worth it in front.
   if(ui.touch&&ui.sight){
     const {hit,blob}=ui.sight;
-    if(blob?!hit.spared&&!hit.safe:hit.r<1.5*g.p.r||hit.kind===KING&&!g.p.bit)ui.fire=true;
+    if(hit.kind===KING){
+      const action=kingAction(g);
+      if(action==='shrink'||action==='bite')ui.fire=true;
+    }else if(blob?!hit.spared&&!hit.safe:hit.r<1.5*g.p.r)ui.fire=true;
   }
 }
 // Everything my hands do in one tick, as one number for the server.
@@ -577,6 +580,10 @@ function frame(now){
     view.scene.prepare(warm.next().value);
     ui.ahead=ui.hold?0:Math.min(1,elapsed/(1000/60));
     view.draw(ui);
+    // Announce changes of instruction without reading out every change in size.
+    const action=ui.mode==='play'?kingAction(ui.g):'';
+    if(action&&action!==ui.lastKingAction)status.textContent='Slop King. '+kingTips[action];
+    ui.lastKingAction=action;
     updateButtons();
     if(ui.mode==='play')music(Math.min(ui.g.p.tier,KING),!!ui.g.king||!!ui.g.moon);
     // Two seconds of dropped frames cost a quarter of the resolution.

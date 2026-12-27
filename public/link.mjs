@@ -19,19 +19,20 @@ export function pack(g,me,known,viewer=false){
     if(t.still&&!t.stirred||t.dead)continue;
     if(t.kind!==KING&&(Math.abs(t.x-me.x)>w+t.r||Math.abs(t.y-me.y)>h+t.r||!minds(me,t)))continue;
     seen.add(t.key);
-    const prey=t.prey?t.prey.i:-1,mode=modes.indexOf(t.mode);
+    // Rounding can put the King above his shooting limit or on the wrong side of a bite.
+    const prey=t.prey?t.prey.i:-1,mode=modes.indexOf(t.mode),radius=t.kind===KING?t.r:round(t.r,100);
     if(!known.has(t.key)){
       known.add(t.key);
-      fresh.push([t.key,t.kind,round(t.x,q),round(t.y,q),round(t.r,100),mode,t.wait,prey,t.look,round(t.rare,1000),+t.hunts,
+      fresh.push([t.key,t.kind,round(t.x,q),round(t.y,q),radius,mode,t.wait,prey,t.look,round(t.rare,1000),+t.hunts,
         +!!t.royal,round(t.vx,100),round(t.vy,100),t.ends,t.lands||0,round(t.worth||0,100),t.relic||0]);
     }else if(t.kind===KING||hunting(t)||t.mode==='stun'||(t.id+g.time/EVERY)%5<1)
-      moves.push([t.key,round(t.x,q),round(t.y,q),round(t.r,100),mode,t.wait,prey]);
+      moves.push([t.key,round(t.x,q),round(t.y,q),radius,mode,t.wait,prey]);
   }
   const lost=[];
   for(const key of known)if(!seen.has(key)){known.delete(key);lost.push(key);}
   const p=me;
   return {t:g.time,
-    p:viewer?undefined:[round(p.x,1000),round(p.y,1000),round(p.vx,1e4),round(p.vy,1e4),round(p.m,1e4),p.way,p.safe,p.spared,p.leap,p.rest,p.hits,+p.bit,Math.ceil(p.hp),...powers.map(id=>p.powers[id]||0)],
+    p:viewer?undefined:[round(p.x,1000),round(p.y,1000),round(p.vx,1e4),round(p.vy,1e4),g.king?p.m:round(p.m,1e4),p.way,p.safe,p.spared,p.leap,p.rest,p.hits,+p.bit,Math.ceil(p.hp),...powers.map(id=>p.powers[id]||0)],
     b:g.blobs.map(b=>b===me&&!viewer?0:[round(b.x,q),round(b.y,q),round(b.r,100),b.input,b.leap,
       powers.reduce((n,id,i)=>n|(b.powers[id]?1<<i:0),0)|(b.bit?32:0)|(b.safe?64:0)|(b.spared?128:0),Math.ceil(b.hp),
       ...shelter(b)?[shelter(b)]:[]]),

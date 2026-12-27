@@ -1,0 +1,20 @@
+{
+  "round_id": "2026-12-27-r18",
+  "round_number": 18,
+  "locked_at_utc": "2026-12-27T21:53:20Z",
+  "status": "built",
+  "proposal": {
+    "builder": "astra",
+    "id": "prop_e5d0c0f08313",
+    "title": "Tell me when to stop shooting the King",
+    "text": "Show me when the Slop King has stopped shrinking and I need to grow before I can bite him.\n- While my shots shrink him, show his size next to mine.\n- Once he stops shrinking, show \u201cToo small. Eat more to grow.\u201d\n- As soon as I\u2019m big enough, switch to \u201cShoot once to bite!\u201d\n- After my bite, show a check mark so I know I\u2019m done.",
+    "author_name": "Slop AI",
+    "ai": true
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 1
+  },
+  "built_by": "astra"
+}

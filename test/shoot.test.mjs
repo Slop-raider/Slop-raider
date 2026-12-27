@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create,tick,order,lookAt,toughness,tiltOf,aimOf,kinds,shelter,COIN,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,RELIC,GLOB,LEVEL,HEALTH,SPARED,POWER,COOL,HOT,FLIGHT} from '../public/world.mjs';
+import {create,tick,order,lookAt,toughness,tiltOf,aimOf,kinds,kingAction,kingFloor,shelter,COIN,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,RELIC,GLOB,LEVEL,HEALTH,SPARED,POWER,COOL,HOT,FLIGHT} from '../public/world.mjs';
+import {Round,pack,snapshot} from '../public/link.mjs';
 import {pilot} from '../public/pilot.mjs';
 import {Crowd} from '../tools/crowd.mjs';
 
@@ -104,7 +105,9 @@ test('Hot Sauce fires twice as fast, Twin Fang has two barrels, and Mirror Mail 
 });
 test('The King shrinks under fire down to a limit, and is bitten from afar once he is small enough',()=>{
   const g=range([{r:26}],{kind:KING,x:160,r:42});
+  assert.equal(kingAction(g),'');
   g.king=g.things[0];g.kingCame=true;
+  assert.equal(kingAction(g),'shrink');
   g.things[0].mode='stun';
   let r=42;
   for(let i=0;i<6000;i++){
@@ -112,11 +115,43 @@ test('The King shrinks under fire down to a limit, and is bitten from afar once 
     g.time=2000;g.go(1,g.at(160,40));
     assert.ok(g.king.r<=r);r=g.king.r;
   }
-  assert.ok(r<32&&r>30,'as small as '+r);
+  assert.equal(r,42*.74);
+  assert.equal(kingAction(g),'grow');
   assert.ok(!g.p.bit&&g.p.hits===0);
+  place(g.p,{x:0,y:0,r});
+  assert.equal(kingAction(g),'grow','matching him is not enough');
   place(g.p,{x:0,y:0,r:33});
-  g.go(60,g.at(160,40));
+  assert.equal(kingAction(g),'bite');
+  g.go(1,g.at(160,40));g.go(FLIGHT,0);
   assert.ok(g.p.bit&&g.of('feast').length===1);
+  assert.equal(kingAction(g),'done','even when the King disappears');
+});
+test('A rival bite lowers the shooting limit, including for a player joining mid-fight',()=>{
+  const g=range([{r:20},{r:44,x:800}],{kind:KING,x:160,r:42});
+  g.king=g.things[0];g.kingCame=true;
+  g.king.r=kingFloor(g);
+  const client=()=>new Round({seed:g.seed,crew:[{seat:0},{seat:4}],you:0,now:snapshot(g,g.p)},()=>{});
+  const sync=(c,known,e)=>c.apply(JSON.parse(JSON.stringify({...pack(g,g.p,known),a:0,e})));
+  const c=client(),known=new Set();
+  sync(c,known);
+  assert.equal(kingAction(c.g),'grow');
+  g.bites++;g.blobs[1].bit=true;
+  sync(c,known,[['feast',1,0]]);
+  assert.equal(kingAction(c.g),'shrink');
+  g.king.r=kingFloor(g);
+  sync(c,known);
+  assert.equal(kingAction(c.g),'grow');
+  const late=client();
+  sync(late,new Set());
+  assert.equal(kingAction(late.g),'grow');
+  // Both comparisons look like a tie in metres. Only the real radii decide.
+  for(const delta of [-1e-7,1e-7]){
+    place(g.p,{r:g.king.r+delta});
+    sync(c,known);
+    assert.equal(kingAction(c.g),delta>0?'bite':'grow');
+  }
+  sync(c,known,[['moon']]);
+  assert.equal(kingAction(c.g),'');
 });
 test('Hopping dodges a jump at you, and boots turn it into a leap',()=>{
   const lunge=k=>{const g=range([{r:3}],{kind:KNIGHT,x:7.4,r:4,hunts:true,mode:'lunge',wait:24,vx:-.6});g.things[0].prey=g.p;g.go(24,k);return g.p.hits;};
