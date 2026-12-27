@@ -117,7 +117,7 @@ class Room{
     for(const [blob,{viewers}] of this.feeds)if(viewers.delete(s)&&!viewers.size)this.feeds.delete(blob);
     s.view=null;
   }
-  emit=(type,x,p)=>{
+  emit=(type,x,p,shot)=>{
     const {g}=this;
     switch(type){
       case 'eat':{
@@ -129,6 +129,8 @@ class Room{
       case 'hurt':return this.tell('hurt',p.i,0,x.kind);
       case 'bite':return this.tell('bite',x.i,p.i);
       case 'close':case 'spared':case 'sting':return this.whisper([x,p],type,x.i,p.i);
+      // Everyone works out for themselves where shots and hunters bounce off, but not biters.
+      case 'clang':return !shot&&x.i!==undefined&&this.whisper([p],type,x.i,p.i);
       case 'splat':return this.tell('splat',x.i,p.i);
       case 'king':return this.tell('king');
       case 'moon':return this.tell('moon');

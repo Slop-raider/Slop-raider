@@ -1,5 +1,5 @@
 import {Model,noise,mix} from './voxels.mjs';
-import {COIN,SLIME,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,MOON} from './world.mjs';
+import {relics,COIN,SLIME,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,MOON} from './world.mjs';
 
 const ink='1c1530',cream='fff6cf',gold='ffcd39',white='ffffff';
 const cache=new Map();
@@ -170,18 +170,8 @@ function glob(){
   return v.cast(4);
 }
 
+// Each in its own colour, as in `relics`.
 const relicArt={
-  fang:[
-    '.......wc....wc','......wcc...wcc','.....wccb..wccb','....wccb..wccb.',
-    '...wccb..wccb..','..wccb..wccb...','y.wcb.y.wcb....','.ycb...ycb.....',
-    '..yo..y.yo..y..','.o.oyy.o.oyy...','oy..o.oy..o....','y....oy........'
-  ],
-  tap:[
-    '......cyc......','.....cywyc.....','......cyc......','...yyyyyyyyy...',
-    '..yaayyooyyyo..','..yoooyyy.ooyy.','..oooyyyyo..yo.','.........ooooo.',
-    '....c..........','...wc..........','..wccc.........','.wwccbb........',
-    '.wccbbb........','..cbbb.........','...BB..........'
-  ],
   sauce:[
     '......rrr......','.....rsssr.....','.....rrrrR.....','.....yaaao.....',
     '.....srrrR.....','....wsrrrRR....','...wsrrrrrRR...','...srooyoorr...',
@@ -201,8 +191,9 @@ const relicArt={
     '........GggGGGG','........ttttttt','........oyyyyyo'
   ]
 };
-const paints={w:'ffffed',c:'94ffff',b:'389ff5',B:'5751bd',y:'ffdc36',o:'ff9222',O:'bf4d1e',r:'ff3851',R:'ad2150',s:'ff8391',
-  k:ink,g:'aeff52',G:'3dd273',t:'15817d',a:'fff49a'};
+const {sauce,boots,mirror}=relics;
+const paints={w:'ffffed',c:'c4ebff',b:mirror.color,B:'2b5fc0',y:'ffdc36',o:'ff9222',O:'bf4d1e',r:sauce.color,R:'c23a10',s:'ffb877',
+  g:'7ff09a',G:boots.color,t:'15743f',a:'fff49a'};
 function relic(id){
   const rows=relicArt[id],v=new Model(15,rows.length,4);
   rows.forEach((row,y)=>[...row].forEach((c,x)=>{if(paints[c])v.box(x,y,0,1,1,3,paints[c]);}));
@@ -213,20 +204,6 @@ function token(id){
   const rows=relicArt[id],v=new Model(15,3,rows.length);
   rows.forEach((row,y)=>[...row].forEach((c,x)=>{if(paints[c])v.box(x,0,rows.length-1-y,1,3,1,paints[c]);}));
   return v.cast(7);
-}
-// Twin Fang blades, turned in steps so that they stay made of blocks.
-export const TURNS=32;
-function fang(turn){
-  const N=41,v=new Model(N,N,3),a=turn*2*Math.PI/TURNS,cos=Math.cos(a),sin=Math.sin(a);
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
-    const i=x-20,j=y-20,d=i*cos+j*sin+20,s=Math.abs(j*cos-i*sin);
-    let c;
-    if(d>=0&&d<6&&s<1.3)c=d<1.5?gold:'8a4a2a';
-    else if(d>=6&&d<9&&s<6)c=s>4.5?'ff9222':gold;
-    else if(d>=9&&d<40&&s<Math.min(3.4,(40-d)*.6))c=s<.8?white:j*cos-i*sin<0?'9ff6ff':'41b8f5';
-    if(c)v.box(x,y,1,1,1,c===gold?2:1,c);
-  }
-  return v.cast(20);
 }
 const letters={
   S:['.######.','########','###..###','###.....','.######.','.....###','###..###','########','.######.'],
@@ -273,8 +250,9 @@ export const CHIMNEY=[35,-63];
 // --- Made for the view through the eyes of a slop ---
 export const coatColors=[['8f3a12','f08030','ffc070'],['1c6e78','35c0c8','a0f4f0'],['31409c','5f7cf0','b4c6ff'],['5a2a94','a066ee','dcb8ff'],
   ['8a6410','eec22e','fff08a'],['5a5670','b4b2c8','f2f0ff'],['7a2c1c','c05a44','f0a088'],['14604c','2fae86','9af0cc'],
-  ['b0278a','f24db4','ff8fd2'],['c23a10','ff7a2a','ffc04a'],['3b62c0','7fd8f5','d8fbff']];
-export const PINK=8, HOTCOAT=9, MAILCOAT=10;
+  ['b0278a','f24db4','ff8fd2'],['c23a10',relics.sauce.color,'ffc04a'],['15743f',relics.boots.color,'a4f5b4'],['2b5fc0',relics.mirror.color,'c4ebff']];
+// My own slop is pink, or takes the colour of my newest relic. Rivals keep theirs and show the relic itself.
+export const PINK=8, suits={sauce:9,boots:10,mirror:11};
 // A rival, gun in hand. Its mouth tells who can bite whom, like the marks do.
 function body(coat,mood){
   const [low,mid,high]=coatColors[coat],v=new Model(28,34,19);
@@ -299,14 +277,11 @@ function crown(){
   return v.cast(8);
 }
 // What I hold in my own hand. The muzzle points along y.
-function gun(goo,twin){
+function gun(goo){
   const v=new Model(20,40,20),steel='7f97bd',dark='3d4569',lit='b9cde6',[low,mid,high]=coatColors[goo];
   v.box(6,4,6,8,18,6,speckle(dark,'47507a')).box(6,4,11,8,18,1,steel).box(7,2,7,6,2,4,steel);
-  for(const x of twin?[3,12]:[7]){
-    const w=twin?5:6;
-    v.box(x,20,6,w,17,w,speckle(steel,'8ea6cb')).box(x,20,6+w-1,w,17,1,lit).box(x-1,24,5,w+2,2,w+2,dark).box(x-1,34,5,w+2,4,w+2,gold)
-      .box(x+1,36,7,w-2,3,w-2,ink);
-  }
+  v.box(7,20,6,6,17,6,speckle(steel,'8ea6cb')).box(7,20,11,6,17,1,lit).box(6,24,5,8,2,8,dark).box(6,34,5,8,4,8,gold)
+    .box(8,36,7,4,3,4,ink);
   // The tank. You can see what is in there.
   v.box(5,6,12,10,2,6,dark).box(5,18,12,10,2,6,dark).box(6,8,12,8,10,6,(x,y,z)=>z>15?noise(x,y,z)<.3?white:high:noise(x,y,z)<.2?high:mid)
     .box(9,10,18,2,6,1,steel);
@@ -344,11 +319,10 @@ const list={
   glob:()=>['glob',glob],
   relic:id=>['relic'+id,()=>relic(id)],
   token:id=>['token'+id,()=>token(id)],
-  fang:turn=>['fang'+turn,()=>fang(turn)],
   logo:()=>['logo',logo],
   body:(coat,mood)=>['body'+coat+mood,()=>body(coat,mood)],
   crown:()=>['crown',crown],
-  gun:(goo,twin)=>['gun'+goo+!!twin,()=>gun(goo,twin)],
+  gun:goo=>['gun'+goo,()=>gun(goo)],
   tuft:(theme,look)=>['tuft'+theme+look,()=>tuft(theme,look)],
   cube:()=>['cube',cube],disc:()=>['disc',disc],shell:()=>['shell',shell]
 };
@@ -359,12 +333,12 @@ export const art=all((key,make)=>once('picture '+key,()=>once(key,make).picture(
 // A little at a time while the title is up, so nothing hitches mid-run.
 export function* warmUp(theme){
   for(let i=0;i<4;i++){yield form.coin(i);yield form.slime(i);yield form.tree(theme,i);yield form.house(i,false);yield form.tuft(theme,i);}
-  for(const goo of [PINK,HOTCOAT,MAILCOAT])for(const twin of [false,true])yield form.gun(goo,twin);
+  for(const goo of [PINK,...Object.values(suits)])yield form.gun(goo);
   for(const open of [false,true])yield form.chest(open);
   for(const step of [-1,0,1])yield form.knight(step,false);
   for(let i=0;i<8;i++)for(const mood of ['flat','teeth','scared'])yield form.body(i,mood);
   for(let i=0;i<4;i++)for(const step of [-1,0,1])yield form.house(i,true,step);
   for(let i=0;i<3;i++)for(const awake of [false,true])yield form.mountain(theme,i,awake);
   for(const id in relicArt)yield form.token(id);
-  yield form.king();yield form.moon();yield form.glob();yield form.crown();yield form.shell();yield form.fang(0);
+  yield form.king();yield form.moon();yield form.glob();yield form.crown();yield form.shell();
 }

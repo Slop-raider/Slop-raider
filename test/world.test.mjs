@@ -106,47 +106,40 @@ test('At most one hunter chases a blob at a time',()=>{
   assert.equal(events.of('spot').length,1);
   assert.equal(g.p.chased,1);
 });
-test('Relics: blades cut things down, boots leap, mail protects, mana pulls and sauce speeds up',()=>{
-  const fang=stage(3,{kind:KNIGHT,x:8,r:4.1});
-  fang.p.powers.fang=POWER;
-  assert.ok(go(fang,400).of('cut').length>=2);
-  assert.equal(fang.p.ate.knight,1);
-
-  const boots=stage(3,{kind:HOUSE,x:9,r:3.5});
-  boots.p.powers.boots=POWER;
-  const leaps=go(boots,LEAP*3,order(EAST,0,LEVEL,false,true));
-  assert.ok(leaps.of('leap').length>=1&&leaps.of('land').length===0||leaps.of('leap').length>=2);
-  assert.ok(boots.p.x>14,'over the house');
-
-  const mirror=stage(3,{kind:KNIGHT,x:12,r:5,hunts:true});
-  mirror.p.powers.mirror=POWER;
-  assert.ok(go(mirror,400).of('clang').length);
-  assert.equal(mirror.p.hits,0);
-
-  const tap=stage(3,{kind:CHEST,x:15,r:2});
-  tap.p.powers.tap=POWER;
-  go(tap,200);
-  assert.equal(tap.p.ate.chest,1);
-
+test('Three relics with one job each: sauce only shoots faster, boots only leap, mail only bounces',()=>{
   const walk=stage(3),run=stage(3);
   run.p.powers.sauce=POWER;
   go(walk,100,EAST);go(run,100,EAST);
-  assert.ok(run.p.x>walk.p.x*1.35);
+  assert.equal(run.p.x,walk.p.x,'no faster on foot');
   go(run,POWER);
   assert.deepEqual(run.p.powers,{});
+
+  const boots=stage(3,{kind:HOUSE,x:9,r:3.5},{kind:KNIGHT,x:16,r:4.1},{kind:CHEST,x:28,y:4.9,r:1.5});
+  boots.p.powers.boots=POWER;
+  assert.ok(go(boots,LEAP*3,order(EAST,0,LEVEL,false,true)).of('leap').length>=2);
+  assert.ok(boots.p.x>14,'over the house');
+  assert.deepEqual(boots.things.slice(0,3).map(t=>[t.kind,t.mode]),[[HOUSE,'idle'],[KNIGHT,'idle'],[CHEST,'idle']],'landing does nothing to anyone');
+
+  const mirror=stage(3,{kind:KNIGHT,x:12,r:5,hunts:true}),[knight]=mirror.things;
+  mirror.p.powers.mirror=POWER;
+  const heard=go(mirror,400);
+  assert.ok(heard.of('clang').length);
+  assert.deepEqual([mirror.p.hits,knight.r],[0,5],'it bounces off in one piece');
 });
-test('The first two relics are the fangs and the boots',()=>{
-  for(let seed=1;seed<9;seed++){
+test('There are three relics, with names and labels of three words at most and colours of their own',()=>{
+  assert.deepEqual(Object.keys(relics).toSorted(),['boots','mirror','sauce']);
+  for(const {name,label} of Object.values(relics))for(const words of [name,label])assert.ok(words.split(' ').length<=3,words);
+  assert.equal(new Set(Object.values(relics).map(r=>r.color)).size,3);
+  // Every three on offer are one of each, from the first one on.
+  const firsts=new Set();
+  for(let seed=1;seed<13;seed++){
     const g=create(seed),seen=[];
-    while(seen.length<2){
-      g.things=g.things.filter(t=>t.kind===RELIC);
-      tick(g,0);
-      const t=g.things.find(t=>t.kind===RELIC&&!seen.includes(t.relic));
-      if(t)seen.push(t.relic);
-    }
-    assert.deepEqual(seen.toSorted(),['boots','fang']);
-    assert.ok(relics[seen[0]]);
+    g.p.relicAt=60;
+    while(seen.length<6)tick(g,0,(type,t,p)=>{if(type==='offer'&&p===g.p){seen.push(t.relic);p.relicAt=g.time+9;}});
+    for(const three of [seen.slice(0,3),seen.slice(3)])assert.deepEqual(three.toSorted(),['boots','mirror','sauce']);
+    firsts.add(seen[0]);
   }
+  assert.equal(firsts.size,3);
 });
 test('The King arrives, can be outgrown but not whittled away, and brings down the moon',()=>{
   const g=stage(24);
@@ -154,10 +147,10 @@ test('The King arrives, can be outgrown but not whittled away, and brings down t
   assert.equal(go(g,5).of('king').length,1);
   const king=g.king;
   assert.ok(!canEat(g.p,king));
-  g.p.powers.fang=1e6;g.p.powers.mirror=1e6;
+  g.p.powers.mirror=1e6;
   king.x=g.p.x+50;king.y=g.p.y;
   go(g,900,chaser(king));
-  assert.ok(king.r>=36&&!g.p.bit);
+  assert.ok(king.r===42&&!g.p.bit);
   assert.equal(g.p.hits,0);
   Object.assign(g.p,{r:44,m:44*44});
   assert.equal(go(g,900,chaser(king)).of('feast').length,1);
@@ -191,14 +184,16 @@ test('Bigger blobs bite pieces off smaller ones, but never knock them out',()=>{
   const even=duel(5,4.8);
   even.blobs[1].x=7;
   assert.equal(go(even,120,EAST).of('bite').length,0,'nearly the same size');
-  // Mirror mail protects, and blades bite back.
+  // Mirror mail protects, and nothing lets a small one bite a big one.
   const mail=duel(5,3);
   mail.blobs[1].x=9;mail.blobs[1].powers.mirror=POWER;
   assert.equal(go(mail,60,EAST).of('bite').length,0);
-  const blades=duel(5,3);
-  blades.blobs[1].x=9;blades.blobs[1].powers.fang=POWER;
-  go(blades,60,EAST);
-  assert.ok(blades.blobs[0].hits===1&&blades.blobs[0].m<25);
+  for(const id in relics){
+    const small=duel(5,3);
+    small.blobs[1].x=9;small.blobs[1].powers[id]=POWER;
+    go(small,60,EAST);
+    assert.ok(small.blobs[0].hits===0&&small.blobs[0].m>=25,id);
+  }
 });
 test('Everyone gets one bite of the same King, and the biggest blob eats the moon',()=>{
   const g=duel(46,38,33);

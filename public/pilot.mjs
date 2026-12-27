@@ -10,7 +10,7 @@ export function pilot({pace=8,fear=1,sight=9,wobble=0,nerve=1,aim=1,random=Math.
   let looked=-999,mark=null,off=0,view=null;
   return (g,p=g.p)=>{
     const way=walk(g,p);
-    // Boots are for leaping. Others only hop out of the way of something that jumps at them.
+    // Frog Boots are for leaping. Others only hop out of the way of something that jumps at them.
     const jump=p.powers.boots?way>0:g.time%16===0&&random()<.35*fear&&g.things.some(t=>t.prey===p&&t.mode==='lunge');
     if(g.time-looked>=pace*2||g.time<looked||mark&&(mark.dead||mark.hidden>g.time||mark.hp&&shelter(mark))){
       looked=g.time;

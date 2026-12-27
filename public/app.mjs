@@ -1,4 +1,4 @@
-import {create,tick,kinds,size,kingAction,ranking,lookAt,order,aimOf,tiltOf,angleOf,KING,EYE,FLIGHT} from './world.mjs';
+import {create,tick,kinds,relics,size,kingAction,ranking,lookAt,order,aimOf,tiltOf,angleOf,KING,EYE,FLIGHT} from './world.mjs';
 import {Round} from './link.mjs';
 import {View,themeOf,kingTips} from './render.mjs';
 import {warmUp} from './models.mjs';
@@ -297,6 +297,10 @@ function effect(type,x,p=ui.g.p,s){
     case 'over':play.feast();break;
     case 'spot':
       if(ui.t-spotted>40){spotted=ui.t;play.spot();}
+      break;
+    case 'relic':
+      play.relic();
+      status.textContent=relics[x.relic].label.toLowerCase();
       break;
     default:play[type]?.();
   }

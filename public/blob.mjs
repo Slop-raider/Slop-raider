@@ -1,5 +1,5 @@
 import {PX,TOP,FRONT,rgb,noise,makeCanvas} from './voxels.mjs';
-import {coatColors} from './models.mjs';
+import {coatColors,suits} from './models.mjs';
 
 // The slop is soft, so its voxels are rebuilt for every frame.
 const W=28, D=26, TALL=17, RADIUS=10.5;
@@ -7,7 +7,7 @@ const width=W*PX, height=D*TOP+TALL*FRONT, middle=TALL*FRONT+D*TOP/2;
 const [low,mid,high,shine,ink]=['b0278a','f24db4','ff8fd2','fff0fb','2a1040'].map(rgb);
 // Everyone else gets a colour of their own.
 export const coats=coatColors.slice(0,8).map(c=>c.map(rgb));
-const hot=['c23a10','ff7a2a','ffc04a'].map(rgb),mail=['3b62c0','7fd8f5','d8fbff'].map(rgb);
+const dyed=Object.fromEntries(Object.entries(suits).map(([id,i])=>[id,coatColors[i].map(rgb)]));
 
 export class Blob{
   constructor(){
@@ -20,7 +20,7 @@ export class Blob{
   bake({t,look:[lx,ly],stretch,squash,mouth,blink,crown,white,power,coat=[low,mid,high],line=ink}){
     const {heights,image:{data}}=this;
     data.fill(0);
-    const pal=this.pal=power==='sauce'?hot:power==='mirror'?mail:coat;
+    const pal=this.pal=dyed[power]||coat;
     const H=11*(1+squash),wide=1-squash*.28;
     const long=(1+stretch*.16)*wide,thin=(1-stretch*.1)*wide;
     for(let j=0;j<D;j++)for(let i=0;i<W;i++){

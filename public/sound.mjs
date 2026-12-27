@@ -84,7 +84,6 @@ export const play={
   bump(){tone(210,330,.11,0,'sine',.12);tone(300,190,.12,.07,'sine',.08);},
   spot(){tone(520,520,.07,0,'triangle',.055);tone(690,690,.12,.09,'triangle',.055);},
   windup(){tone(150,360,.36,0,'triangle',.045);},
-  cut(){crunch(4200,.08,.22);tone(1500,700,.09,0,'triangle',.08);},
   clang(){tone(1320,1250,.3,0,'square',.05);tone(1980,1900,.25,.01,'square',.03);},
   leap(){tone(190,620,.2,0,'triangle',.18);},
   land(){tone(150,45,.18,0,'triangle',.3);crunch(500,.12,.3);},

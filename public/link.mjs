@@ -223,7 +223,7 @@ export class Round{
       p.bit=true;
       if(g.king){this.emit(type,g.king,p);if(b){g.king.dead=true;g.king=null;}}
     }else if(type==='hurt')this.emit(type,{kind:c},g.blobs[a]);
-    else if(type==='bite'||type==='close'||type==='spared'||type==='sting'||type==='splat'){
+    else if(type==='bite'||type==='close'||type==='spared'||type==='sting'||type==='clang'||type==='splat'){
       if(type==='splat')g.blobs[a].splats++;
       this.emit(type,g.blobs[a],g.blobs[b]);
     }

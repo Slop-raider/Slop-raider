@@ -36,7 +36,7 @@ test('What is shot down is eaten from afar, and only what a shot really meets',(
     assert.equal(h.shots.length,0);
   }
   // The one in front catches it, and a relic never does.
-  const wall=range([{r:1}],{kind:RELIC,relic:'fang',x:3,r:.8},{kind:HOUSE,x:9,r:3},{kind:COIN,x:14,r:.5});
+  const wall=range([{r:1}],{kind:RELIC,relic:'boots',x:3,r:.8},{kind:HOUSE,x:9,r:3},{kind:COIN,x:14,r:.5});
   wall.go(1,wall.at(14));wall.go(20,0);
   assert.deepEqual(wall.of('hit').map(e=>e[1].kind),[HOUSE]);
 });
@@ -91,11 +91,11 @@ test('The small hurt the big, only less, and whoever shoots leaves the bubble',(
   g.go(20,0);
   assert.equal(shelter(g.p),0);
 });
-test('Hot Sauce fires twice as fast, Twin Fang has two barrels, and Mirror Mail sends shots back',()=>{
+test('Hot Sauce fires twice as fast, and Mirror Mail sends shots back',()=>{
   const count=powers=>{const g=range([{r:2}]);Object.assign(g.p.powers,powers);g.go(120,g.at(30,9));return g.of('shoot').length;};
   assert.equal(count({}),120/COOL);
   assert.equal(count({sauce:POWER}),120/HOT);
-  assert.equal(count({fang:POWER}),240/COOL);
+  assert.equal(count({boots:POWER,mirror:POWER}),120/COOL);
   const g=range([{r:3},{r:3,x:20}]),[a,b]=g.blobs;
   b.powers.mirror=POWER;
   g.go(1,g.at(20,3.4));g.go(FLIGHT*2,0);
