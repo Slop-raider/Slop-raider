@@ -26,7 +26,7 @@ export function follow(track,random=Math.random){
     // It walks the trail, but it looks and shoots for itself.
     const mind=wits(g,p),along=way=>mind-walkOf(mind)+way;
     const now=Math.min(track.length-1,Math.floor(g.time/SAMPLE));
-    // Grow like the run did. A bite taken out of it is made up for slowly.
+    // Grow like the run did. What is shot off it is made up for slowly.
     const want=track[now][2]**2;
     if(p.m<want){p.m+=(want-p.m)*.004;p.r=Math.sqrt(p.m);p.top=Math.max(p.top,p.r);}
     for(const b of g.blobs)if(b!==p&&b.kind==='player'){
@@ -117,7 +117,7 @@ class Room{
     for(const [blob,{viewers}] of this.feeds)if(viewers.delete(s)&&!viewers.size)this.feeds.delete(blob);
     s.view=null;
   }
-  emit=(type,x,p,shot)=>{
+  emit=(type,x,p)=>{
     const {g}=this;
     switch(type){
       case 'eat':{
@@ -128,10 +128,8 @@ class Room{
       }
       // And from which side, in hundredths of the victim's size.
       case 'hurt':return this.tell('hurt',p.i,0,x.kind,...[x.x-p.x,x.y-p.y].map(n=>Math.round(n/p.r*100)));
-      case 'bite':return this.tell('bite',x.i,p.i);
-      case 'close':case 'spared':case 'sting':return this.whisper([x,p],type,x.i,p.i);
-      // Everyone works out for themselves where shots and hunters bounce off, but not biters.
-      case 'clang':return !shot&&x.i!==undefined&&this.whisper([p],type,x.i,p.i);
+      // Everyone works out for themselves what bounces off Mirror Mail, but not who bumps into whom.
+      case 'bump':case 'sting':return this.whisper([x,p],type,x.i,p.i);
       case 'splat':return this.tell('splat',x.i,p.i);
       case 'scream':return this.tell('ran',x.key,p.i);
       case 'king':return this.tell('king');

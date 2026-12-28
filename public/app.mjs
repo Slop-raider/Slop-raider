@@ -247,14 +247,9 @@ function effect(type,x,p=ui.g.p,s){
     if(ui.mode==='play'){play.tap();status.textContent=p.name+' joined';}
     return;
   }
-  const words=view.effect(type,x,g,p,s);
+  view.effect(type,x,g,p,s);
   if(ui.mode==='title'||ui.mode==='wait')return;
   const buzz=n=>{try {navigator.vibrate?.(n);}catch{}};
-  if(type==='bite'){
-    if(x===g.p){play.bite(1);ui.hold=2;buzz(12);}
-    else if(mine){play.hurt();buzz(40);status.textContent=x.name+' bit you';}
-    return;
-  }
   switch(type){
     case 'shoot':return play.shoot(mine?1:.3*loud(p),!!p.powers.sauce);
     case 'hit':if(mine)play.hit();return;
@@ -269,15 +264,13 @@ function effect(type,x,p=ui.g.p,s){
       if(s&&x===g.p)play.hit();
       if(mine&&!(s&&g.guest)){play.sting();ui.hold=0;buzz(20);}
       return;
+    // Just a nudge, whoever it is.
+    case 'bump':if(mine||x===g.p){play.bump();buzz(8);}return;
     case 'splat':
       if(x===g.p){play.splat(1);buzz(30);status.textContent='You splatted '+p.name;}
       else if(mine){play.hurt();buzz(80);status.textContent=x.name+' splatted you';}
       else play.splat(.4*loud(p));
       return;
-  }
-  if(type==='close'||type==='spared'){
-    if(words){play.bump();buzz(8);status.textContent=type==='close'?'Too close in size':'Still safe';}
-    return;
   }
   if(!mine){
     if(type==='feast'||type==='over')play.feast();

@@ -53,7 +53,7 @@ export const worn=p=>Object.keys(p.powers).sort((a,b)=>p.powers[b]-p.powers[a]);
 export const KINGTIME=[95*60,130*60];
 export const MOONFALL=180*60, FALL=270;
 export const LEAP=36, PAUSE=13;
-export const SEATS=8, BITE=1.12; // A blob must be this much bigger to bite another.
+export const SEATS=8;
 export const SPEED=.088;
 const SMALLEST=.92;
 // How far a blob can see, in its own radii. Beyond that there is only haze.
@@ -79,16 +79,11 @@ export function kingAction(g){
   if(canEat(g.p,g.king))return 'bite';
   return g.king.r<=kingFloor(g)?'grow':'shrink';
 }
-export const canBite=(a,b)=>a.r>b.r*BITE&&!b.safe&&!b.spared;
-export const SPARED=660; // How long other blobs leave a bitten one alone.
-// For how many more ticks nobody can bite this blob.
+export const SPARED=660; // How long nobody can shoot a blob that was just shot empty.
+// For how many more ticks shots bounce off this blob.
 export const shelter=p=>Math.max(p.safe,p.spared);
 // How many shots it takes. Food needs two at most, and what is bigger than the shooter a lot more.
 export const toughness=(p,t)=>{const k=t.r/p.r;return t.mode==='flop'&&k<1?1:Math.max(1,k<1?2.2*k*k:4*k*k*k);};
-// How a rival looks to me: 'teeth' can bite me, 'scared' I can bite and 'flat' is too close
-// in size. Nothing when only a bubble or mirror mail is in the way: those show by themselves.
-export const face=(p,b)=>canBite(b,p)&&!p.powers.mirror?'teeth':canBite(p,b)&&!b.powers.mirror?'scared':
-  p.r<=b.r*BITE&&b.r<=p.r*BITE?'flat':'';
 // Things thin out and vanish as a blob outgrows them.
 export const plenty=(p,k)=>Math.max(0,Math.min(1,(kinds[k].r/p.r-.16)/.24));
 // Crumbs don't matter to a giant, and are left for the small ones.
@@ -305,7 +300,7 @@ const KINGLY=.86;
 // Being behind brings relics sooner: down to half the wait.
 const luck=(g,p)=>.4+.6*Math.min(1,p.r/biggest(g.blobs).r);
 
-// Bites knock pieces off. Most of them can be gobbled back up.
+// Hits knock pieces off. Most of them can be gobbled back up.
 function shed(g,p,loss,share,dx,dy){
   loss=Math.max(0,Math.min(loss,p.m-SMALLEST*SMALLEST));
   p.vx=dx*p.r*.24;
@@ -328,50 +323,35 @@ function hurt(g,p,t,dx,dy,emit){
   t.mode='tired';t.wait=130;t.rest=280;
   emit('hurt',t,p);
 }
-const pairOf=(a,b)=>Math.min(a.i,b.i)*SEATS+Math.max(a.i,b.i);
-// No bite, but a soft bounce for both, each in its own size. `why` is 'close' or 'spared'.
-function bump(g,a,b,dx,dy,why,emit){
-  const pair=pairOf(a,b);
-  if(g.time<(g.bumps.get(pair)||0)||(a.vx-b.vx)*dx+(a.vy-b.vy)*dy<=0)return;
-  g.bumps.set(pair,g.time+40);
-  // A giant hardly notices a small one.
-  const back=(Math.max(0,a.vx*dx+a.vy*dy)+a.r*.07)*Math.min(1,1.6*b.r/a.r),away=Math.max(0,-b.vx*dx-b.vy*dy)+b.r*.07;
-  a.vx-=dx*back;a.vy-=dy*back;
-  b.vx+=dx*away;b.vy+=dy*away;
-  emit(why,a,b);
-}
-// Bigger blobs bite smaller ones, who are then left alone for a while.
+// Rivals only bounce off each other, whatever their size. It costs nothing.
 function clash(g,emit){
   const {blobs}=g;
   for(let i=0;i<blobs.length;i++)for(let j=i+1;j<blobs.length;j++){
-    const a=blobs[i].r>=blobs[j].r?blobs[i]:blobs[j],b=a===blobs[i]?blobs[j]:blobs[i];
+    const a=blobs[i],b=blobs[j],both=a.r+b.r,touch=both*.8;
     let dx=b.x-a.x,dy=b.y-a.y;
-    const reach=a.r+b.r*2.7;
-    if(dx>reach||dx<-reach||dy>reach||dy<-reach||a.leap||b.leap)continue;
-    const dist=length(dx,dy)||1e-9;
-    dx/=dist;dy/=dist;
-    const reached=dist<a.r*.9+b.r*.55;
-    if(reached&&canBite(a,b)){
-      if(b.powers.mirror){
-        a.vx=-dx*a.r*.32;a.vy=-dy*a.r*.32;
-        b.spared=40;
-        emit('clang',a,b);
-        continue;
-      }
-      const loss=shed(g,b,b.m*.12,.5,dx,dy);
-      b.safe=180;b.spared=SPARED;b.hits++;
-      // Time to get apart before the next bump.
-      g.bumps.set(pairOf(a,b),g.time+60);
-      emit('bite',a,b);
-      grow(a,loss*.35,emit);
-    }else if(a.r>b.r*BITE){
-      if(reached)bump(g,a,b,dx,dy,'spared',emit);
-    }else if(dist<(a.r+b.r)*.8){
-      bump(g,a,b,dx,dy,'close',emit);
-      const push=((a.r+b.r)*.8-dist)*.15;
-      a.x-=dx*push;a.y-=dy*push;b.x+=dx*push;b.y+=dy*push;
-    }
+    if(dx>touch||dx<-touch||dy>touch||dy<-touch||a.leap||b.leap)continue;
+    const dist=length(dx,dy);
+    if(dist>=touch)continue;
+    // In the very same spot any way out is fine.
+    if(dist){dx/=dist;dy/=dist;}else dx=1;
+    bump(g,a,b,dx,dy,emit);
+    // Ease them apart. The smaller one gives way.
+    const push=(touch-dist)*.3/both;
+    a.x-=dx*push*b.r;a.y-=dy*push*b.r;b.x+=dx*push*a.r;b.y+=dy*push*a.r;
   }
+}
+// A soft push for both, each in its own size, but not all the time for the same two.
+function bump(g,a,b,dx,dy,emit){
+  const pair=a.i*SEATS+b.i;
+  if(g.time<(g.bumps.get(pair)||0)||(a.vx-b.vx)*dx+(a.vy-b.vy)*dy<=0)return;
+  g.bumps.set(pair,g.time+40);
+  // A giant hardly notices a small one.
+  const back=(p,o,x,y)=>{
+    const v=(Math.max(0,p.vx*x+p.vy*y)+p.r*.07)*Math.min(1,1.6*o.r/p.r);
+    p.vx-=x*v;p.vy-=y*v;
+  };
+  back(a,b,dx,dy);back(b,a,-dx,-dy);
+  emit('bump',a,b);
 }
 function wander(g,t,v){
   if(t.wait<=0){
@@ -694,6 +674,8 @@ function strike(g,s,t,emit){
 }
 // How fast shots wear the King down, and how far.
 const WHITTLE=.0038, LEAST=.74;
+// How much of what a splat knocks off goes straight to the shooter.
+export const SPOILS=1;
 // A shot hits a blob. That takes health, and only an empty one costs slop.
 function sting(g,s,b,emit){
   const p=s.by;
@@ -715,7 +697,7 @@ function sting(g,s,b,emit){
   b.hp=HEALTH;b.safe=180;b.spared=SPARED;b.hits++;
   p.splats++;
   emit('splat',p,b);
-  grow(p,loss*.35,emit);
+  grow(p,loss*SPOILS,emit);
 }
 
 // One tick of one blob: it moves, shoots, eats and bumps into things.

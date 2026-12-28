@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create,tick,order,lookAt,toughness,tiltOf,aimOf,kinds,kingAction,kingFloor,shelter,COIN,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,RELIC,GLOB,LEVEL,HEALTH,SPARED,POWER,COOL,HOT,FLIGHT} from '../public/world.mjs';
+import {create,tick,order,lookAt,toughness,tiltOf,aimOf,kinds,kingAction,kingFloor,shelter,COIN,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,RELIC,GLOB,LEVEL,HEALTH,SPARED,SPOILS,POWER,COOL,HOT,FLIGHT} from '../public/world.mjs';
 import {Round,pack,snapshot} from '../public/link.mjs';
 import {pilot} from '../public/pilot.mjs';
 import {Crowd} from '../tools/crowd.mjs';
@@ -61,7 +61,8 @@ test('Twelve good hits splat a rival: it loses slop, wears a bubble, and is neve
   while(!g.of('splat').length&&n++<300)g.go(1,g.at(20,3));
   assert.equal(g.of('sting').length,12);
   assert.deepEqual(g.of('splat').map(e=>[e[1],e[2]]),[[a,b]]);
-  assert.ok(b.m<9&&b.m>9*.8&&a.m>9);
+  // What the rival loses is what the shooter gets, and the pieces are for whoever comes first.
+  assert.ok(b.m<9&&b.m>9*.8&&Math.abs(a.m-9-(9-b.m)*SPOILS)<1e-9);
   assert.deepEqual([a.splats,b.hits,b.hp],[1,1,HEALTH]);
   assert.ok(shelter(b)>SPARED-3&&g.things.some(t=>t.kind===GLOB));
   // Shots don't get through a bubble.

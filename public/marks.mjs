@@ -1,57 +1,6 @@
 import {makeCanvas} from './voxels.mjs';
 
-// Who can bite whom, told by shape first and by colour second: horned, round or square.
-// `#` is the colour of the mark, `o` is dark, `w` is white and `~` is a drop of sweat.
-const faces={
-  teeth:[
-    '#...........#',
-    '##.........##',
-    '#############',
-    '#oo#######oo#',
-    '##oo#####oo##',
-    '#############',
-    '#wwwowwwowww#',
-    '#owooowooowo#',
-    '#ooowooowooo#',
-    '#oowwwowwwoo#',
-    '.###########.'],
-  scared:[
-    '...#######..~',
-    '..#########~~',
-    '.#wwo###oww~~',
-    '##www###www##',
-    '##www###www##',
-    '#############',
-    '#############',
-    '#####ooo#####',
-    '.####ooo####.',
-    '..###ooo###..',
-    '...#######...'],
-  flat:[
-    '#############',
-    '#############',
-    '###oo###oo###',
-    '###oo###oo###',
-    '###oo###oo###',
-    '#############',
-    '#############',
-    '##ooooooooo##',
-    '##ooooooooo##',
-    '#############',
-    '#############']
-};
-const ink='#1c1530',colors={'#':'',o:ink,w:'#ffffff','~':'#7fd8f5'},baked=new Map();
-export function mark(kind,color){
-  if(!baked.has(kind)){
-    const c=makeCanvas(15,14),ctx=c.getContext('2d'),dots=[];
-    faces[kind].forEach((row,y)=>[...row].forEach((l,x)=>{if(l!=='.')dots.push([x+1,y+1,colors[l]||color]);}));
-    ctx.fillStyle=ink;
-    for(const [x,y] of dots)ctx.fillRect(x-1,y-1,3,4);
-    for(const [x,y,c] of dots){ctx.fillStyle=c;ctx.fillRect(x,y,1,1);}
-    baked.set(kind,c);
-  }
-  return baked.get(kind);
-}
+const ink='#1c1530';
 // A soap bubble in coarse pixels, like the slop itself. One picture in all sizes.
 const N=30;
 let soap;

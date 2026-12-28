@@ -121,10 +121,9 @@ test('The arrow grows, flashes, sounds once and goes, and a hit leaves slop on t
   assert.deepEqual(view.splashes.map(s=>s.side),['behind']);
   page.draw(100);
   assert.equal(view.splashes.length,0);
-  // A bite counts as well.
+  // It lands on the side that it came from.
   for(const [angle,side] of [[1.5,'right'],[-1.5,'left'],[0,'ahead']]){
-    const [,b]=g.blobs;
-    view.effect('bite',{...b,x:g.p.x+Math.cos(ui.yaw+angle)*20,y:g.p.y+Math.sin(ui.yaw+angle)*20},g,g.p);
+    view.effect('hurt',{kind:KNIGHT,x:g.p.x+Math.cos(ui.yaw+angle)*20,y:g.p.y+Math.sin(ui.yaw+angle)*20},g,g.p);
     assert.equal(view.splashes.at(-1).side,side);
     page.draw(3);
   }

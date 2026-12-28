@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {relics,POWER,RELIC} from '../public/world.mjs';
+import {relics,order,tiltOf,HEALTH,POWER,RELIC} from '../public/world.mjs';
 import {coatColors,suits,form} from '../public/models.mjs';
 import {Crowd} from '../tools/crowd.mjs';
 import {open} from '../tools/browser.mjs';
@@ -39,7 +39,7 @@ test('A relic has one shape and one colour in the world, on the radar, by a name
     }
   }
 });
-test('Over the line: every relic arrives as itself, and a bite that bounces off is heard',()=>{
+test('Over the line: every relic arrives as itself, and a shot that bounces off is heard',()=>{
   const c=new Crowd(),[a,b]=['a','b'].map(id=>c.person(id));
   a.play();b.play();c.run(300);
   const {g}=a.session.room,[p,q]=[a,b].map(me=>me.session.blob);
@@ -53,9 +53,11 @@ test('Over the line: every relic arrives as itself, and a bite that bounces off 
     assert.deepEqual(Object.keys(a.round.g.blobs[q.i].powers),[id]);
   }
   const heard=[],{emit}=b.round;
-  b.round.emit=(type,...rest)=>{heard.push(type);emit(type,...rest);};
-  q.powers={mirror:POWER};place(q,9,3);a.steer=()=>1;
+  b.round.emit=(type,x,who,s)=>{heard.push(type+(who?.i??''));emit(type,x,who,s);};
+  q.powers={mirror:POWER};place(q,20,3);a.steer=()=>order(0,0,tiltOf(Math.atan2(2-1.15*5,20)),true);
   c.run(2000);
-  assert.ok(heard.includes('clang')&&!heard.includes('bite'),heard.join());
+  assert.ok(heard.includes('clang'+q.i)&&!heard.includes('sting'+q.i),heard.join());
+  assert.ok(p.hp<HEALTH,'and it comes home');
+  assert.equal(q.hp,HEALTH);
   assert.equal(q.hits,0);
 });

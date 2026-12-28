@@ -275,20 +275,15 @@ export const coatColors=[['8f3a12','f08030','ffc070'],['1c6e78','35c0c8','a0f4f0
   ['b0278a','f24db4','ff8fd2'],['c23a10',relics.sauce.color,'ffc04a'],['15743f',relics.boots.color,'a4f5b4'],['2b5fc0',relics.mirror.color,'c4ebff']];
 // My own slop is pink, or takes the colour of my newest relic. Rivals keep theirs and show the relic itself.
 export const PINK=8, suits={sauce:9,boots:10,mirror:11};
-// A rival, gun in hand. Its mouth tells who can bite whom, like the marks do.
-function body(coat,mood){
+// A rival, gun in hand.
+function body(coat){
   const [low,mid,high]=coatColors[coat],v=new Model(28,34,19);
   v.ball(14,13,0,13.4,12.4,3,low).ball(14,13,1,11.6,10.6,15.5,(x,y,z)=>z<3?low:z>13?high:noise(x>>1,y>>1,z>>1)<.1?high:mid)
     .ball(9,8,14,2.6,2.2,2.2,'fff0fb');
   for(const x of [7,15]){
     v.box(x,20,6,6,4,8,ink).box(x+1,23,7,4,2,6,white).box(x+2,24,8,2,2,3,ink).box(x+2,25,10,1,1,1,white);
-    if(mood==='teeth')v.box(x-(x===7?0:1),21,13,7,5,1,low);
   }
-  if(mood==='teeth'){
-    v.box(8,20,1,12,4,4,ink);
-    for(let x=9;x<19;x+=3)v.box(x,23,4,2,2,1,white).box(x+1,23,1,1,2,1,white);
-  }else if(mood==='scared')v.box(12,21,2,4,3,3,ink);
-  else v.box(10,21,3,8,3,1,ink);
+  v.box(10,21,3,8,3,1,ink);
   // Its right hand is on the left when it looks at you.
   return v.box(1,14,5,4,14,4,'3d4569').box(0,17,8,5,6,4,'ff5fbd').box(1,28,5,4,3,4,gold).box(2,30,6,2,2,2,ink).ball(4,15,6,3.4,3.4,3.4,mid).cast(11.6,13);
 }
@@ -344,7 +339,7 @@ const list={
   relic:id=>['relic'+id,()=>relic(id)],
   token:id=>['token'+id,()=>token(id)],
   logo:()=>['logo',logo],
-  body:(coat,mood)=>['body'+coat+mood,()=>body(coat,mood)],
+  body:coat=>['body'+coat,()=>body(coat)],
   crown:()=>['crown',crown],
   gun:goo=>['gun'+goo,()=>gun(goo)],
   tuft:(theme,look)=>['tuft'+theme+look,()=>tuft(theme,look)],
@@ -360,7 +355,7 @@ export function* warmUp(theme){
   for(const goo of [PINK,...Object.values(suits)])yield form.gun(goo);
   for(const open of [false,true])yield form.chest(open);
   for(const step of [-1,0,1]){yield form.knight(step,false);yield form.runner(step,false);yield form.runner(step,true);yield form.flop(step);}
-  for(let i=0;i<8;i++)for(const mood of ['flat','teeth','scared'])yield form.body(i,mood);
+  for(let i=0;i<8;i++)yield form.body(i);
   for(let i=0;i<4;i++)for(const step of [-1,0,1])yield form.house(i,true,step);
   for(let i=0;i<3;i++)for(const awake of [false,true])yield form.mountain(theme,i,awake);
   for(const id in relicArt)yield form.token(id);

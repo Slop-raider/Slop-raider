@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {HEALTH} from '../public/world.mjs';
 import {Crowd,dice} from '../tools/crowd.mjs';
 
 test('Earlier runs of real players fill empty spots, follow their trail and react',()=>{
@@ -25,13 +26,15 @@ test('Earlier runs of real players fill empty spots, follow their trail and reac
     if(run.track.slice(0,next.g.time/12+40).some(([x,y])=>Math.hypot(x-ghost.x,y-ghost.y)<8*ghost.r))near++;
   });
   assert.ok(near/n>.6,near+' of '+n+' seconds near its trail');
-  // It takes notice of a player who comes close: a small one is worth a detour.
+  // It takes notice of a player who comes close, and shoots.
   const human=quiet.session.blob;
   Object.assign(ghost,{r:6,m:36,spared:0});
-  Object.assign(human,{x:ghost.x+14,y:ghost.y,r:4,m:16,safe:0,spared:0});
+  Object.assign(human,{x:ghost.x+14,y:ghost.y,r:4,m:16,safe:0,spared:0,hp:HEALTH});
   next.g.things=next.g.things.filter(t=>t.kind>2);
   quiet.round=null;
-  const gap=()=>Math.hypot(human.x-ghost.x,human.y-ghost.y),{hits}=human;
-  c.run(4000,()=>human.hits===hits);
-  assert.ok(human.hits>hits||gap()<14,'it reacts');
+  let least=HEALTH;
+  const {emit}=next,by=new Set();
+  next.emit=(type,x,p,s)=>{if(type==='sting'&&p===human)by.add(x);emit(type,x,p,s);};
+  c.run(6000,()=>{least=Math.min(least,human.hp);return !by.has(ghost);});
+  assert.ok(by.has(ghost)&&least<HEALTH,'it reacts');
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create,tick,validInput,order,aimOf,tiltOf,angleOf,slopeOf,lookAt,toughness,LIMIT,TILTS,LEVEL,HEALTH,SPARED,heading,canEat,canBite,ranking,kinds,relics,DIRS,LEAP,POWER,MOONFALL,SEATS,WIDE,TALL,
+import {create,tick,validInput,order,aimOf,tiltOf,angleOf,slopeOf,lookAt,toughness,LIMIT,TILTS,LEVEL,HEALTH,SPARED,heading,canEat,ranking,kinds,relics,DIRS,LEAP,POWER,MOONFALL,SEATS,WIDE,TALL,
   COIN,SLIME,CHEST,KNIGHT,HOUSE,KING,MOON,RELIC,GLOB} from '../public/world.mjs';
 import {pilot,computers,temper} from '../public/pilot.mjs';
 
@@ -169,30 +169,12 @@ function duel(...sizes){
   });
   return g;
 }
-test('Bigger blobs bite pieces off smaller ones, but never knock them out',()=>{
-  const g=duel(5,3),[a,b]=g.blobs;
-  b.x=9;
-  const events=go(g,60,chaser(b));
-  assert.equal(events.of('bite').length,1);
-  assert.ok(b.m<9&&b.m>9*.8&&a.m>25);
-  assert.equal(g.things.filter(t=>t.kind===GLOB).length+events.of('eat').length,7);
-  assert.ok(!canBite(a,b),'left alone for a while');
-  // Even a whole round of it leaves something to grow from.
-  g.time=0;
-  for(let i=0;i<9000;i++)tick(g,chaser(b)(g));
-  assert.ok(b.hits>8&&b.r>=.9);
-  const even=duel(5,4.8);
-  even.blobs[1].x=7;
-  assert.equal(go(even,120,EAST).of('bite').length,0,'nearly the same size');
-  // Mirror mail protects, and nothing lets a small one bite a big one.
-  const mail=duel(5,3);
-  mail.blobs[1].x=9;mail.blobs[1].powers.mirror=POWER;
-  assert.equal(go(mail,60,EAST).of('bite').length,0);
-  for(const id in relics){
-    const small=duel(5,3);
-    small.blobs[1].x=9;small.blobs[1].powers[id]=POWER;
-    go(small,60,EAST);
-    assert.ok(small.blobs[0].hits===0&&small.blobs[0].m>=25,id);
+test('Touching a rival never costs or feeds anybody, whatever their size and powers',()=>{
+  for(const id of ['',...Object.keys(relics)]){
+    const g=duel(5,3),[a,b]=g.blobs;
+    b.x=9;
+    for(let i=0;i<1200;i++){if(id)b.powers[id]=POWER;tick(g,chaser(b)(g));g.things=[];}
+    assert.deepEqual([a.m,b.m,a.hits,b.hits,b.spared],[25,9,0,0,0],id);
   }
 });
 test('Everyone gets one bite of the same King, and the biggest blob eats the moon',()=>{

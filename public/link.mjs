@@ -234,7 +234,7 @@ export class Round{
       const p=g.blobs[a];
       this.emit(type,dx===undefined?{kind:c}:{kind:c,x:p.x+dx/100*p.r,y:p.y+dy/100*p.r},p);
     }
-    else if(type==='bite'||type==='close'||type==='spared'||type==='sting'||type==='clang'||type==='splat'){
+    else if(type==='bump'||type==='sting'||type==='splat'){
       if(type==='splat')g.blobs[a].splats++;
       this.emit(type,g.blobs[a],g.blobs[b]);
     }

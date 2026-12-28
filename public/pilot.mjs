@@ -1,12 +1,12 @@
-import {DIRS,RELIC,GLOB,KING,BITE,EYE,COOL,FLIGHT,STING,canEat,canBite,minds,meal,heading,hunting,shelter,toughness,order,walkOf,aimOf,tiltOf,angleOf} from './world.mjs';
+import {DIRS,RELIC,GLOB,KING,EYE,COOL,FLIGHT,STING,SPOILS,canEat,minds,meal,heading,hunting,shelter,toughness,order,walkOf,aimOf,tiltOf,angleOf} from './world.mjs';
 
 const STEP=DIRS/64; // It walks in 64 directions, and looks in all of them.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 // Steers by itself: the computer blobs, the title screen and the tests. It only sees
-// what is on screen, and looks up once every `pace` ticks. `nerve` is its taste for rivals
+// what is on screen, and looks up once every `pace` ticks. `nerve` is its taste for shooting rivals
 // and `aim`, up to 1, is how steady it holds the gun. An `aim` of 0 never shoots.
 export function pilot({pace=8,fear=1,sight=9,wobble=0,nerve=1,aim=1,random=Math.random}={}){
-  const walk=walker({pace,fear,sight,wobble,nerve,random});
+  const walk=walker({pace,fear,sight,wobble,random});
   let looked=-999,mark=null,off=0,view=null;
   return (g,p=g.p)=>{
     const way=walk(g,p);
@@ -48,11 +48,11 @@ function target(g,p,nerve,view){
   }
   for(const b of g.blobs)if(b!==p&&!shelter(b)&&!b.powers.mirror){
     const shots=b.hp/(STING*clamp(p.r/b.r,.5,1.5));
-    look(b,nerve*(b.m*.035+(canBite(b,p)?p.m*.08:0)),shots,8.5);
+    look(b,nerve*b.m*.12*SPOILS,shots,8.5);
   }
   return mark;
 }
-function walker({pace,fear,sight,wobble,nerve,random}){
+function walker({pace,fear,sight,wobble,random}){
   let way=0,last=-99,since=0,x0=0,y0=0,detour=0;
   return (g,p=g.p)=>{
     if(g.time-last<pace&&g.time>last)return way;
@@ -77,15 +77,6 @@ function walker({pace,fear,sight,wobble,nerve,random}){
         if(score>best){best=score;target=[dx/d,dy/d];}
       }else if(t.hunts&&!(t.kind===KING&&p.bit)&&d<t.r+p.r*(hunting(t)?4:2.3)*fear)flee.push([dx/d,dy/d,(t.r+p.r*4)/d]);
       else if((!t.hunts||t.kind===KING)&&d<t.r+p.r*1.3)flee.push([dx/d,dy/d,.5]);
-    }
-    for(const b of g.blobs){
-      if(b===p)continue;
-      const dx=b.x-p.x,dy=b.y-p.y,d=Math.sqrt(dx*dx+dy*dy)||1e-9;
-      if(canBite(p,b)){
-        // A chase is only worth it when the snack is close.
-        const score=nerve*b.m*.09/(d+p.r*1.2);
-        if(d<3*p.r+b.r&&score>best){best=score;target=[dx/d,dy/d];}
-      }else if(b.r>p.r*BITE&&!p.spared&&d<b.r*1.6+p.r*3*fear)flee.push([dx/d,dy/d,(b.r+p.r*3)/d]);
     }
     if(!target)target=heading[p.way];
     let top=-1e9;

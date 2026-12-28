@@ -1,4 +1,4 @@
-import {scan,kinds,relics,worn,size,canEat,kingAction,face,shelter,minds,plenty,hunting,ranking,heading,toughness,SPEED,SPARED,POWER,MOONFALL,FALL,HEALTH,EYE,FLIGHT,
+import {scan,kinds,relics,worn,size,canEat,kingAction,shelter,minds,plenty,hunting,ranking,heading,toughness,SPEED,SPARED,POWER,MOONFALL,FALL,HEALTH,EYE,FLIGHT,
   angleOf,slopeOf,COIN,SLIME,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,MOON,RELIC,GLOB} from './world.mjs';
 import {Scene,color as light} from './scene.mjs';
 import {Blob,coats} from './blob.mjs';
@@ -6,7 +6,7 @@ import {Belly,depth,height} from './belly.mjs';
 import {art,form,CHIMNEY,PINK,suits} from './models.mjs';
 import {stamp,noise} from './voxels.mjs';
 import {text,measure} from './text.mjs';
-import {mark,bubble,splash} from './marks.mjs';
+import {bubble,splash} from './marks.mjs';
 import {threat,where} from './warn.mjs';
 
 const ink='#1c1530',cream='#fff6cf',gold='#ffcd39',pink='#ff8fd2',lime='#c8ff5a',red='#ff2a3c',rose='#ff8f9c',aqua='#9fe8ff';
@@ -16,10 +16,8 @@ const crumbs={
   [MOUNTAIN]:['8c93a8','6b7089','ffffff'],[KING]:['d92a52','ff5f74','ffcd39'],[MOON]:['f5f1e4','b9b7cc','ffffff'],
   [GLOB]:['ff5fbd','ff9ad5'],[RELIC]:['ffffff','ffe04a','46f0ff']
 };
-// Red can bite me and green is a snack, as with everything else.
-const moods={teeth:red,scared:lime,flat:cream,'':cream};
 export const kingTips={shrink:'Shoot to shrink!',grow:'Too small. Eat more to grow.',bite:'Shoot once to bite!',done:'King bitten!'};
-const MARKS=3; // More faces would fill a phone.
+const CLOSE=3; // How many rivals show more than a name. More would fill a phone.
 const tags={computer:'BOT',replay:'REPLAY'};
 const nth=n=>n+(['ST','ND','RD'][n-1]||'TH');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -94,7 +92,7 @@ export class View{
       s??=x;
       this.splat(s.x,s.y,Math.max(s.z,0),s.r,type==='splash'?this.goo(s.by):['9fe8ff','ffffff'],type==='splash'?4:7);
       if(type==='splash'&&this.near(s.x,s.y,g))this.decal(s.x,s.y,s.r*2.2,this.goo(s.by)[0]);
-      if(type==='block'&&x===p)return this.why('STILL SAFE',who.x,who.y,who.z+who.r*1.7);
+      if(type==='block'&&x===p)this.still(who);
       return;
     }
     if(type==='hit'){
@@ -144,22 +142,9 @@ export class View{
       if(out)this.burp(who,out);
       if(type==='gulp')return;
     }
-    if(type==='bite'){
-      this.burst({x:who.x,y:who.y,r:who.r,kind:GLOB},12,who.r*.08,this.goo(who));
-      if(x===p){
-        this.bounce+=.2;this.mouth=1;
-        this.pop('GULP!',who.x,who.y,lime,who.r*1.5);
-      }else if(who===p){
-        this.shake=.45;this.white=7;this.bounce-=.25;
-        this.stings.push({x:x.x,y:x.y,age:0});this.slosh(x,p,this.goo(x));
-        this.pop('OUCH, '+x.name+'!',0,0,red,null);
-      }
+    if(type==='bump'){
+      if(x===p||who===p)this.bounce-=.14;
       return;
-    }
-    if(type==='close'||type==='spared'){
-      if(x!==p&&who!==p)return;
-      this.bounce-=.14;
-      return this.why(type==='close'?'TOO CLOSE IN SIZE':'STILL SAFE');
     }
     if(type==='feast'){
       this.burst(x,30,x.r*.12);
@@ -210,12 +195,11 @@ export class View{
     }else if(type==='king'){this.shake=.45;this.banner={head:'THE SLOP KING',line:'ONE BITE EACH',sprite:art.king(),age:0};}
     else if(type==='moon')this.banner={head:'THE MOON FALLS',line:'THE BIGGEST BLOB EATS IT',sprite:art.moon(),age:0};
   }
-  // Say why there was no bite, but not all the time. Returns the words.
-  why(words,x=0,y=0,z=null){
+  // Say why a shot did nothing, but not all the time.
+  still(b){
     if(this.t-this.toldWhy<80)return;
     this.toldWhy=this.t;
-    this.pop(words,x,y,words==='STILL SAFE'?aqua:cream,z);
-    return words;
+    this.pop('STILL SAFE',b.x,b.y,aqua,b.z+b.r*1.7);
   }
   // Slop on the glass, on the side that the hit came from.
   slosh(from,p,colors){
@@ -441,12 +425,11 @@ export class View{
     }
   }
   rival(g,b){
-    const {scene}=this,o=this.others[b.i],look=g.over||b===g.p?'':face(g.p,b),left=g.over?0:shelter(b),r=b.r,front=this.facing(b);
-    const coat=b===g.p?PINK:b.i,mood=look==='teeth'||look==='scared'?look:'flat';
+    const {scene}=this,o=this.others[b.i],left=g.over?0:shelter(b),r=b.r,front=this.facing(b);
+    const coat=b===g.p?PINK:b.i;
     const beat=this.t*.2+b.i*2,pace=Math.min(1,Math.hypot(b.vx,b.vy)/(r*.1)),swell=b===g.p?this.spring:o.swell;
     const sq=1+swell+.05*Math.sin(beat*(1+pace))*(1+pace)+(b.leap?.12:0),lean=[b.vx/r*1.6,b.vy/r*1.6];
-    const line=look==='teeth'||look==='scared'?this.dot*.6:0;
-    if(!(b.safe&&!left&&this.t%8<3))scene.put(form.body(coat,mood),b.x,b.y,b.z,r/11.6,{face:front,tall:sq,wide:2-sq,lean,line,edge:look==='teeth'?lit.red:lit.lime,
+    if(!(b.safe&&!left&&this.t%8<3))scene.put(form.body(coat),b.x,b.y,b.z,r/11.6,{face:front,tall:sq,wide:2-sq,lean,
       tint:this.cut.get(b)>this.t?lit.white:undefined,strength:.75,haze:.7});
     this.shadow(b.x+r*.1,b.y+r*.1,r*(b.leap?.8:1.1),b.leap?.2:.32);
     const top=b.z+r*1.36*sq;
@@ -466,7 +449,7 @@ export class View{
       const size=1.12+.55*Math.min(1,left/SPARED);
       if(!(left<90&&this.t%10<4))scene.put(form.shell(),b.x,b.y,b.z+r*(.62-size),r*size/13,{layer:'soap',alpha:-.95,tint:lit.soap,haze:.5});
     }
-    if(b!==g.p&&!g.over)this.labels.push([b,top+(left?r*.5:0),moods[look],look]);
+    if(b!==g.p&&!g.over)this.labels.push([b,top+(left?r*.5:0)]);
   }
   shot(s,g){
     const p=g.p,flown=FLIGHT-s.left+1,[c,l]=this.goo(s.by),mine=s.by===p&&!g.over;
@@ -625,8 +608,8 @@ export class View{
     const t=sight?.hit,b=sight?.blob;
     let color=cream,name='',part=0,hard='';
     if(b){
-      const look=face(p,t),left=shelter(t);
-      color=left?aqua:moods[look];name=t.name;part=t.hp/HEALTH;
+      const left=shelter(t);
+      color=left?aqua:cream;name=t.name;part=t.hp/HEALTH;
       if(left)hard='STILL SAFE';
     }else if(t){
       const food=canEat(p,t);
@@ -662,7 +645,7 @@ export class View{
       box(ctx,x-w/2,top+12*d,Math.max(d,w*part),3*d,color);
     }
   }
-  // My own slop, or that of whoever bit me, runs down the glass where the hit came from.
+  // My own slop runs down the glass where the hit came from.
   sloshed(ui){
     const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,wide=w>h*1.2;
     for(const {side,colors,age} of this.splashes){
@@ -747,7 +730,7 @@ export class View{
       ctx.globalAlpha=1;
     }
   }
-  // Seen from above, with my own nose up: rivals by shape and colour, the King, relics and the moon.
+  // Seen from above, with my own nose up: rivals, the King, relics and the moon.
   radar(ui,x,y,r){
     const {ctx,dot:d}=this,{g}=ui,p=g.p,c=Math.cos(ui.yaw),s=Math.sin(ui.yaw),reach=22*p.r;
     ctx.globalAlpha=.62;
@@ -768,12 +751,9 @@ export class View{
       });
     }
     for(const b of g.blobs)if(b!==p)spot(b,(u,v,far)=>{
-      const look=face(p,b),color=shelter(b)?aqua:moods[look],k=far?.75:1;
-      // Horned, round or square, like the marks.
+      const k=far?.75:1;
       box(ctx,u-2.5*d*k,v-2.5*d*k,5*d*k,5*d*k,ink);
-      if(look==='teeth'){box(ctx,u-1.5*d*k,v-.5*d*k,3*d*k,2*d*k,color);for(const o of [-1.5,.5])box(ctx,u+o*d*k,v-1.5*d*k,d*k,d*k,color);}
-      else if(look==='scared'){box(ctx,u-1.5*d*k,v-.5*d*k,3*d*k,d*k,color);box(ctx,u-.5*d*k,v-1.5*d*k,d*k,3*d*k,color);}
-      else box(ctx,u-1.5*d*k,v-1.5*d*k,3*d*k,3*d*k,color);
+      box(ctx,u-1.5*d*k,v-1.5*d*k,3*d*k,3*d*k,shelter(b)?aqua:cream);
     });
     if(g.moon&&g.champ!==p)spot(g.moon,(u,v)=>{const m=art.moon(),k=8*d/m.w;stamp(ctx,m,u,v+(m.oy-m.h/2)*k,k);});
     box(ctx,x-d,y-2*d,2*d,4*d,pink);box(ctx,x-2*d,y,4*d,2*d,pink);
@@ -783,31 +763,27 @@ export class View{
     const s=art.relic(id),k=wide/s.w;
     stamp(this.ctx,s,x+(s.ox-s.w/2)*k,y+(s.oy-s.h/2)*k,k,k,'',this.dot*.7,ink);
   }
-  // Names and faces over the heads of the others.
+  // Names over the heads of the others.
   tagged(ui){
     const {ctx,dot:d,scene}=this,{g}=ui,{width:w,height:h}=this.canvas,p=g.over?g.champ:g.p,gap=b=>Math.hypot(b.x-p.x,b.y-p.y)-b.r;
-    const seen=this.labels.map(([b,top,mood,look])=>({b,mood,look,at:scene.project(b.x,b.y,top)}))
+    const seen=this.labels.map(([b,top])=>({b,at:scene.project(b.x,b.y,top)}))
       .filter(({b,at})=>at&&at[0]>0&&at[0]<w&&at[1]>-h*.2&&at[1]<h*.95&&gap(b)<17*p.r).sort((a,b)=>gap(a.b)-gap(b.b));
-    // The nearest that can be read wear a face, and the others only a name.
+    // The nearest that can be read show their relics too, and the others only a name.
     const taken=[];
-    seen.slice(0,5).forEach(({b,mood,look,at:[x,y]})=>{
-      const near=taken.length<MARKS,has=near?worn(b):[],wide=(measure(b.name)/2+2)*d,u=clamp(x,wide,w-wide-11*d*has.length);
-      let v=clamp(y-10*d,near&&look?18*d:4*d,h*.8);
+    seen.slice(0,5).forEach(({b,at:[x,y]})=>{
+      const near=taken.length<CLOSE,has=near?worn(b):[],wide=(measure(b.name)/2+2)*d,u=clamp(x,wide,w-wide-11*d*has.length);
+      let v=clamp(y-10*d,4*d,h*.8);
       // Whoever stands behind somebody else keeps quiet.
       if(taken.some(([a,c,e])=>Math.abs(a-u)<c+wide&&Math.abs(e-v)<26*d))return;
       taken.push([u,wide,v]);
       const hurt=b.hp<HEALTH;
       if(hurt){
-        box(ctx,u-13*d,v+2*d,26*d,4*d,ink);box(ctx,u-12*d,v+3*d,24*d*b.hp/HEALTH,2*d,mood);
+        box(ctx,u-13*d,v+2*d,26*d,4*d,ink);box(ctx,u-12*d,v+3*d,24*d*b.hp/HEALTH,2*d,cream);
         v-=5*d;
       }
       if(tags[b.kind]&&near){text(ctx,tags[b.kind],u,v,d,'#a99bd8');v-=9*d;}
-      text(ctx,b.name,u,v,d,mood);
+      text(ctx,b.name,u,v,d,cream);
       has.forEach((id,i)=>this.badge(id,u+wide+(5+11*i)*d,v+3.5*d,10*d));
-      if(!near||!look)return;
-      const c=mark(look,mood);
-      ctx.imageSmoothingEnabled=false;
-      ctx.drawImage(c,Math.round(u-7.5*d),Math.round(v-15*d+Math.sin(this.t*.12+b.i)*d),c.width*d,c.height*d);
     });
     for(const [t,top] of this.finds){
       const at=scene.project(t.x,t.y,top),{name}=relics[t.relic],wide=(measure(name)/2+2)*d;

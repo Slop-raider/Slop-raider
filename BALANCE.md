@@ -8,14 +8,14 @@ Eating enough for house size earns the vote. A bite of the King earns the idea. 
 
 One player against seven computer blobs, as on a quiet day.
 
-| Player, 6 seeds each | House size | Bit the King | Ate the moon | Mean rank | Hits | Bitten | Bites | Splatted | Splats | Relics | Median size | House at | King at | Round |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Beginner | 100% | 67% | 0% | 4.7 | 5.2 | 0.8 | 5.7 | 0.2 | 0.0 | 6.7 | 16.7 m | 88 s | 156 s | 168 s |
-| Casual | 100% | 100% | 83% | 1.3 | 0.8 | 0.5 | 9.2 | 0.5 | 0.2 | 7.5 | 28.3 m | 79 s | 139 s | 145 s |
-| Good | 100% | 100% | 67% | 1.3 | 0.8 | 0.2 | 8.0 | 0.3 | 0.2 | 10.0 | 27.9 m | 71 s | 130 s | 137 s |
-| Perfect | 100% | 100% | 83% | 1.2 | 1.0 | 0.0 | 6.8 | 0.3 | 0.2 | 9.5 | 28.7 m | 68 s | 128 s | 134 s |
+| Player, 6 seeds each | House size | Bit the King | Ate the moon | Mean rank | Hits | Splatted | Splats | Relics | Median size | House at | King at | Round |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Beginner | 100% | 100% | 0% | 3.5 | 4.7 | 0.5 | 4.3 | 8.0 | 16.8 m | 89 s | 161 s | 168 s |
+| Casual | 100% | 100% | 83% | 1.8 | 0.7 | 0.7 | 1.2 | 6.5 | 28.6 m | 71 s | 129 s | 136 s |
+| Good | 100% | 100% | 83% | 1.2 | 2.2 | 0.5 | 3.0 | 9.3 | 27.7 m | 75 s | 139 s | 145 s |
+| Perfect | 100% | 100% | 67% | 1.3 | 2.2 | 0.8 | 1.8 | 11.8 | 27.3 m | 67 s | 131 s | 137 s |
 
-*Splatted* is how often the player was shot empty, *Splats* how often it did that to others. The median computer blob ends at 8.1 m.
+*Splatted* is how often the player was shot empty, *Splats* how often it did that to others. The median computer blob ends at 8.4 m. Before biting was removed, rounds on the same seeds took 168, 145, 137 and 134 s.
 
 These players are one autopilot (`public/pilot.mjs`) with different reaction times, eyesight, caution, wobble and steadiness of the gun. It aims by calculation, not with a mouse or thumbs. They are not people, and six seeds is a small sample. Expect real first runs to land near Beginner or below it.
 
@@ -24,7 +24,7 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - Everything counts in the shooter's own size: a shot flies 16 radii in 17 ticks, straight, from the eyes, with a forgiving width (`0.22` radii). Five shots a second, ten with Hot Sauce.
 - `toughness` in `public/world.mjs` is how many shots a thing takes. Food takes two at most. What is bigger than the shooter takes 4 times the cube of the size ratio, so twice the size is 32 shots.
 - A blob has 100 health. A hit takes 9, between 4.5 (from a much smaller blob) and 13.5 (from a bigger one), so twelve good hits among equals. Two seconds without a hit and it comes back, 36 a second.
-- Health at zero is a splat: 12% of the mass, like a bite, and 11 seconds in a bubble. The shooter gets a third of that. Whoever hurts a rival leaves their own bubble.
+- Shooting is the only way to fight a rival. Health at zero is a splat: it costs 12% of the mass and brings 11 seconds in a bubble. The shooter gets as much as the rival lost (`SPOILS`), three times what it was while blobs could still bite, and half as much again lies around in pieces for anyone. Whoever hurts a rival leaves their own bubble.
 - The King shrinks under fire, but only to 74% of his size. Smaller than you, one shot is your bite. He can't be shot dead.
 - Awake hunters come for whoever shoots them.
 - Everyone can hop, which dodges a lunge. Frog Boots make it a leap over everything (see Relics).
@@ -36,7 +36,7 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - "HOP!" and the sound come 18 ticks before the lunge (`HOP`). A hop lasts 36 ticks and a lunge lands about 14 ticks after it starts, so a hop at the start of the wind-up is over too soon. From the cue on there is a good half second in which any hop dodges it. A slow line takes its delay off that.
 - The King hurts whoever he touches, lunge or not. Hop and walk, because he sits on whoever lands where they stood.
 - The arrow is left or right at the edge, or at the bottom for behind. It is never under a thumb: it moves up when one comes near.
-- The server sends the direction of every hit (`hurt`), so slop lands on the right side of the glass, and the red arc shows it as well. A rival's bite splashes in the rival's colour.
+- The server sends the direction of every hit (`hurt`), so slop lands on the right side of the glass, and the red arc shows it as well.
 - Hunters themselves are the same as before.
 
 ## Chests that run away
@@ -55,7 +55,7 @@ Three, each with one job and nothing on the side:
 
 - Hot Sauce: shots come twice as fast. It doesn't make anyone run faster.
 - Frog Boots: a hop becomes a leap over everything. Landing does nothing to whatever is there.
-- Mirror Mail: shots go back, and biters, hunters and the King bounce off dizzy, but in one piece.
+- Mirror Mail: shots go back, and hunters and the King bounce off dizzy, but in one piece.
 
 `relics` in `public/world.mjs` holds the name, label and colour, and `relicArt` in `public/models.mjs` the shape. The same picture is used on the ground, on the radar, next to a rival's name and with the time left. Name and label have three words at most: the name floats over a relic, and the label says what it does once it is picked up. Rivals keep their own colour, and only your own slop takes that of your newest relic. Every three on offer are one of each.
 
@@ -63,10 +63,9 @@ Twin Fang and Mana Tap are gone, and so are running with Hot Sauce and stomping 
 
 ## Rules of thumb
 
-- A hit by a hunter, a splat or a bite costs 12% of a blob's mass. Nobody is ever knocked out.
-- A blob must be 12% bigger to bite another. It swallows a third of the piece and the rest can be eaten back by anyone. The victim is safe from other blobs for 11 seconds.
-- A bump without a bite bounces both blobs softly, each in its own size, at most every 40 ticks for the same two. It costs nothing.
-- `face` in `public/world.mjs` decides which mark a rival wears, on the radar too. The closest three whose names can be read show one. Nobody can bite whoever wears a bubble, and its size is the time left out of 11 seconds.
+- A hit by a hunter or a splat costs 12% of a blob's mass. Nobody is ever knocked out.
+- Rivals can't bite each other. Whoever touches a rival of any size bounces off softly (`clash` in `public/world.mjs`), each in its own size, at most every 40 ticks for the same two. It costs nothing and nothing is written about it.
+- Rivals look the same whatever their size, on the radar too. Only a bubble shows: shots bounce off it, and its size is the time left out of 11 seconds.
 - Relics last 11 seconds and come up to 2.5 times as often to a small blob as to the biggest.
 - At most one hunter chases a blob at a time; hunters are slower than their prey, warn generously before they start and wind up before they lunge.
 - The King comes once somebody reaches 9 m, between 1:35 and 2:10. Everyone gets one bite. Each bite shrinks him by 14%, so smaller blobs can follow.
@@ -81,7 +80,7 @@ Twin Fang and Mana Tap are gone, and so are running with Hot Sauce and stomping 
 - An invite link leads to the host's round. If that is full or nearly over, friends watch it and come along to the host's next one.
 - When every round is full, people stand in line, watch a round and see how long it takes at most. First come, first served.
 - The world's seed is the UTC date.
-- The server runs `public/world.mjs` for everyone. Each player runs the same code ahead of it (`public/link.mjs`), so steering, shooting and eating show at once. The server's answers correct it 15 times a second. Only the server decides about hits, splats, bites and the King.
+- The server runs `public/world.mjs` for everyone. Each player runs the same code ahead of it (`public/link.mjs`), so steering, shooting and eating show at once. The server's answers correct it 15 times a second. Only the server decides about hits, splats, bumps and the King.
 - One number per tick holds everything two hands do: where to walk, where to look, fire and hop (`order` in `public/world.mjs`). Shots are never sent: everyone works them out from where the others look and whether they fire.
 - A replay walks the trail of its player, but aims and shoots like a computer blob.
 - One full round costs about 0.6 ms per tick, computer blobs included, plus the messages. The hall opens 16 at most, and no new one while the server is busy for more than 75% of the time.
