@@ -10,12 +10,12 @@ One player against seven computer blobs, as on a quiet day.
 
 | Player, 6 seeds each | House size | Bit the King | Ate the moon | Mean rank | Hits | Splatted | Splats | Relics | Median size | House at | King at | Round |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Beginner | 100% | 100% | 0% | 3.5 | 4.7 | 0.5 | 4.3 | 8.0 | 16.8 m | 89 s | 161 s | 168 s |
-| Casual | 100% | 100% | 83% | 1.8 | 0.7 | 0.7 | 1.2 | 6.5 | 28.6 m | 71 s | 129 s | 136 s |
-| Good | 100% | 100% | 83% | 1.2 | 2.2 | 0.5 | 3.0 | 9.3 | 27.7 m | 75 s | 139 s | 145 s |
-| Perfect | 100% | 100% | 67% | 1.3 | 2.2 | 0.8 | 1.8 | 11.8 | 27.3 m | 67 s | 131 s | 137 s |
+| Beginner | 100% | 100% | 33% | 1.8 | 3.0 | 0.7 | 5.0 | 7.7 | 19.0 m | 89 s | 144 s | 150 s |
+| Casual | 100% | 100% | 83% | 1.7 | 0.8 | 0.3 | 0.7 | 6.3 | 26.9 m | 71 s | 121 s | 127 s |
+| Good | 100% | 100% | 100% | 1.0 | 1.0 | 0.5 | 3.0 | 8.5 | 28.3 m | 75 s | 123 s | 129 s |
+| Perfect | 100% | 100% | 83% | 1.2 | 1.0 | 1.0 | 2.5 | 9.2 | 26.8 m | 67 s | 116 s | 122 s |
 
-*Splatted* is how often the player was shot empty, *Splats* how often it did that to others. The median computer blob ends at 8.4 m. Before biting was removed, rounds on the same seeds took 168, 145, 137 and 134 s.
+*Splatted* is how often the player was shot empty, *Splats* how often it did that to others. The median computer blob ends at 6.7 m. While the King still had to be shot smaller, rounds on the same seeds took 168, 136, 145 and 137 s.
 
 These players are one autopilot (`public/pilot.mjs`) with different reaction times, eyesight, caution, wobble and steadiness of the gun. It aims by calculation, not with a mouse or thumbs. They are not people, and six seeds is a small sample. Expect real first runs to land near Beginner or below it.
 
@@ -25,7 +25,7 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - `toughness` in `public/world.mjs` is how many shots a thing takes. Food takes two at most. What is bigger than the shooter takes 4 times the cube of the size ratio, so twice the size is 32 shots.
 - A blob has 100 health. A hit takes 9, between 4.5 (from a much smaller blob) and 13.5 (from a bigger one), so twelve good hits among equals. Two seconds without a hit and it comes back, 36 a second.
 - Shooting is the only way to fight a rival. Health at zero is a splat: it costs 12% of the mass and brings 11 seconds in a bubble. The shooter gets as much as the rival lost (`SPOILS`), three times what it was while blobs could still bite, and half as much again lies around in pieces for anyone. Whoever hurts a rival leaves their own bubble.
-- The King shrinks under fire, but only to 74% of his size. Smaller than you, one shot is your bite. He can't be shot dead.
+- The King has one rule: get bigger than him, then shoot once to bite. Until then shots do nothing to him. He is 12.4 m from the start, which is what shots used to whittle him down to from 16.8 m, and a bite feeds as much as it did at that size.
 - Awake hunters come for whoever shoots them.
 - Everyone can hop, which dodges a lunge. Frog Boots make it a leap over everything (see Relics).
 - Walking speed (`SPEED = 0.088`), camera motion, audio tempo and hunter cadence are tuned for a calmer, more readable first-person pace.
@@ -35,7 +35,7 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - `gauge` in `public/gauge.mjs` turns `toughness` into a mark: one or two dots are the shots that are left, a ring is more work, and a lock is more than 32 shots (`LOCK`), so whatever is more than twice as big as the player. It only shows what the rules already say and changes none of them.
 - The ring has 32 beads, so every hit takes at least one away. The last two shots are dots.
 - A chest that will run when it is shot shows a full ring, because a dot would promise too much. While it runs there is no mark, only the words.
-- The King has a lock while shots don't help, a ring while they make him smaller, and one dot for the bite. Rivals keep their health bar.
+- The King has a lock while the player is too small, and one dot for the bite. Never a ring. A shot at a locked King splashes, but doesn't flash or ding like a hit. Rivals keep their health bar.
 - A player's own copy of the world only counts that player's hits on a thing. If somebody else shot it as well, it takes fewer shots than the mark says. On a slow line a shot that only hit on the player's own screen can make it one more.
 - `Locks` in the same file watches what is within 13 radii. A lock that opens because the player grew glints once, when it is on the screen, and never two at a time. That is about 8 to 13 times in a round of two minutes, measured with an autopilot.
 
@@ -92,7 +92,7 @@ Twin Fang and Mana Tap are gone, and so are running with Hot Sauce and stomping 
 - Rivals look the same whatever their size, on the radar too. Only a bubble shows: shots bounce off it, and its size is the time left out of 11 seconds.
 - Relics last 11 seconds and come up to 2.5 times as often to a small blob as to the biggest.
 - At most one hunter chases a blob at a time; hunters are slower than their prey, warn generously before they start and wind up before they lunge.
-- The King comes once somebody reaches 9 m, between 1:35 and 2:10. Everyone gets one bite. Each bite shrinks him by 14%, so smaller blobs can follow.
+- The King comes once somebody reaches 9 m, between 1:35 and 2:10. Everyone gets one bite. Each bite shrinks him by 14%, so smaller blobs can follow. Nothing else changes his size.
 - After a real player's first bite the others have 40 seconds before the moon falls. When every real player has bitten, it falls at once.
 - `gain` in `public/world.mjs` sets how much each kind feeds. `temper` in `public/pilot.mjs` sets how good the computer blobs are, and `aim` in it how well they shoot. Computer blobs and replays stay calm (`nerve` .15–.4, `aim` .05–.37) so players have room to eat and explore.
 

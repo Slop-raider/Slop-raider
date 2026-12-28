@@ -19,7 +19,7 @@ export function pack(g,me,known,viewer=false){
     if(t.still&&!t.stirred||t.dead)continue;
     if(t.kind!==KING&&(Math.abs(t.x-me.x)>w+t.r||Math.abs(t.y-me.y)>h+t.r||!minds(me,t)))continue;
     seen.add(t.key);
-    // Rounding can put the King above his shooting limit or on the wrong side of a bite.
+    // Rounding can put the King on the wrong side of a bite.
     const prey=t.prey?t.prey.i:-1,mode=modes.indexOf(t.mode),radius=t.kind===KING?t.r:round(t.r,100);
     if(!known.has(t.key)){
       known.add(t.key);

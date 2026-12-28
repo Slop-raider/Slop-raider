@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {open} from '../tools/browser.mjs';
-import {add,aimOf,kingFloor,KING,SPEED} from '../public/world.mjs';
+import {add,aimOf,kingSize,KING,SPEED} from '../public/world.mjs';
 
 // How far somebody has turned to the right, the short way around.
 const turned=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
@@ -16,10 +16,7 @@ test('On a phone the King prompt follows growth off target, and auto-fire follow
   for(const b of g.blobs)Object.assign(b,{brain:null,near:null,x:3000+b.i*500,y:0});
   Object.assign(p,{x:0,r:26,m:26**2,tier:6,top:26});
   Object.assign(ui,{yaw:0,pitch:0});
-  g.king=add(g,{kind:KING,r:kingFloor(g)+.01,x:160,mode:'stun',wait:500});
-  page.draw();
-  assert.ok(ui.fire);
-  assert.match(status.textContent,/Shoot to shrink!/);
+  g.king=add(g,{kind:KING,r:kingSize(g),x:160,mode:'stun',wait:500});
   page.draw(20);
   assert.equal(ui.sight.hit,g.king);
   assert.ok(!ui.fire);
@@ -28,6 +25,7 @@ test('On a phone the King prompt follows growth off target, and auto-fire follow
   page.pointer('pointerdown',x,y);page.draw();
   assert.ok(ui.fire,'manual fire is still available');
   page.pointer('pointerup',x,y);page.draw(20);
+  assert.equal(g.king.r,kingSize(g),'that did nothing');
   ui.yaw=Math.PI;
   Object.assign(p,{r:32,m:32**2});
   page.draw();

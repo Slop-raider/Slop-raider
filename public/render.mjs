@@ -19,7 +19,7 @@ const crumbs={
   [MOUNTAIN]:['8c93a8','6b7089','ffffff'],[KING]:['d92a52','ff5f74','ffcd39'],[MOON]:['f5f1e4','b9b7cc','ffffff'],
   [GLOB]:['ff5fbd','ff9ad5'],[RELIC]:['ffffff','ffe04a','46f0ff']
 };
-export const kingTips={shrink:'Shoot to shrink!',grow:'Too small. Eat more to grow.',bite:'Shoot once to bite!',done:'King bitten!'};
+export const kingTips={grow:'Too small. Eat more to grow.',bite:'Shoot once to bite!',done:'King bitten!'};
 const GLINT=44; // Ticks that a glint takes.
 const CLOSE=3; // How many rivals show more than a name. More would fill a phone.
 const tags={computer:'BOT',replay:'REPLAY'};
@@ -110,7 +110,8 @@ export class View{
     if(type==='hit'){
       this.splat(s.x,s.y,s.z,s.r,this.goo(s.by),4);
       if(x.mode==='run')this.splat(s.x,s.y,s.z,s.r,crumbs[COIN],5);
-      if(who!==p)return;
+      // No flash either while the King is too big: that shot did nothing.
+      if(who!==p||x.kind===KING&&!canEat(p,x))return;
       this.marker=8;
       this.cut.set(x,this.t+4);
       return;
@@ -212,7 +213,7 @@ export class View{
       if(last&&p.bit)return;
       this.banner={head:last?kinds[x].plural:'EAT '+kinds[x].plural,line:last?'NOW YOU ARE BIGGER!':'YOU ARE BIG ENOUGH',
         sprite:portrait(x,themeOf(g)),age:0};
-    }else if(type==='king'){this.shake=.45;this.banner={head:'THE SLOP KING',line:'ONE BITE EACH',sprite:art.king(),age:0};}
+    }else if(type==='king'){this.shake=.45;this.banner={head:'THE SLOP KING',line:'GET BIGGER, THEN BITE HIM',sprite:art.king(),age:0};}
     else if(type==='moon')this.banner={head:'THE MOON FALLS',line:'THE BIGGEST BLOB EATS IT',sprite:art.moon(),age:0};
   }
   // A slime flies off like a leaky balloon. Only a few at once, and mine come first.
@@ -935,7 +936,7 @@ export class View{
   // Keep the comparison in the ladder's spot while the player looks away to eat.
   kingGuide(g,y,action){
     const {ctx,dot:d}=this,w=this.canvas.width,x=w/2,k=Math.min(d,(w-4*d)/161);
-    const color=action==='bite'?lime:action==='grow'?rose:cream;
+    const color=action==='bite'?lime:rose;
     ctx.globalAlpha=.84;
     box(ctx,x-80.5*k,y,161*k,25*k,ink);
     ctx.globalAlpha=1;

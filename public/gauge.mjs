@@ -1,6 +1,6 @@
 // How tough something is for me, as a mark in the middle of the screen. Only numbers here, no
 // drawing, so that the crosshair, the glint and the tests all go by the same answer.
-import {canEat,toughness,skittish,kingAction,kingFloor,kingTop,shapes,KING,COIN} from './world.mjs';
+import {canEat,toughness,skittish,kingAction,shapes,KING,COIN} from './world.mjs';
 
 // More shots than this is a lock: whatever is more than twice as big as me. The ring has as many
 // beads, so every hit takes at least one away.
@@ -14,13 +14,9 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function gauge(g,t){
   const {p}=g;
   if(t.kind===KING){
+    // Shots do nothing until I am bigger, and then one is the bite.
     const action=kingAction(g);
-    if(action==='bite')return {mark:'dots',left:1};
-    if(action==='grow')return {mark:'lock'};
-    if(action!=='shrink')return null;
-    // He shrinks until I am bigger, or until he shrinks no more.
-    const goal=Math.max(p.r,kingFloor(g)),top=Math.max(t.r,kingTop(g));
-    return {mark:'ring',part:clamp((t.r-goal)/(top-goal||1),0,1)};
+    return action==='bite'?{mark:'dots',left:1}:action==='grow'?{mark:'lock'}:null;
   }
   if(typeof t.kind!=='number'||t.mode==='run')return null;
   const all=toughness(p,t);

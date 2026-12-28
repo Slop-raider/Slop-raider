@@ -150,9 +150,9 @@ test('The King arrives, can be outgrown but not whittled away, and brings down t
   g.p.powers.mirror=1e6;
   king.x=g.p.x+50;king.y=g.p.y;
   go(g,900,chaser(king));
-  assert.ok(king.r===42&&!g.p.bit);
+  assert.ok(king.r===kinds[KING].r&&!g.p.bit);
   assert.equal(g.p.hits,0);
-  Object.assign(g.p,{r:44,m:44*44});
+  Object.assign(g.p,{r:32,m:32*32});
   assert.equal(go(g,900,chaser(king)).of('feast').length,1);
   assert.equal(g.p.ate.king,1);
   go(g,900);

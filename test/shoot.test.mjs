@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create,tick,order,lookAt,toughness,tiltOf,aimOf,kinds,kingAction,kingFloor,shelter,COIN,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,RELIC,GLOB,LEVEL,HEALTH,SPARED,SPOILS,POWER,COOL,HOT,FLIGHT} from '../public/world.mjs';
+import {create,tick,order,lookAt,toughness,tiltOf,aimOf,kinds,kingAction,kingSize,shelter,COIN,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,RELIC,GLOB,LEVEL,HEALTH,SPARED,SPOILS,POWER,COOL,HOT,FLIGHT} from '../public/world.mjs';
 import {Round,pack,snapshot} from '../public/link.mjs';
 import {pilot} from '../public/pilot.mjs';
 import {Crowd} from '../tools/crowd.mjs';
@@ -104,47 +104,44 @@ test('Hot Sauce fires twice as fast, and Mirror Mail sends shots back',()=>{
   assert.ok(a.hp<HEALTH,'it comes home');
   assert.deepEqual(g.of('sting').map(e=>e[1]),[b]);
 });
-test('The King shrinks under fire down to a limit, and is bitten from afar once he is small enough',()=>{
-  const g=range([{r:26}],{kind:KING,x:160,r:42});
+test('Shots never shrink the King, and one is the bite once I am bigger',()=>{
+  const g=range([{r:26}],{kind:KING,x:160,r:kinds[KING].r}),{r}=g.things[0];
+  // As small as shots could ever make him, and as filling as he was.
+  assert.ok(Math.abs(r-42*.74)<1e-9&&Math.abs(r*r*kinds[KING].gain-42*42*.5)<1e-9);
   assert.equal(kingAction(g),'');
   g.king=g.things[0];g.kingCame=true;
-  assert.equal(kingAction(g),'shrink');
-  g.things[0].mode='stun';
-  let r=42;
-  for(let i=0;i<6000;i++){
+  for(let i=0;i<600;i++){
     Object.assign(g.king,{mode:'stun',wait:9,x:160,y:0});
     g.time=2000;g.go(1,g.at(160,40));
-    assert.ok(g.king.r<=r);r=g.king.r;
   }
-  assert.equal(r,42*.74);
+  assert.ok(g.of('hit').length>40);
+  assert.equal(g.king.r,r);
   assert.equal(kingAction(g),'grow');
   assert.ok(!g.p.bit&&g.p.hits===0);
   place(g.p,{x:0,y:0,r});
   assert.equal(kingAction(g),'grow','matching him is not enough');
   place(g.p,{x:0,y:0,r:33});
   assert.equal(kingAction(g),'bite');
+  const {m}=g.p;
   g.go(1,g.at(160,40));g.go(FLIGHT,0);
   assert.ok(g.p.bit&&g.of('feast').length===1);
+  assert.ok(Math.abs(g.p.m-m-882)<1e-6);
   assert.equal(kingAction(g),'done','even when the King disappears');
 });
-test('A rival bite lowers the shooting limit, including for a player joining mid-fight',()=>{
-  const g=range([{r:20},{r:44,x:800}],{kind:KING,x:160,r:42});
+test('A rival bite makes the King smaller for everyone, including for a player joining mid-fight',()=>{
+  const g=range([{r:28},{r:44,x:800}],{kind:KING,x:160,r:kinds[KING].r});
   g.king=g.things[0];g.kingCame=true;
-  g.king.r=kingFloor(g);
   const client=()=>new Round({seed:g.seed,crew:[{seat:0},{seat:4}],you:0,now:snapshot(g,g.p)},()=>{});
   const sync=(c,known,e)=>c.apply(JSON.parse(JSON.stringify({...pack(g,g.p,known),a:0,e})));
   const c=client(),known=new Set();
   sync(c,known);
   assert.equal(kingAction(c.g),'grow');
-  g.bites++;g.blobs[1].bit=true;
+  g.bites++;g.blobs[1].bit=true;g.king.r=kingSize(g);
   sync(c,known,[['feast',1,0]]);
-  assert.equal(kingAction(c.g),'shrink');
-  g.king.r=kingFloor(g);
-  sync(c,known);
-  assert.equal(kingAction(c.g),'grow');
+  assert.equal(kingAction(c.g),'bite');
   const late=client();
   sync(late,new Set());
-  assert.equal(kingAction(late.g),'grow');
+  assert.equal(kingAction(late.g),'bite');
   // Both comparisons look like a tie in metres. Only the real radii decide.
   for(const delta of [-1e-7,1e-7]){
     place(g.p,{r:g.king.r+delta});

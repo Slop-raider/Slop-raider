@@ -257,7 +257,7 @@ function effect(type,x,p=ui.g.p,s){
   const buzz=n=>{try {navigator.vibrate?.(n);}catch{}};
   switch(type){
     case 'shoot':return play.shoot(mine?1:.3*loud(p),!!p.powers.sauce);
-    case 'hit':if(mine)play.hit();return;
+    case 'hit':if(mine&&(x.kind!==KING||kingAction(g)==='bite'))play.hit();return;
     case 'splash':return;
     case 'scream':
       play.scream(mine?Math.max(.5,loud(x)):loud(x));
@@ -356,7 +356,7 @@ function closest(){
     const side=Math.atan2(dy,dx)-ui.yaw,yaw=Math.atan2(Math.sin(side),Math.cos(side)),off=Math.max(0,Math.abs(yaw)-Math.atan(t.r/d)*.6);
     if(off+d/p.r*.004<best){best=off+d/p.r*.004;found={t,yaw,off,pitch:Math.atan2(z+t.r*.8-EYE*p.r-p.z,d)};}
   };
-  for(const t of g.things)if(typeof t.kind==='number'&&!t.dead&&!(t.hidden>g.time)&&t.r>.18*p.r&&t.r<2.2*p.r&&!(t.kind===KING&&p.bit))look(t,0);
+  for(const t of g.things)if(typeof t.kind==='number'&&!t.dead&&!(t.hidden>g.time)&&t.r>.18*p.r&&t.r<2.2*p.r&&(t.kind!==KING||kingAction(g)==='bite'))look(t,0);
   for(const b of g.blobs)if(b!==p)look(b,b.z);
   return found;
 }
@@ -386,8 +386,7 @@ function handle(){
   if(ui.touch&&ui.sight){
     const {hit,blob}=ui.sight;
     if(hit.kind===KING){
-      const action=kingAction(g);
-      if(action==='shrink'||action==='bite')ui.fire=true;
+      if(kingAction(g)==='bite')ui.fire=true;
     }else if(blob?!hit.spared&&!hit.safe:hit.mode!=='run'&&hit.r<1.5*g.p.r)ui.fire=true;
   }
 }

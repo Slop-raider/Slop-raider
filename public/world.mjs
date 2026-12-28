@@ -34,7 +34,7 @@ export const kinds=[
   {id:'tree',plural:'TREES',r:5,spread:1.35,cell:32,chance:.8,gain:.024,solid:true,hunters:0},
   {id:'house',plural:'HOUSES',r:9,spread:1.3,cell:54,chance:.85,gain:.024,solid:true,hunters:.25},
   {id:'mountain',plural:'MOUNTAINS',r:18,spread:1.4,cell:100,chance:.85,gain:.029,solid:true,hunters:.25},
-  {id:'king',plural:'THE SLOP KING',r:42,spread:1,gain:.5,moves:true},
+  {id:'king',plural:'THE SLOP KING',r:31.08,spread:1,gain:.5/(.74*.74),moves:true},
   {id:'moon',plural:'THE MOON',r:62,spread:1,gain:1}
 ];
 export const COIN=0,SLIME=1,CHEST=2,KNIGHT=3,TREE=4,HOUSE=5,MOUNTAIN=6,KING=7,MOON=8;
@@ -71,14 +71,13 @@ export const shapes=[[1,3.1],[1,1.8],[1,1.9],[1.05,3],[1,3.1],[1,2.6],[.8,1.75],
 export const size=r=>r*.4; // Radius to the metres on screen.
 // Can this blob eat that thing? One bite of the King each.
 export const canEat=(p,t)=>t.kind===RELIC||t.kind===GLOB||t.r<p.r&&!(t.kind===KING&&p.bit);
-// Each bite lowers the limit for everyone. A shot can bite him only if already bigger.
-export const kingTop=g=>kinds[KING].r*KINGLY**g.bites; // How big he is before anyone shoots him.
-export const kingFloor=g=>kingTop(g)*LEAST;
+// Only bites make the King smaller, for everyone. Shots don't: outgrow him, then one shot is a bite.
+const KINGLY=.86;
+export const kingSize=g=>kinds[KING].r*KINGLY**g.bites;
 export function kingAction(g){
   if(g.p.bit)return 'done';
   if(!g.king||g.king.dead||g.moon)return '';
-  if(canEat(g.p,g.king))return 'bite';
-  return g.king.r<=kingFloor(g)?'grow':'shrink';
+  return canEat(g.p,g.king)?'bite':'grow';
 }
 export const SPARED=660; // How long nobody can shoot a blob that was just shot empty.
 // For how many more ticks shots bounce off this blob.
@@ -281,11 +280,11 @@ function eat(g,p,t,emit){
 }
 // Everyone gets one bite. The King shrinks with each, so smaller blobs can follow.
 function feast(g,p,t,emit){
-  const r=kinds[KING].r*KINGLY**g.bites;
+  const r=kingSize(g);
   p.bit=true;
   p.ate.king=1;
   g.bites++;
-  t.r=Math.min(t.r,kinds[KING].r*KINGLY**g.bites);
+  t.r=kingSize(g);
   t.mode='stun';t.wait=60;t.prey=null;
   emit('feast',t,p);
   grow(p,r*r*kinds[KING].gain,emit);
@@ -297,7 +296,6 @@ function feast(g,p,t,emit){
   }
   if(g.blobs.every(b=>b.bit)){t.dead=true;g.king=null;}
 }
-const KINGLY=.86;
 // Being behind brings relics sooner: down to half the wait.
 const luck=(g,p)=>.4+.6*Math.min(1,p.r/biggest(g.blobs).r);
 
@@ -507,7 +505,7 @@ function specials(g,emit){
   for(const p of g.blobs)gifts(g,p,emit);
   if(!g.kingCame&&!g.moon&&(g.time>=KINGTIME[1]||g.time>=KINGTIME[0]&&g.blobs.some(p=>p.r>=23))){
     g.kingCame=true;
-    const king=g.king=add(g,{kind:KING,r:kinds[KING].r,hunts:true}),p=nearest(g,king),[hx,hy]=heading[1+p.aim],d=Math.max(15*p.r,p.r*5+100);
+    const king=g.king=add(g,{kind:KING,r:kingSize(g),hunts:true}),p=nearest(g,king),[hx,hy]=heading[1+p.aim],d=Math.max(15*p.r,p.r*5+100);
     king.x=p.x+hx*d;king.y=p.y+hy*d;
     emit('king',king);
   }
@@ -653,9 +651,7 @@ function strike(g,s,t,emit){
   if(g.guest&&p!==g.p)return;
   t.struck=g.time;
   if(t.kind===KING){
-    if(g.guest||g.moon)return;
-    if(canEat(p,t))feast(g,p,t,emit);
-    else t.r=Math.max(t.r*(1-WHITTLE*Math.min(1.5,p.r/t.r)),Math.min(t.r,kingFloor(g)));
+    if(!g.guest&&!g.moon&&canEat(p,t))feast(g,p,t,emit);
     return;
   }
   // Shots only knock some gold off a running chest: catch it, or wait until it trips.
@@ -679,8 +675,6 @@ function strike(g,s,t,emit){
     emit('spot',t,p);
   }
 }
-// How fast shots wear the King down, and how far.
-const WHITTLE=.0038, LEAST=.74;
 // How much of what a splat knocks off goes straight to the shooter.
 export const SPOILS=1;
 // A shot hits a blob. That takes health, and only an empty one costs slop.

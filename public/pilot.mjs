@@ -42,7 +42,7 @@ function target(g,p,nerve,view){
   };
   for(const t of g.things){
     if(t.dead||t.kind===RELIC||t.kind===GLOB||t.lands>g.time||t.hidden>g.time||t.mode==='run'||!minds(p,t))continue;
-    if(t.kind===KING){if(!p.bit)look(t,canEat(p,t)?p.m*9:p.m*.15,canEat(p,t)?1:6,15);continue;}
+    if(t.kind===KING){if(canEat(p,t))look(t,p.m*9,1,15);continue;}
     const shots=Math.ceil(toughness(p,t)*(1-t.dent)),mine=t.prey===p&&hunting(t);
     if(shots<=(mine?18:9))look(t,meal(t)*(mine?2:1)+p.m*.001,shots,11);
   }

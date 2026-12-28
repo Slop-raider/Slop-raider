@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create,tick,add,order,tiltOf,toughness,kingFloor,kinds,HEALTH,COIN,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,LEVEL} from '../public/world.mjs';
+import {create,tick,add,order,tiltOf,toughness,kinds,HEALTH,COIN,CHEST,KNIGHT,TREE,HOUSE,MOUNTAIN,KING,LEVEL} from '../public/world.mjs';
 import {gauge,Locks,LOCK,NEARBY} from '../public/gauge.mjs';
 import {Crowd} from '../tools/crowd.mjs';
 import {open} from '../tools/browser.mjs';
@@ -53,13 +53,10 @@ test('More than twice as big is a lock, and chests that run and the King get wha
   chest.mode='run';assert.equal(gauge(g,chest),null);
   chest.mode='flop';assert.deepEqual(gauge(g,chest),{mark:'dots',left:1});
   Object.assign(chest,{mode:'idle',runs:false});p.spooked=true;assert.equal(gauge(g,chest).mark,'dots');
-  // The King: a lock, a ring while shots make him smaller, and one dot for the bite.
-  const king=g.king=add(g,{kind:KING,r:42,x:90});
-  grow(p,20);assert.deepEqual(gauge(g,king),{mark:'ring',part:1});
-  king.r=36;const half=gauge(g,king).part;assert.ok(half>.3&&half<.7);
-  king.r=kingFloor(g);assert.deepEqual(gauge(g,king),{mark:'lock'});
-  king.r=40;grow(p,39);assert.ok(gauge(g,king).part<.4);
-  grow(p,41);assert.deepEqual(gauge(g,king),{mark:'dots',left:1});
+  // The King: a lock while I am too small, never a ring, and one dot for the bite.
+  const king=g.king=add(g,{kind:KING,r:kinds[KING].r,x:90});
+  for(const r of [5,20,31,king.r]){grow(p,r);assert.deepEqual(gauge(g,king),{mark:'lock'});}
+  grow(p,king.r+.01);assert.deepEqual(gauge(g,king),{mark:'dots',left:1});
   p.bit=true;assert.equal(gauge(g,king),null);
   p.bit=false;g.moon={};assert.equal(gauge(g,king),null);
 });
@@ -160,6 +157,8 @@ test('In the real client: a lock on the crosshair, then I grow, and it glints an
   grow(p,5.6);
   let glints=0,was=0;
   for(let i=0;i<150;i++){
+    // It rains coins on an empty stage, and one could land in front of the house.
+    g.things=g.things.filter(t=>t===house);
     page.draw();
     if(view.glints.length>was)glints++;
     was=view.glints.length;
