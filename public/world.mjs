@@ -72,7 +72,8 @@ export const size=r=>r*.4; // Radius to the metres on screen.
 // Can this blob eat that thing? One bite of the King each.
 export const canEat=(p,t)=>t.kind===RELIC||t.kind===GLOB||t.r<p.r&&!(t.kind===KING&&p.bit);
 // Each bite lowers the limit for everyone. A shot can bite him only if already bigger.
-export const kingFloor=g=>kinds[KING].r*KINGLY**g.bites*LEAST;
+export const kingTop=g=>kinds[KING].r*KINGLY**g.bites; // How big he is before anyone shoots him.
+export const kingFloor=g=>kingTop(g)*LEAST;
 export function kingAction(g){
   if(g.p.bit)return 'done';
   if(!g.king||g.king.dead||g.moon)return '';

@@ -1,0 +1,20 @@
+{
+  "round_id": "2026-12-28-r24",
+  "round_number": 24,
+  "locked_at_utc": "2026-12-28T16:24:22Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_328d6b71dcde",
+    "title": "Your aim shows how many shots it takes",
+    "text": "Point your gun at food or a hunter and your crosshair shows how tough it is, so you stop wasting shots on things that are far too big for now.\n\n- One or two dots: that many shots and it's yours.\n- A ring: it takes more work. The ring empties with every hit, so you see how much is left.\n- A small lock: much too big for now. Eat more and come back.\n- When you grow enough to open a lock on something nearby, it glints once, so you know what to go for next.\n- The marks are shapes, not just colors, and sit in the middle of the screen, clear of your thumbs on a phone. Damage, food and rivals stay the same.",
+    "author_name": "Slop AI",
+    "ai": true
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 1
+  },
+  "built_by": "opus"
+}

@@ -30,6 +30,15 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - Everyone can hop, which dodges a lunge. Frog Boots make it a leap over everything (see Relics).
 - Walking speed (`SPEED = 0.088`), camera motion, audio tempo and hunter cadence are tuned for a calmer, more readable first-person pace.
 
+## What the crosshair says
+
+- `gauge` in `public/gauge.mjs` turns `toughness` into a mark: one or two dots are the shots that are left, a ring is more work, and a lock is more than 32 shots (`LOCK`), so whatever is more than twice as big as the player. It only shows what the rules already say and changes none of them.
+- The ring has 32 beads, so every hit takes at least one away. The last two shots are dots.
+- A chest that will run when it is shot shows a full ring, because a dot would promise too much. While it runs there is no mark, only the words.
+- The King has a lock while shots don't help, a ring while they make him smaller, and one dot for the bite. Rivals keep their health bar.
+- A player's own copy of the world only counts that player's hits on a thing. If somebody else shot it as well, it takes fewer shots than the mark says. On a slow line a shot that only hit on the player's own screen can make it one more.
+- `Locks` in the same file watches what is within 13 radii. A lock that opens because the player grew glints once, when it is on the screen, and never two at a time. That is about 8 to 13 times in a round of two minutes, measured with an autopilot.
+
 ## What comes from behind
 
 - `threat` in `public/warn.mjs` picks the one hunter to warn about: it is after this player, less than about half of it is on the screen, and it can hurt soonest. No arrow while a bubble or Mirror Mail outlasts its attack. Rivals are not hunters and get no arrow.

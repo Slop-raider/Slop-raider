@@ -143,6 +143,8 @@ export const play={
     if(far<.04)return;
     tone(300,70,.09,0,'triangle',.2*far);crunch(900,.09,.22*far,.02);
   },
+  // A lock nearby has just opened.
+  glint(){chord([1568,2349],.06,.22,'sine',.035);},
   hop(){tone(240,420,.1,0,'sine',.1);},
   hurt(){tone(210,65,.26,0,'triangle',.14);crunch(600,.16,.22);run=0;},
   bump(){tone(210,330,.11,0,'sine',.12);tone(300,190,.12,.07,'sine',.08);},
