@@ -535,7 +535,7 @@ export function move(p,input,emit=noop){
   // Everybody can hop. Frog Boots turn that into a leap over anything.
   if(p.leap>0){
     p.leap--;
-    if(!p.leap)p.rest=PAUSE;
+    if(!p.leap){p.rest=PAUSE;emit('land',p,p);}
   }else if(p.rest>0)p.rest--;
   else if(keys&2){p.leap=LEAP;emit('leap',p,p);}
   const s=p.leap/LEAP,[ix,iy]=heading[walk];

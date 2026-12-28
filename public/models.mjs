@@ -325,6 +325,66 @@ function gun(goo){
     .box(9,10,18,2,6,1,steel);
   return v.box(8,6,1,4,5,5,'8a4a2a').ball(10,7,4,5.4,5,4.6,(x,y,z)=>z<3?low==='b0278a'?low:'b0278a':z>6?'ff8fd2':'f24db4').cast(20,0);
 }
+// Tiny feet in mismatched socks, built above z = 0 so the soles show when they kick up.
+// side: 0 is left, 1 is right. wiggle: 0 is still, 1..4 ripple the four toes.
+const toeWave=[[0,0,0,0],[2,1,-1,0],[1,2,1,-1],[-1,0,2,1],[0,-1,1,2]];
+function sock(side,wiggle=0){
+  const W=14,D=24,H=12,v=new Model(W,D,H);
+  const put=(x,y,z,w,d,h,c)=>v.box(side?W-x-w:x,y,z,w,d,h,typeof c==='function'?(i,j,k)=>c(side?W-1-i:i,j,k):c);
+  // Left: bold red-and-cream stripes with gold cuff and blue toes.
+  // Right: bright teal with yellow polka dots, coral cuff and sunny gold toes.
+  const body=side
+    ?(x,y,z)=>z===1?'147488':((x===4||x===9)&&(y===7||y===13)||(x===6||x===7)&&(y===10||y===15))&&z>=4?'fff08a':z<3?'188fa3':'22b8cf'
+    :(x,y,z)=>z===1?'2466c4':((y>>1)&1)?'fff4d2':'f2465a';
+  const cuff=side?(x,y,z)=>y===3?cream:'ff7a2a':(x,y,z)=>y===3?'e23a5e':'ffd84a';
+  const [tip,lit,dark]=side?[gold,'fff08a','e8902a']:['3a86ff','70b5ff','2466c4'];
+  // Pink slop ankle entering from the back, encircled by a ribbed sock cuff.
+  put(4,0,4,6,3,4,(x,y,z)=>z>6?'ff8fd2':'f24db4');
+  put(3,2,2,8,4,6,cuff);
+  put(2,3,3,10,2,5,cuff);
+  // Rounded heel and striped/dotted foot stretching cleanly forward.
+  put(3,4,1,8,4,5,(x,y,z)=>y<6&&z<4?(z===1?dark:tip):body(x,y,z));
+  put(2,6,1,10,10,5,body);
+  put(3,6,6,8,9,1,body);
+  put(1,13,1,12,4,5,body);
+  // Four chunky toes, big toe on the inside, clearly visible and wiggling in a wave.
+  const wave=toeWave[wiggle]||toeWave[0];
+  [[1,3,7,4],[5,2,7,3],[8,2,6,3],[11,2,5,3]].forEach(([x,w,len,h],i)=>{
+    const z=2+wave[i];
+    put(x,17,z,w,len,h,(a,b,k)=>k===z+h-1?lit:k===z?dark:tip);
+    // Keep the knuckle joined cleanly to the forefoot as each toe lifts or dips.
+    put(x,16,Math.min(2,z),w,2,Math.max(4,z+h-2),tip);
+  });
+  return v.cast(7,0);
+}
+// Big green rubber Frog Boots, matching `relicArt.boots`, with yellow soles and googly frog eyes.
+function boot(side){
+  const W=16,D=26,H=16,v=new Model(W,D,H),G=boots.color,g='7ff09a',t='15743f',y='ffdc36',o='ff9222',w='ffffed';
+  const put=(x,y0,z,bw,d,h,c)=>v.box(side?W-x-bw:x,y0,z,bw,d,h,typeof c==='function'?(i,j,k)=>c(side?W-1-i:i,j,k):c);
+  // Orange tread and chunky yellow sole that peeks around the boot rim.
+  put(2,3,1,12,21,1,(x,y0)=>y0%3===0&&(x<3||x>12)?null:o);
+  put(2,2,2,12,23,2,y);
+  put(1,4,2,14,19,2,y);
+  // Rolled bright-green boot cuff angled back toward the viewer, with pink slop inside.
+  put(5,0,6,6,4,4,(x,y0,z)=>z>8?'ff8fd2':'f24db4');
+  put(2,2,5,12,5,6,(x,y0,z)=>y0===2||y0===3?g:z===10&&x>3&&x<12&&y0>3?t:G);
+  put(2,2,10,12,4,2,(x,y0,z)=>z===11&&(x===2||x===13||y0===2||y0===5)?g:z===11?t:G);
+  // Dark green welt and big bulbous green frog-boot foot.
+  put(2,3,4,12,21,1,t);
+  put(2,5,5,12,19,4,(x,y0,z)=>z===8&&x>3&&x<12?g:G);
+  put(3,7,9,10,15,1,g);
+  // Rounded snout tip, frog grin and nostrils at the front of the boot.
+  put(3,23,4,10,2,5,(x,y0,z)=>z===4?t:z===8?g:G);
+  put(4,24,5,8,2,1,t);
+  for(const nx of [5,10])put(nx,24,7,1,2,1,t);
+  // Two big bulging frog eyes rising proudly on top of the toe box.
+  for(const ex of [2,10]){
+    put(ex,14,9,4,5,5,(x,y0,z)=>z===13?g:G);
+    put(ex+1,15,10,2,5,5,w);
+    put(ex+(ex===2?2:1),17,12,1,3,3,ink);
+  }
+  return v.cast(8,0);
+}
 function tuft(theme,look){
   const [mid,lit]=leaves[theme],v=new Model(9,9,9);
   if(look===3)return v.box(2,3,0,5,4,2,'8c93a8').box(3,3,2,3,3,1,'b4b8c8').cast(4.5);
@@ -365,6 +425,8 @@ const list={
   body:coat=>['body'+coat,()=>body(coat)],
   crown:()=>['crown',crown],
   gun:goo=>['gun'+goo,()=>gun(goo)],
+  sock:(side,wiggle=0)=>['sock'+side+wiggle,()=>sock(side,wiggle)],
+  boot:side=>['boot'+side,()=>boot(side)],
   tuft:(theme,look)=>['tuft'+theme+look,()=>tuft(theme,look)],
   cube:()=>['cube',cube],disc:()=>['disc',disc],shell:()=>['shell',shell]
 };
@@ -376,6 +438,7 @@ export const art=all((key,make)=>once('picture '+key,()=>once(key,make).picture(
 export function* warmUp(theme){
   for(let i=0;i<4;i++){yield form.coin(i);yield form.slime(i);yield form.balloon(i);yield form.pancake(i);yield form.tree(theme,i);yield form.house(i,false);yield form.tuft(theme,i);}
   for(const goo of [PINK,...Object.values(suits)])yield form.gun(goo);
+  for(const side of [0,1]){yield form.boot(side);for(let w=0;w<=4;w++)yield form.sock(side,w);}
   for(const open of [false,true])yield form.chest(open);
   for(const step of [-1,0,1]){yield form.knight(step,false);yield form.runner(step,false);yield form.runner(step,true);yield form.flop(step);}
   for(let i=0;i<8;i++)yield form.body(i);

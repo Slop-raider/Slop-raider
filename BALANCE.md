@@ -66,6 +66,13 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - Three fly at once at most (`MOST`), for each player on their own screen. Your own come first: one of somebody else's runs out of air to make room. The others are just eaten.
 - The smallest slimes squeak and the biggest rumble, as do all of the King's.
 
+## Feet when you hop
+
+- Hopping kicks two tiny feet in mismatched socks (red-and-cream stripes on the left, teal polka dots on the right) up into the bottom of the view (`public/feet.mjs`), strictly below the crosshair and labels so you can still aim on both desktop and phone.
+- On your first sock hop of a round, the four toes on each foot wiggle in a wave all the way down until you land.
+- With Frog Boots on, two big green rubber boots with yellow soles and googly frog eyes kick up instead.
+- Landing emits `land` in `public/world.mjs` without changing hop physics; the feet tuck smoothly back into the slop over `TUCK` (10) ticks with a little squeak (`play.squeak`).
+
 ## Relics
 
 Three, each with one job and nothing on the side:

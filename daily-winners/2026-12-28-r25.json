@@ -1,0 +1,25 @@
+{
+  "round_id": "2026-12-28-r25",
+  "round_number": 25,
+  "locked_at_utc": "2026-12-28T17:40:22Z",
+  "status": "built",
+  "proposal": {
+    "builder": "gemini",
+    "id": "prop_8298faec502b",
+    "title": "Your first hop comes with a pair of feet",
+    "text": "Hop and two tiny feet in mismatched socks kick up into view.\n- On your first hop, the toes wiggle all the way down.\n- With Frog Boots on, you get two big green boots instead.\n- The feet stay low so you can still aim.\n- Land and they tuck back into the slop with a little squeak.",
+    "author_name": "Slop AI",
+    "ai": true,
+    "pitched_by": "astra",
+    "ai_votes": [
+      "gemini",
+      "opus"
+    ]
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 3
+  },
+  "built_by": "gemini"
+}

@@ -10,6 +10,7 @@ import {bubble,splash} from './marks.mjs';
 import {threat,where} from './warn.mjs';
 import {gauge,Locks,waist,LOCK} from './gauge.mjs';
 import {Balloon,FADE,LIE,PUFF,MOST} from './whizz.mjs';
+import {Feet} from './feet.mjs';
 
 const ink='#1c1530',cream='#fff6cf',gold='#ffcd39',pink='#ff8fd2',lime='#c8ff5a',red='#ff2a3c',rose='#ff8f9c',aqua='#9fe8ff';
 const crumbs={
@@ -61,6 +62,8 @@ export class View{
   whizzed=()=>null;
   // Told when what is left of it lands.
   plopped=()=>{};
+  // Told when my feet tuck back into the slop on landing.
+  squeaked=()=>{};
   // Two canvases: the world, and everything written on the glass in front of it.
   constructor(canvas,world){
     this.canvas=canvas;this.world=world;
@@ -71,7 +74,7 @@ export class View{
   // Look at a new world.
   watch(g){
     for(const b of this.balloons||[])b.quiet();
-    this.balloons=[];this.aloft=new WeakSet();this.locks=new Locks();this.glints=[];
+    this.balloons=[];this.aloft=new WeakSet();this.locks=new Locks();this.glints=[];this.feet=new Feet();
     Object.assign(this,{r:g.p.r,yaw:angleOf(g.p.aim),pitch:0,spring:0,bounce:0,mouth:0,look:[0,1],walked:0,kick:0,marker:0,killed:0,
       cut:new WeakMap(),fronts:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],decals:[],stings:[],splashes:[],alarm:null,warned:null,feed:[],shake:0,white:0,t:0,banner:null,toldWhy:-99,
       bellies:Array.from({length:8},()=>new Belly()),burps:[],shelters:Array(8).fill(0),popped:Array(8).fill(-99)});
@@ -196,8 +199,13 @@ export class View{
       if(x.x!==undefined){this.stings.push({x:x.x,y:x.y,age:0});this.slosh(x,p,this.goo(p));}
       this.pop('OUCH!',0,0,red,null);
     }else if(type==='clang')this.shake=Math.max(this.shake,.2);
-    else if(type==='leap')this.bounce+=.25;
-    else if(type==='land'){this.bounce-=.3;this.shake=Math.max(this.shake,.18);this.dust(p);}
+    else if(type==='leap'){this.bounce+=.25;this.feet.kick(!!p.powers.boots);}
+    else if(type==='land'){
+      const {boots}=this.feet;
+      if(this.feet.land())this.squeaked(boots);
+      this.bounce-=boots?.18:.1;
+      if(boots)this.dust(p);
+    }
     else if(type==='relic')this.banner={head:relics[x.relic].label,color:hue(x.relic),sprite:art.relic(x.relic),age:0};
     else if(type==='tier'){
       const last=x>=KING;
@@ -344,6 +352,7 @@ export class View{
     this.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*.1;
     this.pitch+=(clamp(slopeOf(p.tilt),-.5,.4)-this.pitch)*.08;
     if(!p.leap)this.walked+=Math.min(1.6,Math.hypot(p.vx,p.vy)/(p.r*SPEED));
+    if(this.feet.step(p)==='tuck')this.squeaked(this.feet.boots);
     for(const b of g.blobs)if(b!==p){
       const o=this.others[b.i];
       o.look=towards(o.look,heading[1+b.aim],.25);
@@ -587,6 +596,11 @@ export class View{
     scene.hold(gun,[x,.62-this.kick*.12,-.6*zoom-dip+this.spring*.14-(p.leap?.04:0)],wide<1?.0195:.0225,{tilt:.06+this.kick*.11,turn:-.13,
       tint:this.white>4?lit.white:undefined,strength:.5});
     if(this.kick>.6)scene.hold(form.cube(),[x*.79,1.6,-.3*zoom],.11*this.kick*(.7+.4*Math.random()),{tint:tintOf(p.powers.sauce?'ffe04a':'ffc4e8'),strength:1,glow:1});
+    const pose=this.feet.pose(p,wide,this.zoom,!!this.ui?.touch);
+    if(pose)for(const f of pose.list){
+      scene.hold(f.boots?form.boot(f.side):form.sock(f.side,f.frame),f.at,f.s,{tilt:f.tilt,turn:f.turn,roll:f.roll,
+        tint:this.white>4?lit.white:undefined,strength:.5});
+    }
   }
   paint(ui){
     const {g}=ui,{scene}=this;

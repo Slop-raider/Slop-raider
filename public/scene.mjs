@@ -294,10 +294,14 @@ export class Scene{
     d[i+16]=line;d[i+17]=haze;d[i+18]=alpha;d[i+19]=glow;
   }
   // Something in my own hands: x to the left, y ahead and z up, in slop radii from the eye.
-  hold(model,[x,y,z],s,{tilt=0,turn=0,tint,strength=0,glow=0}={}){
+  hold(model,[x,y,z],s,{tilt=0,turn=0,roll=0,tint,strength=0,glow=0}={}){
     if(!this.ready)return;
     const c=Math.cos(tilt),n=Math.sin(tilt),e=Math.cos(turn),t=Math.sin(turn);
-    const X=[e*s,t*s,0],Y=[-t*c*s,e*c*s,n*s],Z=[t*n*s,-e*n*s,c*s];
+    let X=[e*s,t*s,0],Y=[-t*c*s,e*c*s,n*s],Z=[t*n*s,-e*n*s,c*s];
+    if(roll){
+      const r=Math.cos(roll),o=Math.sin(roll);
+      [X,Z]=[[0,1,2].map(i=>X[i]*r+Z[i]*o),[0,1,2].map(i=>Z[i]*r-X[i]*o)];
+    }
     this.raw('hand',this.meshOf(model,0),X,Y,Z,[0,1,2].map(i=>[x,y,z][i]-X[i]*model.w/2),tint,strength,0,0,1,glow);
   }
   flush(name){

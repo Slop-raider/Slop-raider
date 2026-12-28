@@ -28,6 +28,7 @@ view.yelped=t=>{if(ui.mode==='play'||ui.mode==='paused')play.yelp(loud(t));};
 const quiet=()=>ui.mode==='title'||ui.mode==='wait';
 view.whizzed=b=>{if(!quiet())return play.raspberry(b.mine?Math.max(.5,loud(b)):loud(b),b.deep,FLY/60);};
 view.plopped=b=>{if(!quiet())play.plop(loud(b));};
+view.squeaked=boots=>{if(!quiet())play.squeak(boots);};
 view.burped=(p,deep)=>{
   if(ui.mode!=='title'&&ui.mode!=='wait'&&p===(ui.g.over?ui.g.champ:ui.g.p))play.burp(deep);
 };
@@ -292,6 +293,7 @@ function effect(type,x,p=ui.g.p,s){
       }
       break;
     case 'leap':if(p.powers.boots)play.leap();else play.hop();break;
+    case 'land':return;
     case 'hurt':play.hurt();buzz(40);break;
     case 'tier':
       play.tier();

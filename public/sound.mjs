@@ -154,6 +154,18 @@ export const play={
   windup(){tone(150,360,.36,0,'triangle',.045);},
   clang(){tone(1320,1250,.3,0,'square',.05);tone(1980,1900,.25,.01,'square',.03);},
   leap(){tone(190,620,.2,0,'triangle',.18);},
+  // Feet tuck back into the slop with a little squeak (rubbery and deeper for Frog Boots).
+  squeak(boots){
+    if(boots){
+      tone(420,820,.07,0,'sine',.09);
+      tone(820,480,.06,.06,'triangle',.065);
+      tone(180,90,.08,0,'triangle',.08);
+      return;
+    }
+    tone(680,1180,.055,0,'sine',.075);
+    tone(1180,740,.05,.048,'sine',.055);
+    tone(320,520,.04,.01,'triangle',.035);
+  },
   land(){tone(150,45,.18,0,'triangle',.3);crunch(500,.12,.3);},
   relic(){chord([523,659,784,1047,1319],.055,.22,'square',.05);},
   fade(){tone(660,220,.2,0,'triangle',.1);},
