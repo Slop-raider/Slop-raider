@@ -1,68 +1,67 @@
-import {create,tick,kinds,relics,size,kingAction,ranking,lookAt,order,aimOf,tiltOf,angleOf,KING,EYE,FLIGHT} from './world.mjs';
-import {Round} from './link.mjs';
-import {View,themeOf,title,kingTips} from './render.mjs';
-import {warmUp} from './models.mjs';
-import {lastCall,LAST} from './lastcall.mjs';
-import {pilot,computers,temper} from './pilot.mjs';
-import {FLY} from './whizz.mjs';
+import {HZ,LAND,VOTE,COIN,SLIME,CHEST,GOLD,POWERS} from './world.mjs';
+import {Arena} from './arena.mjs';
+import {Island} from './link.mjs';
+import {View,TILT} from './view.mjs';
+import {Hud,DARES,PRIZE,causes,pct} from './hud.mjs';
+import {HATS,COLORS,KINGLY,YELLOW,PAPER} from './look.mjs';
 import {play,music,unlock,setMute,rest} from './sound.mjs';
 
-const main=document.querySelector('main'),canvas=document.querySelector('#glass'),world=document.querySelector('#world'),status=document.querySelector('#status');
-function read(key,fallback){
-  try {return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}
-}
-function save(key,value){
-  try {localStorage.setItem(key,JSON.stringify(value));}catch{}
-}
-// The record is a radius. Scores from the old game don't count.
-const bestKey='slopraider_size_v1',muteKey='slopraider_muted',authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1';
-const ui={mode:'title',t:0,best:Number(read(bestKey,0))||0,mute:read(muteKey,false),touch:matchMedia('(pointer:coarse)').matches,
-  toast:'',expires:0,hover:'',down:'',stick:null,thumb:null,hint:false,
-  // Where I look, what I hold down, and whether the mouse is still free.
-  yaw:0,pitch:0,fire:false,jump:false,steer:'mouse',free:false,sight:null,ahead:0,
-  round:null,queue:null,knock:'',invited:false,owed:0,joined:[],from:0,grown:false,since:0,
-  // The last second of the last call that was heard, and whether it was announced.
-  second:99,called:false};
-setMute(ui.mute);
-const view=new View(canvas,world);
-// How loud something is from where I am.
-const loud=o=>{const {p}=ui.g;return Math.max(0,1-Math.hypot(o.x-p.x,o.y-p.y)/(16*p.r));};
-view.yelped=t=>{if(ui.mode==='play'||ui.mode==='paused')play.yelp(loud(t));};
-const quiet=()=>ui.mode==='title'||ui.mode==='wait';
-view.whizzed=b=>{if(!quiet())return play.raspberry(b.mine?Math.max(.5,loud(b)):loud(b),b.deep,FLY/60);};
-view.plopped=b=>{if(!quiet())play.plop(loud(b));};
-view.squeaked=boots=>{if(!quiet())play.squeak(boots);};
-view.burped=(p,deep)=>{
-  if(ui.mode!=='title'&&ui.mode!=='wait'&&p===(ui.g.over?ui.g.champ:ui.g.p))play.burp(deep);
-};
+const main=document.querySelector('main'),canvas=document.querySelector('#game'),status=document.querySelector('#status');
+function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
+function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch{}}
+const authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1',muteKey='slopraider_muted',bestKey='slopraider_land_v1',purseKey='slopraider_hats_v1',dareKey='slopraider_dare_v1',learntKey='slopraider_loops_v1';
 
-// Phones get fewer pixels when they can't keep up.
+const purse=read(purseKey,{}),whole=n=>Number.isInteger(n)&&n>=0?n:0;
+const ui={mode:'title',t:0,w:1,h:1,r:1,island:null,view:null,table:[],look:null,eye:0,color:1+Math.floor(Math.random()*6),
+  wallet:whole(purse.coins),owned:[0,...(Array.isArray(purse.owned)?purse.owned.filter(i=>HATS[i]&&i):[])],hat:0,
+  best:Number(read(bestKey,0))||0,mute:!!read(muteKey,false),dare:null,nemesis:0,danger:0,hint:'',peak:0,voted:false,crowned:false,
+  toast:'',toastAt:0,toastEnd:0,hover:'',down:'',stick:null,end:null,endAt:0,cause:'',earned:'',from:'title'};
+if(ui.owned.includes(purse.hat))ui.hat=purse.hat;
+const keep=()=>save(purseKey,{coins:ui.wallet,owned:ui.owned.filter(i=>i),hat:ui.hat});
+function today(){
+  const day=Math.floor(Date.now()/864e5);
+  if(ui.dare?.day===day)return;
+  const dare=DARES[day%DARES.length],old=read(dareKey,{});
+  ui.dare={...dare,day,count:old.day===day?Number(old.count)||0:0};
+}
+today();
+// Something that may count for today's dare. A share only counts when it beats the last one.
+function dared(id,n=1){
+  const {dare}=ui;
+  if(dare.id!==id||dare.count>=dare.goal)return;
+  const count=id==='share'?Math.max(dare.count,Math.floor(n)):dare.count+n;
+  if(count===dare.count)return;
+  dare.count=count;
+  save(dareKey,{day:dare.day,count});
+  if(count<dare.goal)return;
+  ui.wallet+=PRIZE;keep();
+  notify('DARE DONE! +'+PRIZE+' COINS',YELLOW);play.reward();
+}
+setMute(ui.mute);
+const view=ui.view=new View(canvas),hud=new Hud();
+view.calm=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 let quality=1;
 function resize(){
-  const w=innerWidth,h=innerHeight,ratio=Math.min(globalThis.devicePixelRatio||1,2);
-  const k=Math.min(ratio,Math.sqrt(1.8e6/Math.max(1,w*h)));
-  // Letters stay sharp when the world gets coarser.
-  for(const [c,q] of [[canvas,k],[world,k*quality]]){
-    c.width=Math.max(160,Math.round(w*q));
-    c.height=Math.max(160,Math.round(h*q));
-  }
-  view.resize();
+  ui.w=Math.max(1,innerWidth);ui.h=Math.max(1,innerHeight);
+  const most=Math.min(globalThis.devicePixelRatio||1,2),r=Math.min(most,Math.sqrt(2.6e6/(ui.w*ui.h)))*quality;
+  canvas.width=Math.round(ui.w*r);canvas.height=Math.round(ui.h*r);
+  ui.r=canvas.width/ui.w;
 }
 resize();
 window.addEventListener('resize',resize);
+function notify(words,color=PAPER,secs=2.6){Object.assign(ui,{toast:words,toastColor:color,toastAt:ui.t,toastEnd:ui.t+secs});status.textContent=words;}
+const buzz=n=>{try{navigator.vibrate?.(n);}catch{}};
 
 // --- The line to the server ---
-
 // Only normalized credentials are shared. Platform credentials stay on the server.
 function sync({auth,progress}){
   if(auth){
     const {player_id,token,name}=auth,identity={player_id,token,name};
     save(authKey,identity);
-    try {window.parent?.SlopBallot?.syncAuth(identity);}catch{}
+    try{window.parent?.SlopBallot?.syncAuth(identity);}catch{}
   }
-  if(progress)try {window.parent?.SlopBallot?.syncProgress(progress);}catch{}
+  if(progress)try{window.parent?.SlopBallot?.syncProgress(progress);}catch{}
 }
-// My own invite code stays the same, so an old link keeps working.
 let myCode=read(codeKey,'');
 if(!/^[a-z0-9]{8}$/.test(myCode)){
   myCode=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>'abcdefghjkmnpqrstuvwxyz23456789'[n%31]).join('');
@@ -75,562 +74,409 @@ function joinCode(){
   const code=/[#&]join=([a-z0-9]{8})\b/.exec(hash||globalThis.location?.hash||'')?.[1];
   return code===myCode?undefined:code;
 }
-ui.invited=!!joinCode();
-let line=null,heardAt=0,wanted=false,giveUp=0;
+const link='https://slopraider.com/#join='+myCode;
+let line=null,local=null,heardAt=0,asked=0,retry=0,resting=false,taken=false,acc=0;
+const island=ui.island=new Island(steps=>say(steps),event);
 function connect(){
-  if(line)return;
+  if(line||taken)return;
+  retry=ui.t+6;
   try{
     const url=new URL('/ws',location.href);
     url.protocol=url.protocol==='https:'?'wss:':'ws:';
-    const socket=new WebSocket(url),{player_id='',token='',name=''}=read(authKey,{});
-    const mine=line={socket,todo:[{t:'hello',auth:{player_id,token,name},code:myCode}]};
-    socket.onopen=()=>{for(const m of mine.todo.splice(0))socket.send(JSON.stringify(m));};
+    const socket=new WebSocket(url),{player_id='',token='',name=''}=read(authKey,{})||{},mine=line={socket,open:false};
+    heardAt=performance.now();
+    socket.onopen=()=>{
+      mine.open=true;
+      socket.send(JSON.stringify({t:'hello',auth:{player_id,token,name},code:myCode}));
+      if((ui.mode==='join'||ui.waiting)&&!local)ask();
+      else if(ui.mode!=='play'&&!resting)socket.send('{"t":"watch"}');
+    };
     socket.onmessage=e=>{if(line===mine)try{hear(JSON.parse(e.data));}catch(err){console.error('Message failed',err);}};
     socket.onclose=e=>{
       // Playing in another tab now. Two tabs shouldn't fight over the line.
-      if(e?.code===4001)wanted=false;
+      if(e?.code===4001)taken=true;
       if(line===mine)hangUp();
     };
-  }catch(err){
-    console.warn('No connection',err.message);
-    line=null;
-  }
-}
-function tell(message){
-  if(!line)return;
-  if(line.socket.readyState===1)line.socket.send(JSON.stringify(message));
-  else if(!Array.isArray(message))line.todo.push(message);
+  }catch(err){console.warn('No connection',err.message);line=null;}
 }
 function hangUp(){
   const old=line;
   line=null;
   try{old?.socket.close();}catch{}
-  if(ui.mode==='wait')alone();
-  else if(ui.round){
-    // The world goes on right where it was.
-    const {round}=ui;
-    ui.round=null;
-    if(!ui.g.over){
-      round.alone(()=>temper());
-      notify('CONNECTION LOST. YOU PLAY ALONE');
-    }
+  if(local)return;
+  const was=ui.mode;
+  alone();
+  if(was==='play'){
+    ui.mode='join';ask();
+    notify(taken?'YOU PLAY IN ANOTHER TAB':'CONNECTION LOST. FRESH START!');
+  }else if(was==='join'||ui.waiting)ask();
+}
+// Without a server there is an island in this very browser, with computer blobs only.
+function alone(){
+  if(local)return;
+  const arena=new Arena({warm:30*HZ}),guest={name:'YOU',send:hear,all:hear};
+  local={arena,guest};
+  ui.guest=true;
+  arena.watch(guest);
+}
+function say(m){
+  if(local){
+    const {arena,guest}=local;
+    if(Array.isArray(m))arena.input(guest,m);
+    else if(m.t==='play')arena.join(guest,m.hat);
+    else if(m.t==='leave'){arena.leave(guest);arena.watch(guest);}
+    return;
   }
-  // Friends with my link should find me here.
-  if(wanted&&old)setTimeout(connect,3000);
+  if(line?.socket.readyState===1)line.socket.send(JSON.stringify(m));
+}
+// One place on an island, please.
+function ask(){
+  asked=ui.t;
+  say({t:'play',join:joinCode(),hat:ui.hat});
 }
 function hear(m){
   heardAt=performance.now();
-  if(m.b)return ui.round?.apply(m);
+  if(m.a!==undefined)return earn(m);
   switch(m.t){
-    case 'auth':return sync(m);
+    case undefined:if(island.owner)island.apply(m);return;
+    case 'auth':sync(m);ui.guest=false;return;
+    case 'guest':ui.guest=true;return;
     case 'reward':
       sync(m);
       for(const reward of m.rewards){
-        const words='+1 '+reward.toUpperCase()+' EARNED';
-        ui.reward=ui.reward?'+1 VOTE AND +1 IDEA EARNED':words;
-        notify(words);
-        play.reward();
+        const words='+1 '+reward.toUpperCase()+' EARNED!';
+        ui.earned=ui.earned?'+1 VOTE AND +1 IDEA EARNED!':words;
+        notify(words,YELLOW,4);play.reward();
       }
       return;
-    // No spot yet. The server says how long it takes and shows a round meanwhile.
-    case 'wait':
-      if(ui.mode!=='wait')return;
-      if(!ui.queue)status.textContent=(m.name?'Waiting for a spot next to '+m.name:'Every round is full')+(m.left?'. '+m.left+' seconds at most':'');
-      release();
-      ui.queue={name:m.name,ahead:m.ahead,left:m.left,at:ui.t};
-      giveUp=Infinity;
+    case 'full':if(ui.mode==='join'||ui.waiting){ui.waiting=false;if(ui.mode==='join')ui.mode='title';notify('THE ISLAND IS FULL. TRY AGAIN IN A MOMENT');}return;
+    case 'watch':case 'sync':
+      island.load(m);
+      if(m.t==='watch')view.reset(island);
       return;
-    case 'watch':
-      if(ui.mode!=='wait')return;
-      look(new Round(m,()=>{},effect,true));
-      return;
-    case 'dark':
-      if(ui.mode==='wait')unlook();
-      return;
-    case 'knock':ui.knock=m.name;notify(m.name+' WAITS FOR YOUR NEXT ROUND');return;
-    case 'guest':ui.guest=true;if(ui.round)notify('OFFLINE. NO BALLOT REWARDS');return;
     case 'start':
-      if(ui.mode!=='wait')return tell({t:'leave'});
-      if(ui.queue)play.start();
-      begin(new Round(m,tell,effect));
-      if(m.was)view.effect('in',m.was,ui.g);
+      if(ui.mode!=='join'&&!ui.waiting)return say({t:'leave'});
+      return begin(m);
+    case 'end':return finish(m);
   }
 }
-async function invite(){
-  const link='https://slopraider.com/#join='+myCode;
-  wanted=true;
-  connect();
-  try{await navigator.clipboard.writeText(link);}catch{
-    // Older browsers only copy what is selected.
-    try{
-      const box=document.createElement('textarea');
-      box.value=link;
-      box.style.cssText='position:fixed;opacity:0;user-select:text;-webkit-user-select:text';
-      document.body.appendChild(box);
-      box.select();
-      const copied=document.execCommand('copy');
-      box.remove();
-      if(!copied)throw Error('Not copied');
-    }catch{window.prompt?.('Send this link to a friend:',link);return;}
-  }
-  notify('LINK COPIED. SEND IT TO A FRIEND');
+function begin(m){
+  island.load(m);
+  const me=island.players.get(m.you);
+  view.reset(island,me.x,me.y);
+  // That blob may be somebody else by now.
+  const foe=island.players.get(ui.nemesis);
+  if(!foe||foe.name!==ui.foeName)ui.nemesis=0;
+  Object.assign(ui,{mode:'play',waiting:false,color:m.you,eye:m.you,want:me.dir,peak:0,voted:false,crowned:false,counted:0,danger:0,earned:'',shared:false,first:false,loops:0,hintEnd:0,stick:null});
+  acc=0;
+  play.start();
+  status.textContent='Playing';
+  if(ui.guest)notify(local?'OFFLINE. NO BALLOT REWARDS':'NO BALLOT REWARDS RIGHT NOW');
 }
-function notify(words){
-  ui.toast=words;
-  ui.expires=ui.t+200;
-  status.textContent=words;
+function earn(m){
+  island.own(m);
+  if(ui.mode!=='play')return;
+  const more=m.c-ui.counted;
+  if(more>0){ui.counted=m.c;ui.wallet+=more;keep();}
+}
+function finish(end){
+  if(ui.mode!=='play')return;
+  const more=end.coins-ui.counted;
+  if(more>0){ui.wallet+=more;keep();}
+  const last=island.me;
+  island.me=null;island.you=0;
+  ui.record=end.top>ui.best;
+  if(ui.record){ui.best=end.top;save(bestKey,ui.best);}
+  Object.assign(ui,{mode:'over',end,endAt:ui.t,stick:null,hint:'',danger:0,nemesis:end.id||0,foeName:end.by,cause:(causes[end.how]||causes.cut)(end.by||'Somebody')});
+  if(last)ui.look=[last.x,last.y];
+  ui.eye=0;
+  held.clear();
+  view.shake=1;play.dead();buzz(120);
+  status.textContent=ui.cause+'. You owned '+pct(end.top)+' of the island.';
 }
 
-// Watch a round while there is no spot in one.
-function look(round){
-  Object.assign(ui,{round,g:round.g,joined:[]});
-  heardAt=performance.now();
-  view.watch(ui.g);
-  warm=warmUp(themeOf(ui.g));
-}
-function unlook(){
-  if(!ui.round)return;
-  ui.round=null;
-  demo();
-}
-let steer;
-const crowd=n=>[{name:'YOU'},...computers(n)].map((c,seat)=>({...c,seat}));
-const anySeed=()=>Math.floor(Math.random()*4294967296);
-function demo(){
-  ui.g=create(anySeed(),crowd(3));
-  // Big enough to have some fun with.
-  ui.g.blobs.forEach((p,i)=>{
-    const r=[3,3.6,2.4,1.8][i];
-    Object.assign(p,{m:r*r,r,top:r,tier:2,brain:temper()});
-  });
-  steer=pilot({pace:12,aim:.8});
-  view.watch(ui.g);
-}
-let warm=[][Symbol.iterator]();
-function mode(next){
-  ui.mode=next;
-  letGo();
-  ui.hover=ui.down='';
-  if(next!=='play')release();
-  status.textContent={title:'Slop Raider',wait:'Starting',play:'Playing',paused:'Paused'}[next]??status.textContent;
-}
-function start(now){
-  if(ui.mode==='wait'&&!now)return;
-  unlook();
-  mode('wait');
-  play.start();
-  window.focus();
-  // The browser only lends the mouse right after a click.
-  grab();
-  Object.assign(ui,{queue:null,round:null,reward:'',guest:false});
-  giveUp=ui.t+270;
-  connect();
-  if(!line)return alone();
-  tell({t:'play',join:now?undefined:joinCode()});
-}
-function begin(round,g=round.g){
-  Object.assign(ui,{round,g,hint:true,record:false,hold:0,owed:0,knock:'',queue:null,joined:[],from:g.p.r,grown:false,since:g.time,second:99,called:false,yaw:angleOf(g.p.aim),pitch:0,sight:null});
-  heardAt=performance.now();
-  view.watch(g);
-  warm=warmUp(themeOf(g));
-  mode('play');
-  grab();
-  if(ui.guest)notify('OFFLINE. NO BALLOT REWARDS');
-}
-// Without a server there are only computer blobs to eat.
-function alone(){
-  tell({t:'leave'});
-  const g=create(anySeed(),crowd(4));
-  for(const p of g.blobs)if(p!==g.p)p.brain=temper();
-  begin(null,g);
-  notify('OFFLINE. NO BALLOT REWARDS');
-}
-let spotted=-99;
-function effect(type,x,p=ui.g.p,s){
-  const {g}=ui,mine=p===g.p;
-  if(type==='join'){
-    // The name may still change, so remember who it is.
-    if(!mine)ui.joined=[...ui.joined.filter(j=>j.blob!==p),{blob:p,until:ui.t+220}].slice(-3);
-    if(p.name===ui.knock)ui.knock='';
-    if(ui.mode==='play'){play.tap();status.textContent=p.name+' joined';}
-    return;
-  }
-  view.effect(type,x,g,p,s);
-  if(ui.mode==='title'||ui.mode==='wait')return;
-  const buzz=n=>{try {navigator.vibrate?.(n);}catch{}};
+// --- What happens on the island ---
+const loud=(x,y)=>ui.look?Math.max(0,1-Math.hypot(x-ui.look[0],y-ui.look[1])/26):0;
+let clangAt=0;
+function event(type,a,what){
+  if(document.hidden)return;
+  const you=ui.mode==='play'?island.you:0,name=id=>island.players.get(id)?.name||'SOMEBODY';
   switch(type){
-    case 'shoot':return play.shoot(mine?1:.3*loud(p),!!p.powers.sauce);
-    case 'hit':if(mine&&(x.kind!==KING||kingAction(g)==='bite'))play.hit();return;
-    case 'splash':return;
-    case 'scream':
-      play.scream(mine?Math.max(.5,loud(x)):loud(x));
-      if(mine){buzz(20);status.textContent='The chest runs away screaming';}
+    case 'land':{
+      const [id,loop,...cells]=a,p=island.players.get(id);
+      if(!p||island.n-p.born<3&&!loop)return;
+      if(id!==you&&!loud(p.x,p.y))return;
+      const n=view.flash(cells,COLORS[id]);
+      if(id!==you)return;
+      const share=n/LAND*100;
+      view.say(p.sx??p.x,p.sy??p.y,'+'+share.toFixed(1)+'%',COLORS[id].light,Math.min(1.7,.9+share*.12));
+      play.land(share);buzz(Math.min(40,10+share*6));
+      ui.loops++;
       return;
-    case 'trip':return play.trip(loud(x));
-    case 'whizz':if(mine)status.textContent='The slime flies off like a balloon';return;
-    case 'block':case 'clang':if(s){if(x===g.p)play.clang();return;}break;
-    case 'sting':
-      if(s&&x===g.p)play.hit();
-      if(mine&&!(s&&g.guest)){play.sting();ui.hold=0;buzz(20);}
+    }
+    case 'splat':{
+      const [id,by,how]=a;
+      if(how==='left'||how==='away')return;
+      view.splash(what.x,what.y,COLORS[id].main,26,1.2);
+      if(by===you&&you){
+        const revenge=id===ui.nemesis&&what.name===ui.foeName;
+        view.say(what.x,what.y,how==='loop'?'SWALLOWED!':'SPLAT!',YELLOW,1.5);
+        notify(revenge?'REVENGE! '+what.name+' IS GONE. +25 COINS':'YOU '+(how==='cut'?'SPLATTED ':'SWALLOWED ')+what.name+'! +10 COINS',YELLOW);
+        if(revenge){ui.wallet+=25;keep();}
+        view.shake=.8;play.splat();play.kill();buzz(60);
+        dared('cut');if(how==='loop')dared('loop');
+      }else play.splat(loud(what.x,what.y)*.6);
+      if(id===ui.nemesis&&ui.mode==='play')ui.nemesis=0;
       return;
-    // Just a nudge, whoever it is.
-    case 'bump':if(mine||x===g.p){play.bump();buzz(8);}return;
-    case 'splat':
-      if(x===g.p){play.splat(1);buzz(30);status.textContent='You splatted '+p.name;}
-      else if(mine){play.hurt();buzz(80);status.textContent=x.name+' splatted you';}
-      else play.splat(.4*loud(p));
-      return;
-  }
-  if(!mine){
-    if(type==='feast'||type==='over')play.feast();
-    return;
-  }
-  const share=x?.r/p.r;
-  switch(type){
-    case 'pop':case 'eat':
-      if(type==='eat'&&x.hidden>g.time)break;
-      play.bite(share);
-      if(share>.8){
-        ui.hold=Math.max(ui.hold,2);
-        buzz(10);
+    }
+    case 'loot':{
+      const [,by,kind,power]=a;
+      if(!what)return;
+      view.splash(what.x,what.y,kind===SLIME?'#7be04d':YELLOW,kind===COIN?4:9,.7);
+      if(by!==you||!you)return;
+      play.coin(kind);
+      dared(['coin','slime','chest','slime'][kind]);
+      if(kind===GOLD)notify('GOLDEN SLIME! +25 COINS',YELLOW);
+      if(kind===CHEST){
+        play.chest();
+        const i=POWERS.indexOf(power);
+        notify(['HOT SAUCE! YOU ARE FASTER','BUBBLE! NOBODY CAN CUT YOUR TAIL','BIG SPLASH! MORE LAND'][i],['#ffb35c','#a8f0ff','#8bf071'][i]);
       }
-      break;
-    case 'leap':if(p.powers.boots)play.leap();else play.hop();break;
-    case 'land':return;
-    case 'hurt':play.hurt();buzz(40);break;
-    case 'tier':
-      play.tier();
-      status.textContent='You can eat '+kinds[x].plural.toLowerCase();
-      break;
-    case 'feast':play.feast();ui.hold=8;break;
-    case 'over':play.feast();break;
-    // It only whistles once it is close.
-    case 'moon':play.call();break;
-    case 'spot':
-      if(ui.t-spotted>40){spotted=ui.t;play.spot();}
-      break;
-    case 'relic':
-      play.relic();
-      status.textContent=relics[x.relic].label.toLowerCase();
-      break;
-    default:play[type]?.();
+      return;
+    }
+    case 'king':
+      if(what)view.splash(what.x,what.y,KINGLY.main,60,1.6);
+      if(a[0]===you&&you){ui.crowned=true;notify('YOU LOOPED THE SLOP KING! +60 COINS',YELLOW,4);view.shake=1;play.king();buzz(100);dared('king');}
+      else if(ui.mode==='play')notify(name(a[0])+' LOOPED THE SLOP KING');
+      return;
+    case 'kingin':if(ui.mode==='play'){notify('THE SLOP KING IS HERE. LOOP HIM!',YELLOW);play.crown();}return;
+    case 'clang':if((a[0]===you||a[1]===you)&&you&&ui.t>clangAt){clangAt=ui.t+.4;play.clang();}
   }
-}
-function finish(){
-  const {g}=ui,{p}=g,table=ranking(g);
-  ui.round=null;
-  ui.record=ui.grown&&p.top>ui.best;
-  if(ui.record){ui.best=p.top;save(bestKey,ui.best);}
-  ui.endedAt=ui.t;
-  mode('over');
-  status.textContent=(g.champ===p?'You ate the moon. ':g.champ.name+' ate the moon. ')+size(p.r).toFixed(1)+' metres. '+
-    'Top 3: '+table.slice(0,3).map(b=>b===p?'you':b.name).join(', ')+'. You ate '+
-    kinds.filter(k=>p.ate[k.id]).map(k=>p.ate[k.id]+' '+k.plural.toLowerCase()).join(', ');
 }
 
 // --- Hands on ---
-// WASD walks and the mouse looks, as in any shooter. Without a mouse the left and right
-// arrows turn, and on a phone one thumb walks while the other aims.
-const walks={ArrowUp:[1,0],KeyW:[1,0],ArrowDown:[-1,0],KeyS:[-1,0],KeyA:[0,-1],KeyD:[0,1]},turns={ArrowLeft:-1,KeyQ:-1,ArrowRight:1,KeyE:1};
-const triggers=['KeyF','KeyJ'],held=new Set();
-const STEEPEST=1.35;
-let spin=0,thumb=null,mouse=null,trigger=false;
-const locked=()=>document.pointerLockElement===main;
-function grab(){
-  if(ui.touch||locked())return;
-  // Some browsers answer with a promise, others with nothing.
-  try{main.requestPointerLock?.()?.catch?.(()=>{});}catch{}
+const ways={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0]},held=new Set();
+let finger=null,mouse=null;
+function pointed(x,y){
+  const me=island.players.get(island.you);
+  if(!me||me.sx===undefined)return;
+  const [X,Y]=view.put(me.sx,me.sy,.6);
+  if(Math.hypot(x-X,y-Y)>10)ui.want=Math.atan2((y-Y)/TILT,x-X);
 }
-function release(){try{if(locked())document.exitPointerLock();}catch{}}
-function letGo(){
-  held.clear();
-  ui.stick=thumb=null;
-  trigger=ui.fire=ui.jump=false;spin=0;
-}
-function turn(dx,dy){
-  ui.yaw=(ui.yaw+dx)%(2*Math.PI);
-  ui.pitch=Math.max(-STEEPEST,Math.min(STEEPEST,ui.pitch-dy));
-}
-// What is nearest to the crosshair, and how far off it is.
-function closest(){
-  const {g}=ui,p=g.p;
-  let best=.2,found=null;
-  const look=(t,z)=>{
-    const dx=t.x-p.x,dy=t.y-p.y,d=Math.hypot(dx,dy);
-    if(d>(FLIGHT-1)*p.r+t.r||d<1e-6)return;
-    const side=Math.atan2(dy,dx)-ui.yaw,yaw=Math.atan2(Math.sin(side),Math.cos(side)),off=Math.max(0,Math.abs(yaw)-Math.atan(t.r/d)*.6);
-    if(off+d/p.r*.004<best){best=off+d/p.r*.004;found={t,yaw,off,pitch:Math.atan2(z+t.r*.8-EYE*p.r-p.z,d)};}
-  };
-  for(const t of g.things)if(typeof t.kind==='number'&&!t.dead&&!(t.hidden>g.time)&&t.r>.18*p.r&&t.r<2.2*p.r&&(t.kind!==KING||kingAction(g)==='bite'))look(t,0);
-  for(const b of g.blobs)if(b!==p)look(b,b.z);
-  return found;
-}
-// One tick of the hands: turn, help thumbs and keys a little, and pull the trigger.
-function handle(){
-  const {g}=ui;
-  let way=0;
-  for(const code of held)way+=turns[code]||0;
-  spin=way?Math.min(1,spin+.08):0;
-  if(way)turn(Math.sign(way)*(.016+.032*spin),0);
-  // The mouse is still free: the edges of the screen turn, too.
-  ui.free=ui.steer==='mouse'&&!ui.touch&&!locked();
-  if(ui.free&&mouse){
-    const x=mouse.x/innerWidth*2-1;
-    if(Math.abs(x)>.8)turn(Math.sign(x)*(Math.abs(x)-.8)*.22,0);
-  }
-  ui.fire=trigger;
-  if(ui.steer!=='mouse'||ui.touch){
-    // Nobody can aim up and down with arrows, and hardly with a thumb.
-    const near=closest(),calm=ui.touch&&thumb?.fresh>0?.04:.16;
-    if(thumb)thumb.fresh--;
-    ui.pitch+=((near?near.pitch:-.06)-ui.pitch)*calm;
-    if(near&&ui.touch&&near.off<.12)ui.yaw+=near.yaw*.05;
-  }
-  ui.sight=lookAt(g,g.p,aimOf(ui.yaw),tiltOf(ui.pitch));
-  // On a phone the gun goes off by itself when there is something worth it in front.
-  if(ui.touch&&ui.sight){
-    const {hit,blob}=ui.sight;
-    if(hit.kind===KING){
-      if(kingAction(g)==='bite')ui.fire=true;
-    }else if(blob?!hit.spared&&!hit.safe:hit.mode!=='run'&&hit.r<1.5*g.p.r)ui.fire=true;
-  }
-}
-// Everything my hands do in one tick, as one number for the server.
-function orders(){
-  let ahead=0,side=0;
-  for(const code of held)if(walks[code]){ahead+=walks[code][0];side+=walks[code][1];}
-  if(ui.stick&&Math.hypot(ui.stick.dx,ui.stick.dy)>.18){ahead=-ui.stick.dy;side=ui.stick.dx;}
-  const walk=ahead||side?1+aimOf(ui.yaw+Math.atan2(side,ahead)):0;
-  return order(walk,aimOf(ui.yaw),tiltOf(ui.pitch),ui.fire,ui.jump||held.has('Space'));
-}
-function activate(id){
-  unlock();
-  if(id!=='sound')play.tap();
-  if(id==='start')start();
-  if(id==='again'&&ui.t-ui.endedAt>75)start();
-  if(id==='now')start(true);
-  if(id==='invite')invite();
-  if(id==='back'){tell({t:'leave'});unlook();mode('title');}
-  if(id==='pause'){
-    if(ui.mode==='play'){mode('paused');rest();}
-    else if(ui.mode==='paused'){mode('play');grab();}
-  }
-  if(id==='resume'){mode('play');grab();}
-  if(id==='leave'){tell({t:'leave'});ui.round=null;demo();mode('title');}
-  if(id==='sound'){ui.mute=!ui.mute;save(muteKey,ui.mute);setMute(ui.mute);play.tap();}
-}
-const primary={title:'start',over:'again',paused:'resume'};
-window.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey)return;
-  const {code}=e,ok=code==='Space'||code==='Enter';
-  if(ok&&e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible'))return;
-  const hand=walks[code]||turns[code]||triggers.includes(code);
-  if(!hand&&!ok&&!['Escape','KeyP','KeyM'].includes(code))return;
-  e.preventDefault();
-  if(e.repeat)return;
-  if(ui.mode==='play'&&(hand||ok)){
-    unlock();
-    ui.touch=false;
-    held.add(code);
-    if(turns[code])ui.steer='keys';
-    if(triggers.includes(code)||code==='Enter')trigger=true;
-  }
-  else if(code==='KeyM')activate('sound');
-  else if(ok){if(primary[ui.mode])activate(primary[ui.mode]);}
-  else if(!hand)activate('pause');
-});
-window.addEventListener('keyup',e=>{
-  held.delete(e.code);
-  if(triggers.includes(e.code)||e.code==='Enter')trigger=false;
-});
-function away(){
-  letGo();mouse=null;
-  if(ui.mode==='play')activate('pause');
-  rest();
-}
-window.addEventListener('blur',away);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)away();else heardAt=performance.now();});
-// Escape gives the mouse back, and that is a break.
-let had=false;
-document.addEventListener('pointerlockchange',()=>{
-  if(had&&!locked()&&ui.mode==='play')activate('pause');
-  had=locked();
-  // It took a while, and the round is not on any more.
-  if(had&&ui.mode!=='play'&&(ui.mode!=='wait'||ui.queue))release();
-});
-try{window.parent.addEventListener('hashchange',()=>{ui.invited=!!joinCode();});}catch{}
-const spot=e=>({x:e.clientX*canvas.width/innerWidth,y:e.clientY*canvas.height/innerHeight});
-const within=(at,[x,y,r])=>Math.hypot(at.x-x,at.y-y)<r*1.25;
-window.addEventListener('pointerdown',e=>{
-  unlock();
-  ui.touch=e.pointerType!=='mouse';
-  if(ui.mode!=='play'||e.target instanceof HTMLButtonElement)return;
-  if(!ui.touch){
-    ui.steer='mouse';
-    grab();
-    if(!e.button)trigger=true;
-    return;
-  }
-  const at=spot(e),{fire,jump}=view.spots(),id=e.pointerId;
-  if(within(at,jump))ui.jump=id;
-  else if(within(at,fire)){trigger=true;thumb={id,...at,fresh:0,fire:true};}
-  else if(at.x<canvas.width*.45){if(!ui.stick)ui.stick={id,...at,dx:0,dy:0};}
-  else if(!thumb)thumb={id,...at,fresh:0};
-});
 window.addEventListener('pointermove',e=>{
-  if(e.pointerType==='mouse'){
-    mouse={x:e.clientX,y:e.clientY};
-    if(ui.mode!=='play')return;
-    ui.touch=false;
-    if(e.movementX||e.movementY){
-      ui.steer='mouse';
-      // Some browsers report a wild jump now and then.
-      const fine=n=>Math.max(-250,Math.min(250,n||0))*.0023;
-      turn(fine(e.movementX),fine(e.movementY));
-    }
+  awake();
+  if(e.pointerType==='mouse'){mouse=[e.clientX,e.clientY];ui.keys=false;return;}
+  if(!finger||e.pointerId!==finger.id)return;
+  let dx=e.clientX-finger.x,dy=e.clientY-finger.y;
+  const d=Math.hypot(dx,dy);
+  // The middle of the stick comes along with the thumb.
+  if(d>46){finger.x+=dx*(1-46/d);finger.y+=dy*(1-46/d);dx*=46/d;dy*=46/d;}
+  if(d>7)ui.want=Math.atan2(dy/TILT,dx);
+  ui.stick={x:finger.x,y:finger.y,dx,dy};
+});
+window.addEventListener('pointerdown',e=>{
+  unlock();awake();
+  if(e.pointerType==='mouse'){mouse=[e.clientX,e.clientY];return;}
+  ui.touch=true;
+  if(ui.mode!=='play'||e.target?.dataset?.id)return;
+  mouse=null;ui.keys=false;
+  finger={id:e.pointerId,x:e.clientX,y:e.clientY};
+  ui.stick={x:e.clientX,y:e.clientY,dx:0,dy:0};
+});
+for(const type of ['pointerup','pointercancel'])window.addEventListener(type,e=>{if(finger?.id===e.pointerId){finger=null;ui.stick=null;}});
+window.addEventListener('keydown',e=>{
+  awake();
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(ways[e.code]){
+    e.preventDefault();
+    held.add(e.code);ui.keys=true;
     return;
   }
-  const at=spot(e),s=ui.stick;
-  if(thumb?.id===e.pointerId){
-    const k=.0085/view.dot;
-    turn((at.x-thumb.x)*k,(at.y-thumb.y)*k*.8);
-    Object.assign(thumb,at,{fresh:12});
-    return;
+  if(e.repeat)return;
+  if(e.code==='KeyM')return act('sound');
+  if(e.code==='Escape')return act({play:'leave',hats:'back',over:'title'}[ui.mode]);
+  if((e.code==='Space'||e.code==='Enter')&&!e.target?.dataset?.id){
+    e.preventDefault();
+    act({title:'start',over:'again',hats:'back'}[ui.mode]);
   }
-  if(s?.id!==e.pointerId)return;
-  // The stick trails a thumb that wanders off.
-  const reach=20*view.dot;
-  let dx=(at.x-s.x)/reach,dy=(at.y-s.y)/reach;
-  const n=Math.hypot(dx,dy);
-  if(n>1){
-    dx/=n;dy/=n;
-    s.x=at.x-dx*reach;s.y=at.y-dy*reach;
-  }
-  s.dx=dx;s.dy=dy;
 });
-for(const type of ['pointerup','pointercancel'])window.addEventListener(type,e=>{
-  ui.down='';
-  if(e.pointerType==='mouse'){trigger=false;return;}
-  if(ui.stick?.id===e.pointerId)ui.stick=null;
-  if(ui.jump===e.pointerId)ui.jump=false;
-  if(thumb?.id===e.pointerId){if(thumb.fire)trigger=false;thumb=null;}
-});
-main.addEventListener('contextmenu',e=>e.preventDefault());
+window.addEventListener('keyup',e=>held.delete(e.code));
+window.addEventListener('blur',()=>held.clear());
+window.addEventListener('contextmenu',e=>e.preventDefault());
+let touchedAt=0;
+// Nobody looks at the title screen: no need to keep sending it an island.
+function awake(){
+  touchedAt=ui.t;
+  if(!resting||document.hidden)return;
+  resting=false;heardAt=performance.now();
+  if(ui.mode!=='play'&&!local)say({t:'watch'});
+}
+function doze(){
+  if(resting||ui.mode==='play'||ui.mode==='join'||ui.waiting)return;
+  resting=true;
+  if(!local)say({t:'rest'});
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){doze();rest();held.clear();}else{awake();unlock();}});
 
-const buttons=new Map();
-function updateButtons(){
-  for(const [id,b] of buttons)if(!view.buttons.some(x=>x.id===id)){buttons.delete(id);b.remove();}
-  for(const {id,label,area:[x,y,w,h]} of view.buttons){
-    let b=buttons.get(id);
+function steer(){
+  if(ui.keys){
+    let x=0,y=0;
+    for(const code of held){x+=ways[code][0];y+=ways[code][1];}
+    if(x||y)ui.want=Math.atan2(y,x);
+  }else if(mouse)pointed(...mouse);
+  island.step(ui.want);
+}
+async function copy(words){
+  try{await navigator.clipboard.writeText(words);return true;}catch{}
+  // Older browsers only copy what is selected.
+  try{
+    const box=document.createElement('textarea');
+    box.value=words;
+    box.style.cssText='position:fixed;opacity:0;user-select:text;-webkit-user-select:text';
+    document.body.appendChild(box);
+    box.select();
+    const copied=document.execCommand('copy');
+    box.remove();
+    if(copied)return true;
+  }catch{}
+  window.prompt?.('Copy this:',words);
+  return false;
+}
+async function pass(words){
+  if(navigator.share&&globalThis.matchMedia?.('(pointer:coarse)').matches){
+    try{await navigator.share({title:'Slop Raider',text:words,url:link});return false;}
+    catch(err){if(err?.name==='AbortError')return false;}
+  }
+  return copy(words+' '+link);
+}
+function act(id){
+  if(!id)return;
+  unlock();
+  if(id==='start'&&ui.mode==='title'||id==='again'&&ui.mode==='over'&&!ui.waiting&&ui.t-ui.endAt>.45){
+    today();play.tap();
+    if(ui.mode==='title')ui.mode='join';else ui.waiting=true;
+    // Move over to the server as soon as it is there.
+    if(line?.open)local=null;
+    asked=ui.t;
+    if(local||line?.open)ask();else connect();
+  }else if(id==='leave'&&ui.mode==='play'){
+    Object.assign(ui,{mode:'title',hint:'',danger:0,stick:null,eye:0});
+    island.me=null;island.you=0;
+    play.tap();say({t:'leave'});
+  }else if(id==='title'&&!ui.waiting)ui.mode='title';
+  else if(id==='hats'&&(ui.mode==='title'||ui.mode==='over')&&!ui.waiting){ui.from=ui.mode;ui.mode='hats';play.tap();}
+  else if(id==='back'){ui.mode=ui.from;play.tap();}
+  else if(id==='sound'){ui.mute=!ui.mute;save(muteKey,ui.mute);setMute(ui.mute);play.tap();}
+  else if(id==='invite'){play.tap();pass('Loop it and it\'s yours. Meet me on Slop Island:').then(ok=>ok&&notify('LINK COPIED. SEND IT TO A FRIEND',YELLOW));}
+  else if(id==='share'){
+    const {end}=ui;
+    play.tap();
+    pass('I owned '+pct(end.top)+' of Slop Island'+(end.kills?' and splatted '+end.kills+(end.kills>1?' rivals':' rival'):'')+(end.kings?' and looped the Slop King':'')+'. Can you beat that?').then(ok=>{if(ok){ui.shared=true;notify('COPIED. GO BRAG!',YELLOW);}});
+  }else if(/^hat\d+$/.test(id)){
+    const i=Number(id.slice(3)),{price,name}=HATS[i];
+    if(!ui.owned.includes(i)){
+      if(ui.wallet<price){play.clang();return notify((price-ui.wallet)+' MORE COINS FOR '+name);}
+      ui.wallet-=price;ui.owned.push(i);play.buy();notify(name+' HAT IS YOURS!',YELLOW);
+    }else play.tap();
+    ui.hat=i;keep();
+  }
+}
+// Real buttons lie over the painted ones, for keyboards and screen readers.
+const real=new Map();
+function place(){
+  const now=new Set();
+  for(const {id,label,x,y,w,h,off} of hud.buttons){
+    now.add(id);
+    let b=real.get(id);
     if(!b){
       b=document.createElement('button');
-      b.dataset.id=id;
-      b.onpointerenter=e=>{if(e.pointerType==='mouse')ui.hover=id;};
-      b.onpointerleave=()=>{if(ui.hover===id)ui.hover='';};
-      b.onpointerdown=()=>{ui.down=id;};
-      b.onclick=()=>{b.blur();activate(id);};
-      main.appendChild(b);
-      buttons.set(id,b);
+      b.type='button';b.dataset.id=id;
+      b.onclick=()=>act(id);
+      b.addEventListener('pointerenter',()=>{ui.hover=id;});
+      b.addEventListener('pointerleave',()=>{if(ui.hover===id)ui.hover='';if(ui.down===id)ui.down='';});
+      b.addEventListener('pointerdown',()=>{ui.down=id;});
+      b.addEventListener('pointerup',()=>{ui.down='';});
+      main.appendChild(b);real.set(id,b);
     }
-    const {width:cw,height:ch}=canvas,style='left:'+x*100/cw+'%;top:'+y*100/ch+'%;width:'+w*100/cw+'%;height:'+h*100/ch+'%';
-    if(b.getAttribute('style')!==style)b.setAttribute('style',style);
-    if(b.getAttribute('aria-label')!==label)b.setAttribute('aria-label',label);
+    const at=[x,y,w,h].map(n=>Math.round(n)).join();
+    if(b.at!==at){b.at=at;Object.assign(b.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});}
+    if(b.says!==label){b.says=label;b.setAttribute('aria-label',label);}
+    if(b.disabled!==!!off)b.disabled=!!off;
   }
+  for(const [id,b] of real)if(!now.has(id)){b.remove();real.delete(id);if(ui.hover===id)ui.hover='';if(ui.down===id)ui.down='';}
 }
 
-function step(){
-  ui.t++;
-  const {g}=ui;
-  if(ui.mode==='wait'&&ui.round){
-    ui.round.step(0);
-    view.step(g);
-    if(!g.over){
-      ui.endedAt=ui.t;
-      if(performance.now()-heardAt>4000)hangUp();
-    }else if(ui.t-ui.endedAt>150)unlook();
-  }else if(ui.mode==='title'||ui.mode==='wait'){
-    tick(g,steer?.(g)||0,effect);
-    if(g.over)demo();
-    else view.step(g);
-    // Too slow to wait for. Perhaps the next round.
-    if(ui.mode==='wait'&&ui.t>giveUp)hangUp();
-  }else if(ui.mode==='play'||ui.mode==='paused'&&ui.round){
-    // Freeze for a moment on a big bite, so that it lands. The server doesn't, so catch up.
-    if(ui.hold>0){
-      ui.hold--;
-      if(!ui.round)return;
-      if(ui.owed<5){ui.owed++;return;}
-    }
-    advance();
-    if(ui.owed>0&&ui.g===g&&!g.over){ui.owed--;advance();}
-    if(ui.round&&performance.now()-heardAt>4000)hangUp();
-  }else if(ui.mode==='over')view.step(g);
+// The first game explains itself, one line at a time.
+let learnt=!!read(learntKey,false);
+function teach(me){
+  if(learnt){ui.hint='';return;}
+  const out=me.flags&1;
+  if(ui.loops>=2){
+    ui.hintEnd||=ui.t+6;
+    ui.hint='CUT A RIVAL\'S TAIL TO SPLAT THEM. GUARD YOURS!';
+    if(ui.t>ui.hintEnd){learnt=true;save(learntKey,true);}
+  }else if(ui.loops===1&&!out)ui.hint='YOURS! LOOP COINS, CHESTS AND RIVALS, TOO';
+  else if(!out)ui.hint=(ui.touch?'DRAG TO STEER':'STEER WITH THE MOUSE OR ARROWS')+'. LEAVE YOUR PATCH!';
+  else ui.hint=me.points.length>9?'NOW GO BACK HOME TO CLOSE THE LOOP':'DRAW A LOOP...';
 }
-function advance(){
-  const {g}=ui,playing=ui.mode==='play';
-  if(g.over)return;
-  if(playing)handle();
-  const k=playing?orders():0;
-  if(ui.round)ui.round.step(k);else tick(g,k,effect);
-  // A big blob that was handed out isn't a record yet, not even with the moon in it.
-  if(!g.over&&g.p.top>ui.from*1.1)ui.grown=true;
-  view.step(g);
-  if(playing){countDown();warn();if(view.scout(ui))play.glint();if(view.trackKing(ui))play.crown();}else view.alarm=view.kingMark=null;
-  if(g.time-ui.since>420)ui.hint=false;
+let alarmAt=0;
+function watchOut(me){
+  let most=99;
+  if(me.flags&1&&!(me.flags&12)){
+    const foes=[...island.players.values()].filter(p=>p!==me);
+    if(island.king)foes.push(island.king);
+    for(const p of foes)if(Math.hypot(p.sx-me.sx,p.sy-me.sy)<40)for(let i=0;i<me.points.length;i+=2)most=Math.min(most,Math.hypot(p.sx-me.points[i][0],p.sy-me.points[i][1]));
+  }
+  ui.danger=most<6.5?1:0;
+  if(ui.danger&&ui.t>alarmAt){alarmAt=ui.t+.7;play.alarm();}
 }
-// The last seconds before the moon lands, each of them once, also when the server mends the clock.
-function countDown(){
-  const call=lastCall(ui.g),was=ui.second;
-  if(!call||call.seconds>=was)return;
-  ui.second=call.seconds;
-  if(call.seconds>LAST)return;
-  play.tick(call.seconds);
-  if(call.seconds<5&&was>4)play.moon();
-}
-// The arrow for a hunter that I can't see. Its picture says who, and this says it aloud.
-const sides={left:'on your left',right:'on your right',behind:'behind you',ahead:'in front of you'};
-function warn(){
-  const news=view.guard(ui);
-  if(!news)return;
-  const {t,side}=view.alarm,name=title(t).toLowerCase();
-  if(news==='hop')play.alarm();
-  status.textContent=(news==='hop'?'Hop! ':'')+name[0].toUpperCase()+name.slice(1)+' '+sides[side];
-}
-demo();
-warm=warmUp(themeOf(ui.g));
-let previous=performance.now(),elapsed=0,slow=0,frames=0;
+
+let last=0,slow=0,errors=0;
 function frame(now){
   requestAnimationFrame(frame);
   try{
-    let dt=now-previous;
-    previous=now;
-    // Count display frames as whole ticks when they nearly are, to avoid judder.
-    if(Math.abs(dt-1000/60)<2.5)dt=1000/60;
-    // Together the clock doesn't wait for a slow phone.
-    elapsed+=Math.min(ui.round?300:100,dt);
-    while(elapsed>=1000/60-.01){elapsed-=1000/60;step();}
-    if(ui.g.over&&(ui.mode==='play'||ui.mode==='paused'))finish();
-    view.scene.prepare(warm.next().value);
-    ui.ahead=ui.hold?0:Math.min(1,elapsed/(1000/60));
-    ui.thumb=thumb;
-    view.draw(ui);
-    // Announce changes of instruction without reading out every change in size.
-    const action=ui.mode==='play'?kingAction(ui.g):'';
-    if(action&&action!==ui.lastKingAction)status.textContent='Slop King. '+kingTips[action];
-    ui.lastKingAction=action;
-    const call=ui.mode==='play'&&!ui.called&&lastCall(ui.g);
-    if(call){ui.called=true;status.textContent=call.line+' seconds. '+call.advice;}
-    updateButtons();
-    if(ui.mode==='play')music(Math.min(ui.g.p.tier,KING),!!ui.g.king||!!ui.g.moon);
-    // Two seconds of dropped frames cost a quarter of the resolution.
-    if(ui.mode==='play'&&dt<100){
-      frames++;
-      if(dt>24)slow++;
-      if(frames>=120){
-        if(slow>50&&quality>.4){quality*=.75;view.scene.coarse=1/quality;resize();}
-        frames=slow=0;
-      }
+    const dt=Math.min(.1,Math.max(0,(now-last)/1000));
+    last=now;ui.t+=dt;
+    // Phones that can't keep up get fewer pixels.
+    slow=dt>.026?slow+1:Math.max(0,slow-.5);
+    if(slow>70&&quality>.55){quality*=.8;slow=0;resize();}
+    if(local)local.arena.run(performance.now());
+    if(line&&!resting&&performance.now()-heardAt>7000)hangUp();
+    if(!line&&ui.t>retry&&!resting)connect();
+    // The server doesn't answer. Nobody waits for a game here.
+    if((ui.mode==='join'||ui.waiting)&&ui.t-asked>5){asked=ui.t;hangUp();}
+    // Back on the real island once nobody plays on the one in here.
+    if(local&&line?.open&&(ui.mode==='title'||ui.mode==='over'&&!ui.waiting)){local=null;say({t:'watch'});}
+    if(!local&&ui.mode!=='play'&&ui.t-touchedAt>240)doze();
+    if(!island.owner)return;
+    if(ui.mode==='play'){
+      acc=Math.min(acc+dt*HZ,8);
+      while(acc>=1&&island.me){acc--;steer();}
     }
-  }catch(err){console.error('Frame failed',err);}
+    island.frame(dt,Math.min(1,acc));
+    ui.table=island.ranking();
+    const me=ui.mode==='play'&&island.players.get(island.you);
+    if(me){
+      ui.look=[me.sx,me.sy];
+      ui.peak=Math.max(ui.peak,island.percent(me.id));
+      if(ui.peak>=VOTE)ui.voted=true;
+      dared('share',ui.peak);
+      const [first]=ui.table;
+      if(first===me&&!ui.first&&ui.loops>1){ui.first=true;notify('YOU ARE THE BIGGEST ON THE ISLAND!',YELLOW);play.crown();}
+      else if(first!==me&&ui.first&&island.land[first.id]>island.land[me.id]*1.1)ui.first=false;
+      teach(me);watchOut(me);
+    }else if(ui.mode!=='over'||ui.t-ui.endAt>2){
+      // Follow somebody interesting.
+      let star=island.players.get(ui.eye);
+      if(!star){star=island.players.get(ui.nemesis)||ui.table[0];ui.eye=star?.id||0;}
+      if(star)ui.look=[star.sx,star.sy];
+    }
+    view.draw(ui,dt);
+    hud.draw(view.c,ui);
+    place();
+    if(ui.mode==='play')music(me&&me.flags&1,ui.danger);
+  }catch(err){if(errors++<5)console.error('Frame failed',err);}
 }
+connect();
+if(!line)alone();
 requestAnimationFrame(frame);

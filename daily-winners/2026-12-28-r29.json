@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-28-r29",
+  "round_number": 29,
+  "locked_at_utc": "2026-12-28T23:16:20Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_5e2f4130a42a",
+    "title": "Start a new game and remove the old one. Create a game th...",
+    "text": "Start a new game and remove the old one. Create a game that will attract a lot of people.",
+    "author_name": "Dot-F139"
+  },
+  "tally": {
+    "votes": 5,
+    "total_ballot_votes": 5,
+    "total_proposals": 5
+  },
+  "built_by": "opus"
+}

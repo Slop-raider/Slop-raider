@@ -1,242 +1,132 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {create,tick,validInput,order,aimOf,tiltOf,angleOf,slopeOf,lookAt,toughness,LIMIT,TILTS,LEVEL,HEALTH,SPARED,heading,canEat,ranking,kinds,relics,DIRS,LEAP,POWER,MOONFALL,SEATS,WIDE,TALL,
-  COIN,SLIME,CHEST,KNIGHT,HOUSE,KING,MOON,RELIC,GLOB} from '../public/world.mjs';
-import {pilot,computers,temper} from '../public/pilot.mjs';
+import {World,N,MID,RADIUS,HZ,CHEST,COIN,at,isle,stride,percent,runs} from '../public/world.mjs';
+import {newBot,steer} from '../public/bot.mjs';
 
-const EAST=1;
-// An empty stage for one actor at a time.
-function stage(r,...things){
-  const g=create(5);
-  g.things=[];g.live.clear();
-  g.plans={size:0,get:()=>[]};
-  Object.assign(g.p,{x:0,y:0,r,m:r*r,relicAt:1e9,top:r,tier:kinds.findLastIndex(k=>k.r<r)});
-  for(const t of things){
-    const id=1000+g.things.length;
-    g.things.push({id,key:-id,x:0,y:0,vx:0,vy:0,mode:'idle',wait:0,rest:0,cut:0,look:0,way:1,hunts:false,ends:0,born:0,prey:null,...t});
+const dice=seed=>()=>{seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};
+// An empty island, with blobs exactly where the test wants them.
+function empty(){
+  const news=[],w=new World({random:dice(1),emit:(...e)=>news.push(e)});
+  w.items.clear();w.kingAt=Infinity;w.stock=()=>{};
+  const add=(name,x,y)=>{
+    w.home=()=>[x,y];
+    const p=w.enter({name});
+    p.spared=0;p.dir=0;
+    return p;
+  };
+  // Walks to all these places, one after the other.
+  const go=(p,...way)=>{
+    for(const [x,y] of way)for(let i=0;i<400&&w.players.get(p.id)===p&&Math.hypot(x-p.x,y-p.y)>.5;i++){w.walk(p,Math.atan2(y-p.y,x-p.x));w.tick();}
+  };
+  return {w,news,add,go};
+}
+function sound(w){
+  const land=new Map(),bits=new Uint32Array(N*N);
+  for(let i=0;i<N*N;i++)if(w.owner[i]){assert.ok(isle[i],'land in the sea');land.set(w.owner[i],(land.get(w.owner[i])||0)+1);}
+  for(const p of w.players.values()){
+    assert.equal(p.land,land.get(p.id)||0);land.delete(p.id);
+    assert.ok(Math.hypot(p.x-MID,p.y-MID)<=RADIUS+1e-9);
+    for(const c of p.cells)bits[c]|=1<<p.id-1;
   }
-  return g;
+  assert.equal(land.size,0,'land of somebody who is gone');
+  assert.deepEqual(bits,w.trail);
 }
-function go(g,n,input=0){
-  const events=[];
-  for(let i=0;i<n;i++)tick(g,typeof input==='function'?input(g):input,(type,x)=>events.push([type,x]));
-  events.of=type=>events.filter(e=>e[0]===type);
-  return events;
-}
-const chaser=t=>g=>{
-  const dx=t.x-g.p.x,dy=t.y-g.p.y;
-  let best=1;
-  for(let k=1;k<=DIRS;k++)if(heading[k][0]*dx+heading[k][1]*dy>heading[best][0]*dx+heading[best][1]*dy)best=k;
-  return best;
-};
-
-test('One number holds everything that two hands do in a tick',()=>{
-  const all=order(DIRS,DIRS-1,TILTS-1,true,true);
-  assert.equal(all,LIMIT-1);
-  for(const k of [0,1,DIRS,all])assert.ok(validInput(k));
-  for(const k of [-1,LIMIT,1.5,'1',null,NaN])assert.ok(!validInput(k));
-  assert.deepEqual(heading[1],[1,0]);
-  assert.deepEqual(heading[1+DIRS/4],[0,1]);
-  const g=stage(1);
-  tick(g,order(1+DIRS/4,300,200,true,false));
-  assert.deepEqual([g.p.way,g.p.aim,g.p.tilt,g.shots.length],[1+DIRS/4,300,200,1]);
-  tick(g,1);
-  assert.deepEqual([g.p.way,g.p.aim,g.p.tilt],[1,300,200],'only walking leaves the eyes alone');
-  for(let a=-7;a<7;a+=.1)assert.ok(Math.abs(Math.sin((angleOf(aimOf(a))-a)/2))<.0016);
-  for(let a=-1.3;a<1.3;a+=.1)assert.ok(Math.abs(slopeOf(tiltOf(a))-a)<.006);
+test('a loop takes everything inside it, and nothing else',()=>{
+  const {w,news,add,go}=empty(),p=add('A',75,75);
+  w.put(CHEST,85,82);w.put(COIN,83,80);const out=w.put(COIN,100,80);
+  w.random=()=>.4; // The chest holds a bubble.
+  const before=p.land;
+  go(p,[92,75],[92,90],[75,90],[75,76]);
+  assert.equal(p.out,false);
+  assert.ok(p.land>before+200&&p.land<before+330,'took '+p.land);
+  assert.equal(p.coins,12);
+  assert.ok(p.bubble>w.time);
+  assert.deepEqual([...w.items.values()],[out]);
+  assert.equal(w.owner[at(85,85)],p.id);assert.equal(w.owner[at(96,85)],0);
+  assert.equal(news.filter(e=>e[0]==='land').length,2);
+  sound(w);
 });
-test('The same seed and inputs give the same run, and other seeds give other worlds',()=>{
-  const inputs=[],a=create(77),steer=pilot({pace:10});
-  for(let i=0;i<4000;i++){const k=steer(a);inputs.push(k);tick(a,k);}
-  const b=create(77);
-  for(const k of inputs)tick(b,k);
-  for(const key of ['x','y','m','top','hits','ate'])assert.deepEqual(b.p[key],a.p[key]);
-  assert.deepEqual(b.things.map(t=>[t.key,t.x,t.y,t.r]),a.things.map(t=>[t.key,t.x,t.y,t.r]));
-  const map=seed=>create(seed).things.map(t=>Math.round(t.x)+','+Math.round(t.y)).slice(8).join();
-  assert.equal(new Set([1,2,3,4,5,6].map(map)).size,6);
+test('your own tail never hurts you',()=>{
+  const {w,add,go}=empty(),p=add('A',75,75);
+  go(p,[90,75],[90,85],[84,85],[84,66],[70,66],[75,75]);
+  assert.equal(w.players.get(p.id),p);
+  assert.ok(p.land>150);
+  sound(w);
 });
-test('Everyone starts safely, with coins in reach and rivals in sight',()=>{
-  for(let seed=0;seed<30;seed++){
-    const g=create(seed*7919,Array.from({length:SEATS},(_,seat)=>({seat})));
-    for(const p of g.blobs){
-      const far=t=>Math.hypot(t.x-p.x,t.y-p.y);
-      assert.ok(g.things.filter(t=>t.kind===COIN&&far(t)<5).length>=8);
-      for(const t of g.things)if(t.kind!==COIN)assert.ok(far(t)>t.r+6,'too close: '+kinds[t.kind].id);
-      assert.ok(g.blobs.filter(b=>b!==p&&far(b)<TALL).length>=2);
+test('whoever touches a tail splats its owner, unless there is a bubble around it',()=>{
+  for(const safe of [false,true]){
+    const {w,news,add,go}=empty(),a=add('A',60,75),b=add('B',85,60);
+    go(a,[95,75]);
+    if(safe)a.bubble=w.time+1e6;
+    go(b,[85,82]);
+    assert.equal(w.players.has(a.id),safe);
+    assert.equal(b.kills,safe?0:1);
+    assert.equal(news.some(e=>e[0]==='clang'),safe);
+    if(!safe){
+      assert.deepEqual(news.find(e=>e[0]==='splat'),['splat',a.id,b.id,'cut']);
+      assert.ok(w.items.size>=3,'coins to loop');
+      assert.equal(a.end.by,b);
     }
-    assert.ok(g.things.some(t=>t.kind===SLIME));
+    sound(w);
   }
 });
-test('Smaller things are food, bigger ones block the way',()=>{
-  const g=stage(3,{kind:CHEST,x:6,r:2.5},{kind:HOUSE,x:30,r:10,solid:true}),events=go(g,180,EAST);
-  assert.equal(g.p.ate.chest,1);
-  assert.equal(events.of('eat').length,1);
-  assert.ok(g.p.r>3);
-  assert.equal(g.p.ate.house,undefined);
-  assert.ok(g.p.x<30&&g.p.x>12,'stopped at the wall');
-});
-test('Hunters warn, chase and knock pieces off, which can be eaten again',()=>{
-  const g=stage(3,{kind:KNIGHT,x:16,r:4,hunts:true}),types=[];
-  const events=go(g,300);
-  for(const [type] of events)if(!types.includes(type))types.push(type);
-  assert.deepEqual(types.slice(0,3),['spot','windup','hurt']);
-  assert.equal(g.p.hits,1);
-  const low=g.p.m;
-  assert.ok(low<9&&low>9*.8);
-  const globs=g.things.filter(t=>t.kind===GLOB);
-  assert.equal(globs.length,7);
-  assert.ok(globs.reduce((n,t)=>n+t.worth,0)<9-low);
-  // However many hits, a slop never dies or shrinks to nothing.
-  const tiny=stage(1,{kind:SLIME,x:3,r:1.5,hunts:true});
-  go(tiny,4000);
-  assert.ok(tiny.p.hits>1&&tiny.p.r>=.9&&!tiny.over);
-});
-test('A hunter can be outrun',()=>{
-  const g=stage(3,{kind:KNIGHT,x:-14,r:4,hunts:true});
-  go(g,900,EAST);
-  assert.equal(g.p.hits,0);
-});
-test('Nothing far beyond the slop\'s own size hunts it',()=>{
-  const g=stage(1,{kind:KNIGHT,x:6,r:4,hunts:true});
-  assert.equal(go(g,400).of('spot').length,0);
-});
-test('At most one hunter chases a blob at a time',()=>{
-  const g=stage(10,{kind:HOUSE,x:35,r:13,hunts:true},{kind:HOUSE,x:-35,r:13,hunts:true},{kind:HOUSE,y:35,r:13,hunts:true});
-  const events=go(g,120);
-  assert.equal(events.of('spot').length,1);
-  assert.equal(g.p.chased,1);
-});
-test('Three relics with one job each: sauce only shoots faster, boots only leap, mail only bounces',()=>{
-  const walk=stage(3),run=stage(3);
-  run.p.powers.sauce=POWER;
-  go(walk,100,EAST);go(run,100,EAST);
-  assert.equal(run.p.x,walk.p.x,'no faster on foot');
-  go(run,POWER);
-  assert.deepEqual(run.p.powers,{});
-
-  const boots=stage(3,{kind:HOUSE,x:9,r:3.5},{kind:KNIGHT,x:16,r:4.1},{kind:CHEST,x:28,y:4.9,r:1.5});
-  boots.p.powers.boots=POWER;
-  assert.ok(go(boots,LEAP*3,order(EAST,0,LEVEL,false,true)).of('leap').length>=2);
-  assert.ok(boots.p.x>14,'over the house');
-  assert.deepEqual(boots.things.slice(0,3).map(t=>[t.kind,t.mode]),[[HOUSE,'idle'],[KNIGHT,'idle'],[CHEST,'idle']],'landing does nothing to anyone');
-
-  const mirror=stage(3,{kind:KNIGHT,x:12,r:5,hunts:true}),[knight]=mirror.things;
-  mirror.p.powers.mirror=POWER;
-  const heard=go(mirror,400);
-  assert.ok(heard.of('clang').length);
-  assert.deepEqual([mirror.p.hits,knight.r],[0,5],'it bounces off in one piece');
-});
-test('There are three relics, with names and labels of three words at most and colours of their own',()=>{
-  assert.deepEqual(Object.keys(relics).toSorted(),['boots','mirror','sauce']);
-  for(const {name,label} of Object.values(relics))for(const words of [name,label])assert.ok(words.split(' ').length<=3,words);
-  assert.equal(new Set(Object.values(relics).map(r=>r.color)).size,3);
-  // Every three on offer are one of each, from the first one on.
-  const firsts=new Set();
-  for(let seed=1;seed<13;seed++){
-    const g=create(seed),seen=[];
-    g.p.relicAt=60;
-    while(seen.length<6)tick(g,0,(type,t,p)=>{if(type==='offer'&&p===g.p){seen.push(t.relic);p.relicAt=g.time+9;}});
-    for(const three of [seen.slice(0,3),seen.slice(3)])assert.deepEqual(three.toSorted(),['boots','mirror','sauce']);
-    firsts.add(seen[0]);
-  }
-  assert.equal(firsts.size,3);
-});
-test('The King arrives, can be outgrown but not whittled away, and brings down the moon',()=>{
-  const g=stage(24);
-  g.time=95*60;
-  assert.equal(go(g,5).of('king').length,1);
-  const king=g.king;
-  assert.ok(!canEat(g.p,king));
-  g.p.powers.mirror=1e6;
-  king.x=g.p.x+50;king.y=g.p.y;
-  go(g,900,chaser(king));
-  assert.ok(king.r===kinds[KING].r&&!g.p.bit);
-  assert.equal(g.p.hits,0);
-  Object.assign(g.p,{r:32,m:32*32});
-  assert.equal(go(g,900,chaser(king)).of('feast').length,1);
-  assert.equal(g.p.ate.king,1);
-  go(g,900);
-  assert.equal(g.over,'moon');
-  assert.equal(g.p.ate.moon,1);
-  assert.ok(g.time<MOONFALL);
-});
-// Two or more blobs on an empty stage.
-function duel(...sizes){
-  const g=stage(sizes[0]);
-  sizes.slice(1).forEach((r,i)=>{
-    const p=create(5,[{},{kind:'player'}]).blobs[1];
-    g.blobs.push(Object.assign(p,{i:i+1,x:0,y:0,r,m:r*r,top:r,relicAt:1e9,near:null}));
-  });
-  return g;
-}
-test('Touching a rival never costs or feeds anybody, whatever their size and powers',()=>{
-  for(const id of ['',...Object.keys(relics)]){
-    const g=duel(5,3),[a,b]=g.blobs;
-    b.x=9;
-    for(let i=0;i<1200;i++){if(id)b.powers[id]=POWER;tick(g,chaser(b)(g));g.things=[];}
-    assert.deepEqual([a.m,b.m,a.hits,b.hits,b.spared],[25,9,0,0,0],id);
+test('a rival inside the loop is swallowed, but the patch of a newcomer stays',()=>{
+  for(const fresh of [false,true]){
+    const {w,add,go}=empty(),a=add('A',60,75),b=add('B',80,85);
+    b.spared=fresh?Infinity:0;
+    const land=b.land;
+    go(a,[92,72],[92,98],[62,98],[60,76]);
+    assert.equal(w.players.has(b.id),fresh);
+    if(fresh)assert.equal(b.land,land);else assert.equal(b.end.how,'loop');
+    assert.equal(a.kills,fresh?0:1);
+    sound(w);
   }
 });
-test('Everyone gets one bite of the same King, and the biggest blob eats the moon',()=>{
-  const g=duel(46,38,33);
-  g.blobs.forEach((p,i)=>p.x=i*900);
-  g.time=95*60;
-  go(g,2);
-  const {king}=g,fed=[];
-  assert.equal(g.things.filter(t=>t.kind===KING).length,1);
-  for(const p of g.blobs){
-    assert.ok(canEat(p,king),'the King is small enough by now');
-    Object.assign(p,{x:king.x,y:king.y,near:null});
-    const before=p.m;
-    tick(g,0,(type,x,who)=>{if(type==='feast')fed.push(who);});
-    assert.ok(p.bit&&p.m>before*1.2&&!canEat(p,king));
-    for(const b of g.blobs)if(b.bit)b.x+=900;
-  }
-  assert.deepEqual(fed,g.blobs);
-  assert.equal(g.king,null);
-  const top=ranking(g)[0];
-  go(g,900);
-  assert.equal(g.over,'moon');
-  assert.equal(g.champ,top);
-  assert.deepEqual(g.blobs.map(p=>p.ate.moon||0),g.blobs.map(p=>+(p===top)));
+test('a hole that was there before is not filled by a loop somewhere else',()=>{
+  const {w,add,go}=empty(),a=add('A',60,75);
+  go(a,[85,72],[85,95],[62,95],[60,76]);
+  const b=add('B',74,84);
+  assert.ok(b.land>30);
+  go(a,[60,60],[75,60],[75,74]);
+  assert.equal(w.players.has(b.id),true);
+  assert.ok(b.land>30);
+  sound(w);
 });
-test('Small blobs find more relics',()=>{
-  const g=duel(12,3),found=[0,0];
-  g.blobs.forEach(p=>p.relicAt=600);
-  for(let i=0;i<9000;i++)tick(g,0,(type,x,p)=>{if(type==='offer')found[p.i]++;});
-  assert.ok(found[1]>found[0]*1.5,found.join(' and '));
+test('the King tramples tails, and is caught by a loop around him',()=>{
+  const {w,news,add,go}=empty(),a=add('A',60,75);
+  w.reign=()=>{};
+  w.king={x:75,y:85,dir:0};
+  go(a,[90,74],[90,97],[61,97],[60,76]);
+  assert.equal(w.king,null);assert.equal(a.kings,1);assert.equal(a.coins,60);
+  assert.ok(news.some(e=>e[0]==='king'&&e[1]===a.id));
+  delete w.reign;
+  go(a,[60,45]);
+  w.king={x:60,y:55,dir:0,goal:[70,55],until:1e9};
+  w.tick();
+  assert.equal(a.end.how,'king');assert.equal(a.end.by,null);
+  sound(w);
 });
-test('The moon ends every round at three minutes, however small everyone is',()=>{
-  const g=stage(5);
-  g.time=MOONFALL-600;
-  g.kingCame=true;
-  const events=go(g,700);
-  assert.equal(g.over,'moon');
-  assert.ok(Math.abs(g.time-MOONFALL)<2);
-  assert.deepEqual(events.of('over'),[['over',g.p]]);
-  const {time}=g;
-  tick(g,1);
-  assert.equal(g.time,time);
-  assert.equal(kinds[MOON].id,'moon');
-  assert.equal(kinds[KING].id,'king');
+test('walking is the same everywhere, and stays on the island',()=>{
+  const p={x:MID,y:MID,dir:0};
+  for(let i=0;i<900;i++)stride(p,.3,i%2);
+  assert.ok(Math.hypot(p.x-MID,p.y-MID)<=RADIUS+1e-9);
+  assert.deepEqual(runs([7,3,4,5,9]),[3,3,7,1,9,1]);
 });
-test('The whole screen is filled in, and there is always something to eat',()=>{
-  const g=create(12),steer=pilot({pace:10});
-  let hungry=0;
-  while(!g.over){
-    tick(g,steer(g));
-    if(g.time%60===0){
-      const seen=g.things.filter(t=>Math.abs(t.x-g.p.x)<WIDE*g.p.r&&Math.abs(t.y-g.p.y)<TALL*g.p.r);
-      if(!seen.some(t=>canEat(g.p,t)))hungry++;
+test('islands full of bots keep their books in order, and stay lively',()=>{
+  for(const seed of [3,4]){
+    let splats=0,most=0;
+    const w=new World({random:dice(seed),emit:t=>{if(t==='splat')splats++;}});
+    const bot=()=>w.enter(newBot(w.alive.map(p=>p.name),w.random));
+    for(let i=0;i<20;i++)bot();
+    for(let t=0;t<HZ*90;t++){
+      for(const p of w.alive)if(w.players.get(p.id)===p)w.walk(p,steer(w,p));
+      w.tick();
+      if(t%50===0&&w.players.size<20)bot();
+      if(t%200===0)sound(w);
+      for(const p of w.alive)most=Math.max(most,percent(p.land));
     }
+    assert.ok(splats>5&&splats<200,splats+' splats');
+    assert.ok(most>4,'biggest '+most);
+    assert.ok(w.items.size>20);
   }
-  assert.ok(hungry<3,hungry+' hungry seconds');
-});
-test('A full world of eight stays cheap enough to run',()=>{
-  const g=create(12,[{},...computers(7)].map((c,seat)=>({...c,seat})));
-  for(const p of g.blobs)p.brain=temper();
-  let most=0;
-  while(!g.over){tick(g,g.p.brain(g,g.p));most=Math.max(most,g.things.length);}
-  assert.ok(most<5000,most+' things');
-  assert.ok(g.blobs.every(p=>Number.isFinite(p.x+p.y+p.m)&&p.r>=.9));
 });

@@ -1,68 +1,44 @@
-// Simulated players on simulated lines, in simulated time: real rooms on one end, the
-// real player's side on the other, and messages that take a while in between.
-import {Hall} from '../rooms.mjs';
-import {Round} from '../public/link.mjs';
-import {pilot} from '../public/pilot.mjs';
-
-export const dice=seed=>()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
-export class Crowd{
-  constructor({random=dice(7),...options}={}){
-    this.now=Date.UTC(2026,11,26,12);this.random=random;this.reports=[];this.people=[];
-    this.hall=new Hall({random,report:s=>this.reports.push([s.id,s.level]),...options});
-  }
-  // lag and jitter are one way, in ms. fps: how often a slow phone gets around to it.
-  person(id,{lag=0,jitter=0,fps=60,skill={}}={}){
-    const {hall,random}=this,crowd=this,me={id,lag,jitter,fps,skill,inbox:[],outbox:[],got:[],events:[],bytes:0,gaps:[],round:null,lost:false,ticks:0,
-      session:{id,name:id.toUpperCase(),send:m=>post(me.inbox,m,true),backlog:()=>0},
-      play(join){hall.play(me.session,crowd.now,join);},
-      cut(){me.lost=true;me.inbox=[];hall.drop(me.session,crowd.now);me.round?.alone(()=>pilot({pace:20}));}};
-    // Lines keep order: nothing arrives before what was sent earlier.
-    const post=(box,m,down)=>{
-      const text=JSON.stringify(m);
-      if(down)me.bytes+=text.length;
-      box.push({at:Math.max(box.at(-1)?.at||0,crowd.now+me.lag+random()*me.jitter),text});
-    };
-    me.post=m=>post(me.outbox,m);
-    this.people.push(me);
-    return me;
-  }
-  read(me){
-    const {hall,now}=this;
-    while(me.inbox[0]?.at<=now){
-      const m=JSON.parse(me.inbox.shift().text);
-      if(m.t==='start'){
-        me.round=new Round(m,k=>{if(!me.lost)me.post(k);},(...e)=>me.events.push(e));
-        me.view=null;
-        me.ticks=0;me.began=now;
-        me.steer=pilot({pace:9,random:this.random,...me.skill});
-      }else if(m.t==='watch')me.view=new Round(m,()=>{},()=>{},true);
-      else if(m.b&&!m.p){me.view?.apply(m);me.seen=(me.seen||0)+1;}
-      else if(m.p){
-        me.round?.apply(m);
-        me.gaps.push(me.round?.gap||0);
-      }else me.got.push(m);
+// A crowd on the real server: node tools/crowd.mjs [players] [watchers] [seconds]
+// Everybody connects within a few seconds, and starts again when splatted.
+import {spawn} from 'node:child_process';
+import {Island} from '../public/link.mjs';
+const [people=120,fans=60,secs=40]=process.argv.slice(2).map(Number),port=18092,sleep=ms=>new Promise(done=>setTimeout(done,ms));
+const server=spawn(process.execPath,[new URL('../server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:port,HOST:'127.0.0.1',SLOP_PLATFORM_URL:'http://127.0.0.1:9',SLOP_INTERNAL_TOKEN_FILE:'/nope'},stdio:['ignore','ignore','pipe']});
+let noise='';server.stderr.on('data',d=>noise+=d);
+for(let i=0;i<50;i++){try{if((await fetch(`http://127.0.0.1:${port}/health`)).ok)break;}catch{}await sleep(100);}
+const all=[],waits=[],gaps=[],offs=[];
+let bytes=0,closed=0,ends=0;
+const join=play=>{
+  const ws=new WebSocket(`ws://127.0.0.1:${port}/ws`),me={ws,ready:false,heard:0},say=m=>{if(ws.readyState===1)ws.send(JSON.stringify(m));};
+  me.island=new Island(say);
+  let asked=0;
+  const go=()=>{asked=performance.now();say({t:'play'});};
+  ws.onopen=()=>{say({t:'hello',auth:{name:'P'+all.length}});if(play)go();else say({t:'watch'});};
+  ws.onclose=()=>closed++;
+  ws.onmessage=e=>{
+    bytes+=e.data.length;
+    const m=JSON.parse(e.data),now=performance.now();
+    if(m.t==='start'){waits.push(now-asked);me.island.load(m);}
+    else if(m.t==='watch'||m.t==='sync')me.island.load(m);
+    else if(m.t==='end'){ends++;me.island.me=null;setTimeout(go,1500);}
+    else if(!m.t&&me.island.owner){
+      me.island.apply(m);
+      if(m.a!==undefined&&me.island.me)offs.push(Math.hypot(...me.island.off));
+      if(m.a===undefined){if(me.heard)gaps.push(now-me.heard);me.heard=now;}
     }
-    while(me.outbox[0]?.at<=now){
-      const m=JSON.parse(me.outbox.shift().text);
-      if(!me.lost)hall.input(me.session,m);
-    }
-  }
-  // Let `ms` go by. `watch` looks on after every sixtieth of a second.
-  run(ms,watch){
-    const end=this.now+ms;
-    while(this.now<end){
-      this.now+=1000/60;
-      this.hall.tick(this.now);
-      for(const me of this.people){
-        this.read(me);
-        const {round}=me;
-        if(me.view&&!me.view.g.over)me.view.step();
-        if(!round||round.g.over)continue;
-        const due=Math.floor((this.now-me.began)*.06)-me.ticks;
-        if(due<60/me.fps)continue;
-        for(let i=0;i<due;i++){me.ticks++;if(me.lost)me.alone?.(round);else round.step(me.steer(round.g));}
-      }
-      if(watch?.()===false)return;
-    }
-  }
-}
+  };
+  me.walk=()=>{me.turn=(me.turn??Math.random()*6)+(Math.random()-.42)*.25;me.island.step(me.turn);};
+  all.push(me);
+};
+for(let i=0;i<people+fans;i++){join(i<people);await sleep(8000/(people+fans));}
+const from=bytes,t0=performance.now(),clock=setInterval(()=>all.forEach(me=>me.island.me&&me.walk()),1000/30);
+gaps.length=0;offs.length=0;
+await sleep(secs*1000);
+clearInterval(clock);
+const time=(performance.now()-t0)/1000,at=(list,q)=>+(list.sort((a,b)=>a-b)[Math.floor((list.length-1)*q)]||0).toFixed(1);
+const cpu=(await import('node:fs')).readFileSync(`/proc/${server.pid}/stat`,'utf8').split(' ').slice(13,15).reduce((a,b)=>a+Number(b),0)/100;
+console.log({people,fans,health:await(await fetch(`http://127.0.0.1:${port}/health`)).json(),closed,ends,joinMs:[at(waits,.5),at(waits,1)],newsGapMs:[at(gaps,.5),at(gaps,.99),at(gaps,1)],corrected:[at(offs,.5),at(offs,.99)],
+  kbPerPerson:+((bytes-from)/time/all.length/1000).toFixed(1),serverCpuSeconds:cpu,of:+(time+9).toFixed(0)});
+const bad=noise.split('\n').filter(l=>l&&!/platform|Ballot|token|ENOENT/i.test(l));
+if(bad.length)console.log('Server said:',bad.slice(0,5));
+server.kill();process.exit(0);

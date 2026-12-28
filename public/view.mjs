@@ -1,0 +1,191 @@
+// The island and everybody on it.
+import {N,MID,RADIUS,KING,GOLD,SLIME} from './world.mjs';
+import {COLORS,KINGLY,INK,PAPER,YELLOW,FONT,disc,poly,slab,outline,blob,thing,crown} from './look.mjs';
+
+export const TILT=.8; // The ground is seen at an angle.
+const THICK=.55;
+export class View{
+  lands=new Map();bits=[];words=[];flashes=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');}
+  reset(island,x,y){this.lands.clear();this.bits=[];this.words=[];this.flashes=[];if(x!==undefined){this.x=x;this.y=y;}}
+  // From the island to the glass, in CSS pixels.
+  put(x,y,z=0){return [(x-this.x)*this.k+this.w/2,(y-this.y)*this.k*TILT+this.h/2-z*this.k];}
+  splash(x,y,color,n=14,force=1){
+    if(this.calm)n=Math.ceil(n/3);
+    for(let i=0;i<n;i++){
+      const a=Math.random()*2*Math.PI,v=(2+Math.random()*7)*force;
+      this.bits.push({x,y,z:.6,vx:Math.cos(a)*v,vy:Math.sin(a)*v,vz:4+Math.random()*8*force,r:.14+Math.random()*.3,color,life:1});
+    }
+    if(this.bits.length>260)this.bits.splice(0,this.bits.length-260);
+  }
+  say(x,y,text,color=PAPER,big=1){this.words.push({x,y,text,color,big,t:0});if(this.words.length>12)this.words.shift();}
+  flash(cells,color){
+    const set=new Set();
+    let l=N,t=N,r=0,b=0;
+    for(let i=0;i<cells.length;i+=2)for(let c=cells[i],end=c+cells[i+1];c<end;c++){
+      set.add(c);const x=c%N,y=(c-x)/N;l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+    }
+    this.flashes.push({...outline((x,y)=>x>=0&&x<N&&set.has(y*N+x),[l,t,r,b]),color,t:0});
+    return set.size;
+  }
+  refresh(island){
+    for(const id of island.dirty){
+      if(!island.land[id]){this.lands.delete(id);continue;}
+      const {owner}=island;
+      this.lands.set(id,outline((x,y)=>x>=0&&y>=0&&x<N&&y<N&&owner[y*N+x]===id));
+    }
+    island.dirty.clear();
+  }
+  draw(ui,dt){
+    const {c,canvas}=this,{island}=ui,ratio=this.ratio=canvas.width/ui.w,t=ui.t;
+    this.w=ui.w;this.h=ui.h;
+    this.refresh(island);
+    // Bigger land, wider view.
+    const goal=Math.sqrt(ui.w*ui.h/1450)*(ui.mode==='play'||ui.mode==='over'?1:.86)/(1+Math.min(.45,island.percent(ui.eye)*.012));
+    this.k+=(goal-this.k)*Math.min(1,dt*3);
+    const who=ui.look;
+    if(who){const s=Math.min(1,dt*(ui.mode==='play'?14:2.5));this.x+=(who[0]-this.x)*s;this.y+=(who[1]-this.y)*s;}
+    this.shake=Math.max(0,this.shake-dt*2.4);
+    const {k}=this,jolt=this.calm?0:this.shake*this.shake*9,ox=Math.sin(t*71)*jolt,oy=Math.cos(t*83)*jolt;
+    const X=this.x,Y=this.y;
+    const ground=(dx=0,dy=0)=>c.setTransform(k*ratio,0,0,k*TILT*ratio,(ui.w/2+ox-(X-dx)*k)*ratio,(ui.h/2+oy-(Y-dy)*k*TILT)*ratio);
+    const stand=(x,y,s=1,z=0)=>c.setTransform(k*s*ratio,0,0,k*s*ratio,(ui.w/2+ox+(x-X)*k)*ratio,(ui.h/2+oy+(y-Y)*k*TILT-z*k)*ratio);
+    const wide=ui.w/2/k+3,high=ui.h/2/k/TILT+4,seen=(x,y,m=0)=>Math.abs(x-X)<wide+m&&Math.abs(y-Y)<high+m;
+    c.globalAlpha=1;c.lineCap='round';c.lineJoin='round';
+    // The sea, with rings of foam.
+    c.setTransform(1,0,0,1,0,0);
+    c.fillStyle='#2fb5cf';c.fillRect(0,0,canvas.width,canvas.height);
+    ground();
+    const far=Math.hypot(Math.abs(X-MID)+wide,Math.abs(Y-MID)+high);
+    if(far>RADIUS-2){
+      const swell=Math.sin(t*1.3)*.35;
+      disc(c,MID,MID+1.6,RADIUS+6+swell,RADIUS+6+swell,'#45c6db');
+      disc(c,MID,MID+1.6,RADIUS+3.4-swell,RADIUS+3.4-swell,'#8ee6ea');
+      disc(c,MID,MID+1.7,RADIUS+1.5,RADIUS+1.5,'#b98a4c');
+    }
+    disc(c,MID,MID,RADIUS+1.4,RADIUS+1.4,'#f8edcf');
+    // Checkered sand.
+    const T=5,x0=Math.floor((X-wide)/T),x1=Math.ceil((X+wide)/T),y0=Math.floor((Y-high)/T),y1=Math.ceil((Y+high)/T);
+    c.fillStyle='#f0dfb4';c.beginPath();
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if((x+y)%2===0){
+      const d=Math.hypot(x*T+T/2-MID,y*T+T/2-MID);
+      if(d<RADIUS-2.6)c.rect(x*T,y*T,T,T);
+    }
+    c.fill();
+    // Slop on the ground: first all the sides, then all the tops.
+    const lift=THICK/TILT;
+    for(const [id,{path}] of this.lands){
+      const color=COLORS[id];
+      c.fillStyle=color.deep;ground(0,.22);c.fill(path);
+      c.fillStyle=color.dark;ground(0,-lift*.35);c.fill(path);ground();c.fill(path);
+    }
+    for(const [id,{path,dots}] of this.lands){
+      const color=COLORS[id];
+      ground(0,-lift);
+      c.fillStyle=color.main;c.fill(path);
+      c.save();c.clip(path);
+      ground(0,-lift+.42);
+      c.strokeStyle=color.light;c.lineWidth=.42;c.stroke(path);
+      c.restore();
+      ground(0,-lift);
+      c.fillStyle=color.light;c.globalAlpha=.55;c.beginPath();
+      for(const [x,y,r] of dots)if(seen(x,y)){c.moveTo(x+r,y);c.ellipse(x,y,r,r,0,0,2*Math.PI);}
+      c.fill();c.globalAlpha=1;
+    }
+    // Land that was just taken lights up and settles.
+    for(const f of this.flashes){
+      f.t+=dt*1.7;
+      if(f.t>=1)continue;
+      ground(0,-lift-(1-f.t)*(1-f.t)*1.1);
+      c.globalAlpha=(1-f.t)*.85;c.fillStyle='#ffffff';c.fill(f.path);
+      c.strokeStyle=f.color.light;c.lineWidth=.5;c.stroke(f.path);
+      c.globalAlpha=1;
+    }
+    this.flashes=this.flashes.filter(f=>f.t<1);
+    // Tails.
+    const line=list=>{c.beginPath();c.moveTo(list[0][0],list[0][1]);for(let i=1;i<list.length;i++)c.lineTo(list[i][0],list[i][1]);c.stroke();};
+    for(const p of island.players.values()){
+      const list=island.tail(p);
+      if(!list||list.length<2)continue;
+      const color=COLORS[p.id],mine=p.id===island.you,hot=mine&&ui.danger>0&&Math.sin(t*22)>0;
+      ground(0,.3);c.strokeStyle=color.deep;c.lineWidth=1.3;line(list);
+      if(p.flags&4){ground(0,-.1);c.strokeStyle='#ffffff';c.lineWidth=1.75;c.globalAlpha=.75;line(list);c.globalAlpha=1;}
+      ground(0,-.1);c.strokeStyle=hot?'#ffffff':color.main;c.lineWidth=1.05;line(list);
+      ground(-.04,-.32);c.strokeStyle=hot?'#ff4f79':color.light;c.lineWidth=.24;line(list);
+    }
+    // Everything that stands up, back to front.
+    const up=[];
+    for(const i of island.items.values()){
+      if(!seen(i.x,i.y))continue;
+      const u=Math.min(1,Math.max(0,(island.n-i.at)/9)),live=i.kind===SLIME||i.kind===GOLD;
+      up.push({y:i.fy+(i.y-i.fy)*u,x:i.fx+(i.x-i.fx)*u,i,u,z:live?Math.sin(u*Math.PI)*.9:0});
+    }
+    const {king}=island;
+    if(king)up.push({x:king.sx,y:king.sy,king});
+    const lead=ui.table[0];
+    for(const p of island.players.values())if(seen(p.sx,p.sy,2))up.push({x:p.sx,y:p.sy,p});
+    up.sort((a,b)=>a.y-b.y);
+    for(const o of up){
+      if(o.i){
+        const s=o.i.kind===2?1.05:o.i.kind===GOLD?1.15:.85,born=o.i.kind===0||o.i.kind===2?Math.min(1,.2+o.u*1.1):1;
+        ground();c.globalAlpha=.2;disc(c,o.x,o.y+.12,s*.95,s*.75,INK);c.globalAlpha=1;
+        stand(o.x,o.y,s*born,o.z+(o.i.kind===0?Math.sin(t*3+o.i.id)*.08+.1:.1));
+        thing(c,o.i.kind,t+o.i.id);
+      }else if(o.king){
+        ground();
+        // Loop here.
+        c.strokeStyle='#ffffff';c.lineWidth=.3;c.globalAlpha=.8;
+        for(let i=0;i<8;i++){const a=t*.5+i*Math.PI/4;c.beginPath();c.ellipse(o.x,o.y,KING.r*1.75,KING.r*1.75,0,a,a+.45);c.stroke();}
+        c.globalAlpha=.22;disc(c,o.x,o.y+.3,KING.r*1.1,KING.r*.95,INK);c.globalAlpha=1;
+        stand(o.x,o.y,KING.r*.92,Math.abs(Math.sin(t*3.2))*.35);
+        blob(c,{color:KINGLY,dir:king.sd,t:t*.6,king:true});
+      }else{
+        const {p}=o,color=COLORS[p.id],mine=p.id===island.you,home=!(p.flags&1);
+        ground();c.globalAlpha=.24;disc(c,o.x,o.y+.25,1.35,1.25,INK);c.globalAlpha=1;
+        const grow=1.22*Math.min(1,.3+(island.n-p.born)/12);
+        stand(o.x,o.y,grow,home?THICK:.12);
+        // Hot Sauce burns behind the back, not in the face.
+        if(p.flags&2)for(let i=0;i<3;i++){const u=(t*2.4+i/3)%1;c.globalAlpha=1-u;poly(c,i%2?'#ff9626':'#ff4f29',-.85+i*.85-.16,.1-u*.2,-.85+i*.85,-1.3-u*1.1,-.85+i*.85+.16,.1-u*.2);c.globalAlpha=1;}
+        blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,mood:home?'':'brave'});
+        if(p.flags&12){
+          c.globalAlpha=.2;disc(c,0,-.66,1.62,1.62,'#ffffff');c.globalAlpha=.9;
+          c.strokeStyle='#ffffff';c.lineWidth=.11;c.beginPath();c.ellipse(0,-.66,1.62,1.62,0,0,2*Math.PI);c.stroke();
+          c.lineWidth=.16;c.beginPath();c.ellipse(0,-.66,1.3,1.3,0,3.5,4.4);c.stroke();c.globalAlpha=1;
+        }
+      }
+    }
+    // Drops of slop.
+    for(const b of this.bits){
+      b.vz-=24*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
+      if(b.z<0){b.z=0;b.vx=b.vy=0;b.life-=dt*2.2;}
+      if(b.life<=0)continue;
+      stand(b.x,b.y,1,b.z);
+      disc(c,0,0,b.r*b.life*1.25,(b.z?b.r:b.r*.5)*b.life*1.25,b.color);
+    }
+    this.bits=this.bits.filter(b=>b.life>0);
+    // Names, and words that float up.
+    c.setTransform(ratio,0,0,ratio,ox*ratio,oy*ratio);
+    const size=Math.max(10,Math.min(15,k*.62));
+    for(const o of up)if(o.p&&o.p.id!==island.you){
+      const [x,y]=this.put(o.x,o.y,-1.35);
+      text(c,o.p.name,x,y,size,o.p.id===ui.nemesis?'#ff9db1':PAPER,'center',3.5);
+    }
+    for(const w of this.words){
+      w.t+=dt*.8;
+      if(w.t>=1)continue;
+      const [x,y]=this.put(w.x,w.y,2.6+w.t*2.2),s=Math.min(1,w.t*9)*(1+.25*Math.max(0,1-w.t*7));
+      c.globalAlpha=Math.min(1,(1-w.t)*3);
+      text(c,w.text,x,y,Math.max(8,22*w.big*s),w.color,'center',6);
+      c.globalAlpha=1;
+    }
+    this.words=this.words.filter(w=>w.t<1);
+  }
+}
+export function text(c,words,x,y,size,color=PAPER,align='left',edge=5,most=0){
+  c.font='900 '+Math.round(size*10)/10+'px '+FONT;
+  if(most){const w=c.measureText(words).width;if(w>most){size*=most/w;c.font='900 '+Math.round(size*10)/10+'px '+FONT;}}
+  c.textAlign=align;c.textBaseline='middle';
+  if(edge){c.lineJoin='round';c.strokeStyle=INK;c.lineWidth=edge;c.strokeText(words,x,y);}
+  c.fillStyle=color;c.fillText(words,x,y);
+}
+export {crown,slab,disc,poly};

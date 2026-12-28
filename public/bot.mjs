@@ -1,0 +1,100 @@
+// Computer blobs. They see the island like anybody else, and only steer.
+import {N,MID,RADIUS,SPEED,HZ,CHEST,COIN,at,isle,percent} from './world.mjs';
+
+const NAMES='GLOOP,MR DRIP,BLORB,SQUISH,OOZY,PUDDLE,SLIMON,GOOBER,SPLOTCH,JELLY JAN,MUCK,BLOBERT,DRIZZLE,GUNK,SOUPY,STICKY RIK,WOBBLES,SLURP,PLOP,GRAVY,CUSTARD,FONDUE,SIR OOZE,GLOBBY'.split(',');
+export function newBot(taken,random=Math.random){
+  const free=NAMES.filter(n=>!taken.includes(n)),level=random();
+  return {bot:true,name:free[Math.floor(random()*free.length)]||'BLOB',hat:random()<.6?Math.floor(random()*14):0,
+    // level: how careful, how greedy and how nasty it is.
+    mind:{wary:.4+level*.7,greed:7+random()*8,nasty:.05+level*.22,shake:.25-.18*level,plan:null,next:0,chase:null}};
+}
+function nearestHome(w,p){
+  const cx=Math.floor(p.x),cy=Math.floor(p.y);
+  for(let r=0;r<90;r++){
+    let best,most=Infinity;
+    const look=(x,y)=>{
+      if(x<0||y<0||x>=N||y>=N||w.owner[y*N+x]!==p.id)return;
+      const d=Math.hypot(x+.5-p.x,y+.5-p.y);
+      if(d<most){most=d;best=[x+.5,y+.5,d];}
+    };
+    for(let i=-r;i<=r;i++){look(cx+i,cy-r);look(cx+i,cy+r);look(cx-r,cy+i);look(cx+r,cy+i);}
+    if(best)return best;
+  }
+  return [MID,MID,99];
+}
+const far=(p,[x,y])=>Math.hypot(x-p.x,y-p.y);
+// How close somebody can get to my tail, in units.
+function threat(w,p){
+  let most=99;
+  const see=(q,pace)=>{
+    if(Math.hypot(q.x-p.x,q.y-p.y)>45)return;
+    for(let i=0;i<p.points.length;i+=3)most=Math.min(most,(Math.hypot(q.x-p.points[i][0],q.y-p.points[i][1])-1)*pace);
+  };
+  for(const q of w.players.values())if(q!==p)see(q,1);
+  if(w.king)see({x:w.king.x,y:w.king.y},1.6);
+  return most;
+}
+// A loop to walk: out, across, and back.
+function plan(w,p,m){
+  const {random}=w,size=Math.min(m.greed*(1+percent(p.land)*.04),24);
+  let best=null,most=-Infinity;
+  for(let i=0;i<14;i++){
+    const a=random()*2*Math.PI,deep=size*(.6+random()*.7),wide=size*(.5+random()*.6)*(random()<.5?1:-1);
+    // Walk to the border first.
+    let x=p.x,y=p.y,n=0;
+    while(n<70&&w.owner[at(x,y)]===p.id){x+=Math.cos(a);y+=Math.sin(a);n++;}
+    const c1=[x+Math.cos(a)*deep,y+Math.sin(a)*deep],c2=[c1[0]-Math.sin(a)*wide,c1[1]+Math.cos(a)*wide];
+    const inside=c=>{const d=Math.hypot(c[0]-MID,c[1]-MID);return d>RADIUS-1?[MID+(c[0]-MID)/d*(RADIUS-1),MID+(c[1]-MID)/d*(RADIUS-1)]:c;};
+    const way=[inside(c1),inside(c2)];
+    let score=-n*.5;
+    // What is in there?
+    for(let u=.15;u<1;u+=.2)for(let v=.1;v<1;v+=.2){
+      const sx=x+Math.cos(a)*deep*u-Math.sin(a)*wide*v,sy=y+Math.sin(a)*deep*u+Math.cos(a)*wide*v;
+      if(Math.hypot(sx-MID,sy-MID)>=RADIUS){score-=1.5;continue;}
+      const o=w.owner[at(sx,sy)];
+      score+=o===p.id?-1:o?1.4:1;
+    }
+    const mx=x+Math.cos(a)*deep*.5-Math.sin(a)*wide*.5,my=y+Math.sin(a)*deep*.5+Math.cos(a)*wide*.5;
+    for(const it of w.items.values())if(Math.abs(it.x-mx)<deep*.5&&Math.abs(it.y-my)<deep*.5)score+=it.kind===CHEST?5:it.kind===COIN?.7:1.5;
+    for(const q of w.players.values())if(q!==p){const d=Math.hypot(q.x-mx,q.y-my);if(d<18)score-=(18-d)*m.wary*.6;}
+    if(w.king&&Math.hypot(w.king.x-mx,w.king.y-my)<9)score-=8*m.wary;
+    if(score>most){most=score;best=way;}
+  }
+  return best;
+}
+export function steer(w,p,m=p.mind){
+  if(m.next>w.time)return m.want??p.dir;
+  m.next=w.time+4+Math.floor(w.random()*3);
+  let goal;
+  if(p.out){
+    const home=nearestHome(w,p),danger=threat(w,p);
+    // Home before anybody gets to the tail, if it pays attention.
+    if(p.points.length*2/HZ*SPEED>m.greed*5||!w.safe(p)&&danger<home[2]*(.45+m.wary*.8)+m.wary*4){m.plan=null;m.chase=null;goal=home;}
+  }
+  if(!goal&&m.chase){
+    const {v,until}=m.chase;
+    if(w.players.get(v.id)!==v||!v.out||w.time>until||w.safe(v))m.chase=null;
+  }
+  if(!goal&&!m.chase&&w.random()<m.nasty*.25){
+    for(const v of w.players.values()){
+      if(v===p||!v.out||w.safe(v)||Math.hypot(v.x-p.x,v.y-p.y)>26)continue;
+      // Real people get some time to learn first.
+      if(!v.bot&&w.time-v.born<25*HZ)continue;
+      m.chase={v,until:w.time+3*HZ};break;
+    }
+  }
+  if(!goal&&m.chase){
+    let most=22;
+    for(const q of m.chase.v.points){const d=far(p,q);if(d<most){most=d;goal=q;}}
+    if(!goal)m.chase=null;
+  }
+  if(!goal){
+    if(!p.out&&!m.plan)m.plan=plan(w,p,m);
+    if(m.plan?.length&&far(p,m.plan[0])<1.6)m.plan.shift();
+    goal=m.plan?.[0];
+    if(!goal){m.plan=null;goal=p.out?nearestHome(w,p):[MID,MID];}
+  }
+  return m.want=Math.atan2(goal[1]-p.y,goal[0]-p.x)+(w.random()-.5)*m.shake;
+}
+// The way back to one's own land, for a player who has stopped answering.
+export function homeward(w,p){const [x,y]=nearestHome(w,p);return Math.atan2(y-p.y,x-p.x);}

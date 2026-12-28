@@ -1,6 +1,12 @@
 // The server's end of a WebSocket: just enough of RFC 6455 for short text messages.
 import {createHash} from 'node:crypto';
 
+// The bytes of one whole message, which may go to many lines.
+export function frame(code,body){
+  const n=body.length,head=n<126?Buffer.from([128|code,n]):n<65536?Buffer.from([128|code,126,n>>8,n&255]):Buffer.alloc(10);
+  if(n>=65536){head[0]=128|code;head[1]=127;head.writeBigUInt64BE(BigInt(n),2);}
+  return Buffer.concat([head,body]);
+}
 export class Socket{
   parts=[];size=0;closed=false;heard=Date.now();held=Buffer.alloc(0);
   // most: the biggest message anyone may send, in bytes.
@@ -17,12 +23,8 @@ export class Socket{
     this.stream.destroy();
     try{this.onclose?.();}catch(err){console.error('Close handler failed:',err);}
   }
-  frame(code,body){
-    if(this.closed||!this.stream.writable)return;
-    const n=body.length,head=n<126?Buffer.from([128|code,n]):n<65536?Buffer.from([128|code,126,n>>8,n&255]):Buffer.alloc(10);
-    if(n>=65536){head[0]=128|code;head[1]=127;head.writeBigUInt64BE(BigInt(n),2);}
-    this.stream.write(Buffer.concat([head,body]));
-  }
+  push(bytes){if(!this.closed&&this.stream.writable)this.stream.write(bytes);}
+  frame(code,body){this.push(frame(code,body));}
   send(message){this.frame(1,Buffer.from(JSON.stringify(message)));}
   ping(){this.frame(9,Buffer.alloc(0));}
   backlog(){return this.stream.writableLength||0;}
