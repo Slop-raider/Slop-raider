@@ -79,6 +79,22 @@ export const play={
     crunch(800,.2,.4*far);crunch(380,.26,.3*far,.05);tone(240,45,.28,0,'triangle',.24*far);
     if(far===1)chord([523,784,1047],.06,.18,'triangle',.06);
   },
+  // A chest that has just found its legs, then on the run, and then flat on its lid.
+  scream(far){
+    if(far<.04)return;
+    tone(420,1250,.16,0,'square',.07*far);
+    for(let i=0;i<9;i++)tone(i%2?1120:1330,i%2?1330:1120,.075,.15+i*.07,'square',(.065-.004*i)*far);
+    tone(1250,520,.22,.78,'square',.035*far);
+  },
+  yelp(far){
+    if(far<.04)return;
+    for(let i=0;i<4;i++)tone(i%2?1000:1240,i%2?1240:940,.07,i*.065,'square',.035*far);
+  },
+  trip(far){
+    if(far<.04)return;
+    tone(900,140,.24,0,'square',.05*far);tone(160,50,.18,.2,'triangle',.25*far);crunch(700,.14,.3*far,.2);
+    chord([1568,1319,1760],.06,.09,'square',.025*far);
+  },
   hop(){tone(240,420,.1,0,'sine',.1);},
   hurt(){tone(210,65,.26,0,'triangle',.14);crunch(600,.16,.22);run=0;},
   bump(){tone(210,330,.11,0,'sine',.12);tone(300,190,.12,.07,'sine',.08);},

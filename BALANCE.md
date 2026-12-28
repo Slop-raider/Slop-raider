@@ -10,12 +10,12 @@ One player against seven computer blobs, as on a quiet day.
 
 | Player, 6 seeds each | House size | Bit the King | Ate the moon | Mean rank | Hits | Bitten | Bites | Splatted | Splats | Relics | Median size | House at | King at | Round |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Beginner | 100% | 100% | 33% | 3.0 | 3.0 | 1.2 | 6.5 | 0.5 | 0.3 | 8.3 | 17.8 m | 83 s | 152 s | 158 s |
-| Casual | 100% | 100% | 83% | 1.5 | 0.8 | 0.0 | 9.3 | 0.2 | 0.5 | 6.3 | 29.1 m | 72 s | 129 s | 135 s |
-| Good | 100% | 100% | 83% | 1.2 | 1.2 | 0.5 | 10.5 | 0.3 | 1.2 | 12.5 | 27.4 m | 70 s | 130 s | 136 s |
-| Perfect | 100% | 100% | 83% | 1.5 | 1.0 | 0.0 | 4.7 | 0.3 | 0.3 | 9.5 | 28.9 m | 66 s | 126 s | 132 s |
+| Beginner | 100% | 67% | 0% | 4.7 | 5.2 | 0.8 | 5.7 | 0.2 | 0.0 | 6.7 | 16.7 m | 88 s | 156 s | 168 s |
+| Casual | 100% | 100% | 83% | 1.3 | 0.8 | 0.5 | 9.2 | 0.5 | 0.2 | 7.5 | 28.3 m | 79 s | 139 s | 145 s |
+| Good | 100% | 100% | 67% | 1.3 | 0.8 | 0.2 | 8.0 | 0.3 | 0.2 | 10.0 | 27.9 m | 71 s | 130 s | 137 s |
+| Perfect | 100% | 100% | 83% | 1.2 | 1.0 | 0.0 | 6.8 | 0.3 | 0.2 | 9.5 | 28.7 m | 68 s | 128 s | 134 s |
 
-*Splatted* is how often the player was shot empty, *Splats* how often it did that to others. The median computer blob ends at 7.5 m.
+*Splatted* is how often the player was shot empty, *Splats* how often it did that to others. The median computer blob ends at 8.1 m.
 
 These players are one autopilot (`public/pilot.mjs`) with different reaction times, eyesight, caution, wobble and steadiness of the gun. It aims by calculation, not with a mouse or thumbs. They are not people, and six seeds is a small sample. Expect real first runs to land near Beginner or below it.
 
@@ -29,6 +29,16 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - Awake hunters come for whoever shoots them.
 - Everyone can hop, which dodges a lunge. Frog Boots make it a leap over everything (see Relics).
 - Walking speed (`SPEED = 0.088`), camera motion, audio tempo and hunter cadence are tuned for a calmer, more readable first-person pace.
+
+## Chests that run away
+
+- A third of all chests are runners, the same ones for everyone (`runs` in `public/world.mjs`), and a quarter hunt as before. The first chest a player shoots in a round runs in any case, unless it is already hunting. `skittish` decides. Walking into a chest eats it as ever.
+- A runner flees from whoever shot it for 5 seconds (`RUN`) at 62% of that blob's speed, zigzags included, then trips and stays on its back.
+- Shots only knock some gold off a running chest. Touching it eats it. On its back it takes one shot, or as many as any chest that is bigger than the shooter.
+- It spills ten coins with 5% of its food in each (`SPILL`). `meal` counts what is left, so the chest and all of its coins feed exactly as much as a chest that stood still.
+- It never hurts anyone, not even one that used to hunt, and it never grows back.
+- The server tells everyone who made which chest run (`ran`). The rest is the same simulation everywhere.
+- Rounds are about as long as without them. On seeds 7 to 12, with and without: King at 162 and 160 s (Beginner), 131 and 136 s (Casual), 126 and 120 s (Good), 129 and 133 s (Perfect). Every one of those players bit him. On seeds 1 to 6 two of the six Beginners didn't.
 
 ## Relics
 

@@ -12,7 +12,7 @@ export function pilot({pace=8,fear=1,sight=9,wobble=0,nerve=1,aim=1,random=Math.
     const way=walk(g,p);
     // Frog Boots are for leaping. Others only hop out of the way of something that jumps at them.
     const jump=p.powers.boots?way>0:g.time%16===0&&random()<.35*fear&&g.things.some(t=>t.prey===p&&t.mode==='lunge');
-    if(g.time-looked>=pace*2||g.time<looked||mark&&(mark.dead||mark.hidden>g.time||mark.hp&&shelter(mark))){
+    if(g.time-looked>=pace*2||g.time<looked||mark&&(mark.dead||mark.mode==='run'||mark.hidden>g.time||mark.hp&&shelter(mark))){
       looked=g.time;
       mark=aim?target(g,p,nerve,view??angleOf(p.aim)):null;
       off=(random()-.5)*(.03+.3*(1-aim));
@@ -41,7 +41,7 @@ function target(g,p,nerve,view){
     if(score>best){best=score;mark=t;}
   };
   for(const t of g.things){
-    if(t.dead||t.kind===RELIC||t.kind===GLOB||t.lands>g.time||t.hidden>g.time||!minds(p,t))continue;
+    if(t.dead||t.kind===RELIC||t.kind===GLOB||t.lands>g.time||t.hidden>g.time||t.mode==='run'||!minds(p,t))continue;
     if(t.kind===KING){if(!p.bit)look(t,canEat(p,t)?p.m*9:p.m*.15,canEat(p,t)?1:6,15);continue;}
     const shots=Math.ceil(toughness(p,t)*(1-t.dent)),mine=t.prey===p&&hunting(t);
     if(shots<=(mine?18:9))look(t,meal(t)*(mine?2:1)+p.m*.001,shots,11);

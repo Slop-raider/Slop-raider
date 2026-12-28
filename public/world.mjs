@@ -61,6 +61,10 @@ export const WIDE=17, TALL=17;
 // The slop gun. Everything is counted in the shooter's own size: a shot flies 16 radii.
 export const COOL=12, HOT=6, FLIGHT=17, EYE=1.15, HEALTH=100, STING=9;
 const FAST=.95, FAT=.22;
+// A chest that is shot may get up and run, for RUN ticks. It loses ten coins on the way, SPILL of
+// its food in each, and what it has left is for whoever catches it.
+export const RUN=300;
+const SPILL=.05, DROP=30, SCURRY=.62*SPEED;
 // How wide and how tall things are for a shot, in their own radii.
 const shapes=[[1,3.1],[1,1.8],[1,1.9],[1.05,3],[1,3.1],[1,2.6],[.8,1.75],[1,2.2]];
 
@@ -80,7 +84,7 @@ export const SPARED=660; // How long other blobs leave a bitten one alone.
 // For how many more ticks nobody can bite this blob.
 export const shelter=p=>Math.max(p.safe,p.spared);
 // How many shots it takes. Food needs two at most, and what is bigger than the shooter a lot more.
-export const toughness=(p,t)=>{const k=t.r/p.r;return Math.max(1,k<1?2.2*k*k:4*k*k*k);};
+export const toughness=(p,t)=>{const k=t.r/p.r;return t.mode==='flop'&&k<1?1:Math.max(1,k<1?2.2*k*k:4*k*k*k);};
 // How a rival looks to me: 'teeth' can bite me, 'scared' I can bite and 'flat' is too close
 // in size. Nothing when only a bubble or mirror mail is in the way: those show by themselves.
 export const face=(p,b)=>canBite(b,p)&&!p.powers.mirror?'teeth':canBite(p,b)&&!b.powers.mirror?'scared':
@@ -145,8 +149,10 @@ function plan(g,k,cx,cy){
     spots.forEach(([dx,dy],i)=>{
       const u=n=>hash(g.seed,k*16+n+7919*(i+1),cx,cy);
       const gap=k===COIN?1.5:kind.r*2;
+      const hunts=u(7)<kind.hunters;
+      // A quarter of all chests hunt, and a third of all chests are runners.
       list.push({key:key*8+i,kind:k,x:x+dx*gap,y:y+dy*gap,
-        r:kind.r*(1+(kind.spread-1)*u(4)),rare:u(5),look:Math.floor(u(6)*12),hunts:u(7)<kind.hunters});
+        r:kind.r*(1+(kind.spread-1)*u(4)),rare:u(5),look:Math.floor(u(6)*12),hunts,runs:k===CHEST&&!hunts&&u(8)<4/9});
     });
   }
   g.plans.set(key,list);
@@ -172,7 +178,7 @@ function crowded(g,o){
 // Things that grew here have a key above zero, the same for everyone. Others count down.
 export function add(g,o){
   // Every thing has the same fields in the same order, because that is a lot faster to run.
-  const t={id:++g.count,key:-g.count,kind:0,x:0,y:0,r:0,vx:0,vy:0,mode:'idle',wait:0,rest:0,look:0,rare:0,hunts:false,
+  const t={id:++g.count,key:-g.count,kind:0,x:0,y:0,r:0,vx:0,vy:0,mode:'idle',wait:0,rest:0,look:0,rare:0,hunts:false,runs:false,
     dead:false,ends:0,born:g.time,way:1+Math.floor(roll(g)*DIRS),prey:null,stirred:false,
     still:o.key>0&&!kinds[o.kind].moves&&!o.hunts,lands:0,worth:0,relic:'',royal:false,eye:null,asleep:0,dent:0,struck:-999,hidden:0};
   Object.assign(t,o);
@@ -198,7 +204,7 @@ export function scan(g,p){
       p.cells.set(key,{k,cx,cy});
       for(const o of plan(g,k,cx,cy)){
         if(g.guest&&(kinds[k].moves||o.hunts))continue;
-        if(o.rare<share&&!g.live.has(o.key)&&!g.gone.has(o.key)&&!crowded(g,o))add(g,o);
+        if(o.rare<share&&!g.live.has(o.key)&&!g.gone.has(o.key)&&!g.ran.has(o.key)&&!crowded(g,o))add(g,o);
       }
     }
   }
@@ -230,13 +236,13 @@ function mapOf(seed){
 export function create(seed=1,crew=[{}],me=0,guest=false){
   seed>>>=0;
   const g={seed,dice:seed,time:0,over:'',count:0,guest,blobs:[],p:null,champ:null,
-    things:[],shots:[],lively:{from:null,list:[]},walls:{at:-99,list:[]},plans:mapOf(seed),live:new Set(),gone:new Set(),king:null,kingCame:false,bites:0,moon:null,dropAt:0,bumps:new Map()};
+    things:[],shots:[],lively:{from:null,list:[]},walls:{at:-99,list:[]},plans:mapOf(seed),live:new Set(),gone:new Set(),ran:new Set(),king:null,kingCame:false,bites:0,moon:null,dropAt:0,bumps:new Map()};
   crew.forEach(({name='',kind='player',seat=0},i)=>{
     const [x,y]=starts[seat];
     g.blobs.push({i,seat,name,kind,x,y,vx:0,vy:0,m:1,r:1,way:1,input:0,safe:0,spared:0,leap:0,rest:0,z:0,powers:{},
       // Everyone starts with a look at the others.
       aim:(seat*DIRS/SEATS+DIRS/2)%DIRS,tilt:LEVEL,hp:HEALTH,stung:-999,cool:0,splats:0,
-      ate:{},hits:0,tier:0,top:1,relicAt:8*60,bag:[],bit:false,chased:0,cells:new Map(),near:null,lookAt:0,brain:null});
+      ate:{},hits:0,tier:0,top:1,relicAt:8*60,bag:[],bit:false,chased:0,cells:new Map(),near:null,lookAt:0,brain:null,spooked:false});
     for(let j=0;j<8;j++){
       const [u,v]=heading[1+j*DIRS/8];
       add(g,{key:1e10+seat*8+j,kind:COIN,x:x+u*4,y:y+v*4,r:.5,look:j});
@@ -256,7 +262,9 @@ export function grow(p,m,emit){
     emit('tier',p.tier,p);
   }
 }
-export const meal=t=>t.kind===RELIC?0:t.kind===GLOB?t.worth:t.r*t.r*kinds[t.kind].gain;
+export const meal=t=>t.kind===RELIC?0:t.kind===GLOB?t.worth:t.worth||t.r*t.r*kinds[t.kind].gain*(1-SPILL*spilt(t));
+// How many coins a chest has lost so far.
+const spilt=t=>t.mode==='run'?Math.floor((RUN-t.wait)/DROP):t.mode==='flop'?RUN/DROP:0;
 function eat(g,p,t,emit){
   t.dead=true;
   if(t.key>0){g.gone.add(t.key);g.live.delete(t.key);}
@@ -454,6 +462,34 @@ function think(g,t,emit){
   else go(0,0,0);
 }
 
+// --- Chests that run away ---
+// Will this chest run when that blob shoots it? The first one a player shoots always does, so
+// nobody misses it. One that is already after somebody has other plans.
+export const skittish=(p,t)=>t.kind===CHEST&&(t.mode==='idle'||t.mode==='flee')&&(t.runs||p.kind==='player'&&!p.spooked);
+export function spook(g,p,t,emit=noop){
+  stir(g,t);
+  Object.assign(t,{mode:'run',wait:RUN,hunts:false,prey:p,asleep:0,dent:0,hidden:0});
+  p.spooked=true;
+  // It never goes back to where it grew.
+  g.ran.add(t.key);
+  emit('scream',t,p);
+}
+// Away from whoever shot it, in zigzags, and slower than they are. Then it trips and stays down.
+const zigzag=[1.1,-1.1,.5,-1.3,1.2,-.6];
+function scamper(g,t,emit){
+  if(t.mode==='flop'){t.vx*=.8;t.vy*=.8;return;}
+  const p=t.prey||g.p,dx=t.x-p.x,dy=t.y-p.y,dist=length(dx,dy)||1e-9,v=SCURRY*p.r;
+  t.wait--;
+  const side=zigzag[(Math.max(0,Math.floor(t.wait/24))+t.look)%zigzag.length],n=v/Math.sqrt(1+side*side)/dist;
+  t.vx+=((dx-dy*side)*n-t.vx)*.2;t.vy+=((dy+dx*side)*n-t.vy)*.2;
+  if(!g.guest&&t.wait%DROP===0){
+    const [x,y]=heading[1+Math.floor(roll(g)*DIRS)],k=.03*p.r;
+    add(g,{kind:COIN,x:t.x,y:t.y,vx:x*k-t.vx*.6,vy:y*k-t.vy*.6,r:Math.max(.3*t.r,.16*p.r),
+      worth:t.r*t.r*kinds[CHEST].gain*SPILL,ends:g.time+900});
+  }
+  if(t.wait<=0){t.mode='flop';t.wait=0;emit('trip',t,p);}
+}
+
 function gifts(g,p,emit){
   // Right where it is looking.
   const [hx,hy]=heading[1+p.aim];
@@ -636,6 +672,10 @@ function strike(g,s,t,emit){
     else t.r=Math.max(t.r*(1-WHITTLE*Math.min(1.5,p.r/t.r)),Math.min(t.r,kingFloor(g)));
     return;
   }
+  // Shots only knock some gold off a running chest: catch it, or wait until it trips.
+  if(t.mode==='run')return;
+  // Only the server says when one starts to run.
+  if(skittish(p,t)){if(!g.guest)spook(g,p,t,emit);return;}
   t.dent+=1/toughness(p,t);
   if(t.dent>.999){
     // It goes out of sight until the server says who got it.
@@ -734,7 +774,9 @@ export function advance(g,emit=noop){
     if(t.kind===GLOB||t.kind===RELIC){
       t.vx*=.9;t.vy*=.9;
       if(t.kind===RELIC&&t.prey)t.r=t.prey.r*.8;
-    }else if(t.key>0||t.kind!==COIN)think(g,t,emit);
+    }else if(t.mode==='run'||t.mode==='flop')scamper(g,t,emit);
+    else if(t.key>0||t.kind!==COIN)think(g,t,emit);
+    else{t.vx*=.9;t.vy*=.9;}
     t.x+=t.vx;t.y+=t.vy;
   }
   fly(g,emit);

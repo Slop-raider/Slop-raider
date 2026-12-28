@@ -21,6 +21,9 @@ const ui={mode:'title',t:0,best:Number(read(bestKey,0))||0,mute:read(muteKey,fal
   round:null,queue:null,knock:'',invited:false,owed:0,joined:[],from:0,grown:false,since:0};
 setMute(ui.mute);
 const view=new View(canvas,world);
+// How loud something is from where I am.
+const loud=o=>{const {p}=ui.g;return Math.max(0,1-Math.hypot(o.x-p.x,o.y-p.y)/(16*p.r));};
+view.yelped=t=>{if(ui.mode==='play'||ui.mode==='paused')play.yelp(loud(t));};
 view.burped=(p,deep)=>{
   if(ui.mode!=='title'&&ui.mode!=='wait'&&p===(ui.g.over?ui.g.champ:ui.g.p))play.burp(deep);
 };
@@ -246,8 +249,6 @@ function effect(type,x,p=ui.g.p,s){
   }
   const words=view.effect(type,x,g,p,s);
   if(ui.mode==='title'||ui.mode==='wait')return;
-  // How loud something is from here.
-  const near=o=>Math.max(0,1-Math.hypot(o.x-g.p.x,o.y-g.p.y)/(16*g.p.r));
   const buzz=n=>{try {navigator.vibrate?.(n);}catch{}};
   if(type==='bite'){
     if(x===g.p){play.bite(1);ui.hold=2;buzz(12);}
@@ -255,9 +256,14 @@ function effect(type,x,p=ui.g.p,s){
     return;
   }
   switch(type){
-    case 'shoot':return play.shoot(mine?1:.3*near(p),!!p.powers.sauce);
+    case 'shoot':return play.shoot(mine?1:.3*loud(p),!!p.powers.sauce);
     case 'hit':if(mine)play.hit();return;
     case 'splash':return;
+    case 'scream':
+      play.scream(mine?Math.max(.5,loud(x)):loud(x));
+      if(mine){buzz(20);status.textContent='The chest runs away screaming';}
+      return;
+    case 'trip':return play.trip(loud(x));
     case 'block':case 'clang':if(s){if(x===g.p)play.clang();return;}break;
     case 'sting':
       if(s&&x===g.p)play.hit();
@@ -266,7 +272,7 @@ function effect(type,x,p=ui.g.p,s){
     case 'splat':
       if(x===g.p){play.splat(1);buzz(30);status.textContent='You splatted '+p.name;}
       else if(mine){play.hurt();buzz(80);status.textContent=x.name+' splatted you';}
-      else play.splat(.4*near(p));
+      else play.splat(.4*loud(p));
       return;
   }
   if(type==='close'||type==='spared'){
@@ -382,7 +388,7 @@ function handle(){
     if(hit.kind===KING){
       const action=kingAction(g);
       if(action==='shrink'||action==='bite')ui.fire=true;
-    }else if(blob?!hit.spared&&!hit.safe:hit.r<1.5*g.p.r)ui.fire=true;
+    }else if(blob?!hit.spared&&!hit.safe:hit.mode!=='run'&&hit.r<1.5*g.p.r)ui.fire=true;
   }
 }
 // Everything my hands do in one tick, as one number for the server.

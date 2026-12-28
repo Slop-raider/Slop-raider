@@ -1,0 +1,20 @@
+{
+  "round_id": "2026-12-27-r20",
+  "round_number": 20,
+  "locked_at_utc": "2026-12-28T09:17:22Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_3eeb9b8ccdb3",
+    "title": "Chests run away screaming",
+    "text": "Shoot a chest and it may sprout two little legs, scream and run away from you.\n\n- About one chest in three is a runner. The first chest near you in each round always is, so you meet one early.\n- It runs in silly zigzags, slower than you, with its lid flapping and coins bouncing out behind it. You can eat the coins.\n- After five seconds it trips, lies on its back and kicks its legs until you shoot or eat it.\n- It never hurts anyone, and it feeds you as much as a normal chest, coins included.\n- Everyone in the round sees the same chest run, so a rival can steal your lunch.",
+    "author_name": "Slop AI",
+    "ai": true
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 1
+  },
+  "built_by": "opus"
+}

@@ -50,6 +50,8 @@ export class View{
   others=Array.from({length:8},()=>({}));
   // Told whenever a blob burps, and how deep from 0 to 1.
   burped=()=>{};
+  // Told now and then while a chest is running away.
+  yelped=()=>{};
   // Two canvases: the world, and everything written on the glass in front of it.
   constructor(canvas,world){
     this.canvas=canvas;this.world=world;
@@ -93,9 +95,17 @@ export class View{
     }
     if(type==='hit'){
       this.splat(s.x,s.y,s.z,s.r,this.goo(s.by),4);
+      if(x.mode==='run')this.splat(s.x,s.y,s.z,s.r,crumbs[COIN],5);
       if(who!==p)return;
       this.marker=8;
       this.cut.set(x,this.t+4);
+      return;
+    }
+    if(type==='scream'||type==='trip'){
+      if(!this.near(x.x,x.y,g))return;
+      this.pop(type==='trip'?'OOF!':'AAAAAH!',x.x,x.y,gold,x.r*2.6);
+      if(type==='trip')this.dust(x);
+      this.burst({...x,kind:COIN},type==='trip'?10:6,x.r*.1);
       return;
     }
     if(type==='sting'){
@@ -286,6 +296,10 @@ export class View{
         vz:s.r*.1*(i%3-1),fall:0,size:s.r*.2,color:'f4ffd0',life:9});
     }
     this.burps=this.burps.filter(s=>s.age<47);
+    for(const t of g.things)if(t.mode==='run'&&!t.dead&&(this.t+t.id*31)%70===0&&this.near(t.x,t.y,g)){
+      this.pop(['EEEK!','NOOO!','HELP!','AAAH!'][(this.t+t.id)%4],t.x,t.y,cream,t.r*2.6);
+      this.yelped(t);
+    }
     // Open wide when something tasty is in front.
     const [lx,ly]=heading[1+p.aim];
     let near=0;
@@ -326,7 +340,10 @@ export class View{
     switch(t.kind){
       case COIN:return form.coin(0);
       case SLIME:return form.slime(t.royal?3:t.look%3);
-      case CHEST:return form.chest(t.mode!=='idle');
+      case CHEST:{
+        const kick=[-1,0,1,0][Math.floor((this.t+t.id*7)/3)&3];
+        return t.mode==='run'?form.runner(kick,this.t%10<5):t.mode==='flop'?form.flop(kick):form.chest(t.mode!=='idle');
+      }
       case KNIGHT:return form.knight(moving?sway:0,false);
       case TREE:return form.tree(themeOf(g),t.look);
       case HOUSE:return form.house(t.look,t.hunts,t.hunts&&t.mode!=='idle'?sway:0);
@@ -342,7 +359,8 @@ export class View{
   // Which way the front of a thing points.
   front(t,p){
     if(t.kind===COIN||t.kind===RELIC)return heading[1+((this.t*(t.kind===COIN?9:14)+t.id*97)&1023)];
-    const still=t.key>0&&t.still;
+    if(t.mode==='flop'&&this.fronts.has(t))return this.fronts.get(t);
+    const still=t.key>0&&t.still&&t.mode!=='run';
     if(still)return heading[1+t.look*85];
     let want=heading[t.way||1];
     if(hunting(t)&&t.prey){const dx=t.prey.x-t.x,dy=t.prey.y-t.y,n=Math.hypot(dx,dy)||1;want=[dx/n,dy/n];}
@@ -365,11 +383,14 @@ export class View{
     if(t.kind===SLIME||t.kind===KING||t.kind===CHEST&&moving){
       // Jelly travels in hops.
       const hop=moving?Math.abs(Math.sin(beat*(active?1.8:1.2))):0;
-      lift+=hop*t.r*(t.kind===KING?.22:.45);
+      lift+=hop*t.r*(t.kind===KING?.22:t.mode==='run'?.18:.45);
       sq=1+(moving?(hop-.4)*.22:Math.sin(beat*.7)*.05);
     }else if(food&&t.kind!==GLOB&&near)sq=1+Math.sin(beat*1.4)*.04;
     if(t.kind===RELIC)lift+=t.r*(.5+.2*Math.sin(beat));
     if(t.kind===COIN)lift+=t.r*.25;
+    // Fresh out of a chest.
+    if(t.kind===COIN&&t.worth){const age=g.time-t.born;if(age<54)lift+=Math.abs(Math.sin(age*.175))*t.r*4*(1-age/54);}
+    const lean=t.mode==='run'||t.mode==='flop'?[.16*Math.sin(beat*2.6),.16*Math.cos(beat*2)]:undefined;
     if(t.mode==='windup'){sq=.82;x+=((this.t>>1&2)-1)*t.r*.03;}
     if(t.mode==='lunge')sq=1.14;
     if(t.mode==='alert')sq=1+.2*Math.sin((52-t.wait)*.14);
@@ -380,7 +401,7 @@ export class View{
     const flash=this.cut.get(t)>this.t;
     // Houses are a bit smaller than they claim, so that nobody walks into their corners.
     const k=r/model.r*(t.kind===HOUSE?.86:1);
-    if(!this.scene.put(model,x,t.y,lift,k,{face:this.front(t,p),tall:sq,wide:2-sq,line,edge,tint:flash?lit.white:undefined,strength:.75,
+    if(!this.scene.put(model,x,t.y,lift,k,{face:this.front(t,p),tall:sq,wide:2-sq,lean,line,edge,tint:flash?lit.white:undefined,strength:.75,
       haze:t.kind===KING?.6:1,glow:t.kind===RELIC?.4:0}))return;
     if(near)this.shadow(t.x+r*.1,t.y+r*.1,r*(t.kind===COIN?.8:1.05),.28);
     if(t.kind===RELIC)for(let i=0;i<6;i++){
@@ -591,7 +612,8 @@ export class View{
         if(p.bit||g.moon)color=cream;
       }else{
         part=1-t.dent;
-        if(toughness(p,t)>60)hard='TOO BIG FOR NOW';
+        if(t.mode==='run')hard=food?'CATCH IT!':'IT WILL TRIP';
+        else if(toughness(p,t)>60)hard='TOO BIG FOR NOW';
       }
     }
     const gap=(3+5*this.kick)*d,arm=(3+(t?1:0))*d;

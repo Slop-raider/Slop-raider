@@ -1,9 +1,9 @@
 // One round over the wire: what the server tells a player, and how the player's own
 // copy of the world runs ahead of it without waiting.
-import {create,scan,biggest,drive,trigger,move,slide,advance,add,finish,fall,grow,meal,minds,hunting,canEat,shelter,lively,stir,grown,kinds,relics,
+import {create,scan,biggest,drive,trigger,move,slide,advance,add,finish,fall,grow,meal,minds,hunting,canEat,shelter,lively,stir,spook,grown,kinds,relics,
   POWER,WIDE,TALL,KING,RELIC,SEATS} from './world.mjs';
 
-const modes=['idle','flee','alert','chase','windup','lunge','tired','stun'];
+const modes=['idle','flee','alert','chase','windup','lunge','tired','stun','run','flop'];
 const powers=Object.keys(relics);
 const round=(n,q)=>Math.round(n*q)/q;
 const COINS=1e10; // The first key of the coins around the start.
@@ -24,8 +24,8 @@ export function pack(g,me,known,viewer=false){
     if(!known.has(t.key)){
       known.add(t.key);
       fresh.push([t.key,t.kind,round(t.x,q),round(t.y,q),radius,mode,t.wait,prey,t.look,round(t.rare,1000),+t.hunts,
-        +!!t.royal,round(t.vx,100),round(t.vy,100),t.ends,t.lands||0,round(t.worth||0,100),t.relic||0]);
-    }else if(t.kind===KING||hunting(t)||t.mode==='stun'||(t.id+g.time/EVERY)%5<1)
+        +!!t.royal,round(t.vx,100),round(t.vy,100),t.ends,t.lands||0,round(t.worth||0,1e4),t.relic||0]);
+    }else if(t.kind===KING||hunting(t)||t.mode==='stun'||t.mode==='run'||(t.id+g.time/EVERY)%5<1)
       moves.push([t.key,round(t.x,q),round(t.y,q),radius,mode,t.wait,prey]);
   }
   const lost=[];
@@ -46,7 +46,7 @@ export function snapshot(g,me){
   for(const key of g.gone)if(key<COINS&&kinds[Math.floor(key/8/8192/8192)].r>.1*me.r)gone.push(key);
   // The coins around the start are only there once.
   for(let i=0;i<SEATS*8;i++)if(!g.live.has(COINS+i))gone.push(COINS+i);
-  return {t:g.time,gone,bites:g.bites,king:+g.kingCame,moon:g.moon?.wait,
+  return {t:g.time,gone,ran:[...g.ran],bites:g.bites,king:+g.kingCame,moon:g.moon?.wait,
     blobs:g.blobs.map(b=>[round(b.x,1000),round(b.y,1000),round(b.vx,1e4),round(b.vy,1e4),round(b.m,1e4),b.way,b.tier,+b.bit,b.aim,b.splats])};
 }
 
@@ -61,14 +61,15 @@ export class Round{
     this.enter(now);
   }
   // The round has been going for a while. Pick it up where it is.
-  enter({t,gone,bites,king,moon,blobs}){
+  enter({t,gone,ran=[],bites,king,moon,blobs}){
     const {g}=this;
-    Object.assign(g,{time:t,bites,kingCame:!!king,gone:new Set(gone)});
+    Object.assign(g,{time:t,bites,kingCame:!!king,gone:new Set(gone),ran:new Set(ran)});
     blobs.forEach(([x,y,vx,vy,m,way,tier,bit,aim,splats],i)=>{
       const r=Math.sqrt(m);
       Object.assign(g.blobs[i],{x,y,vx,vy,m,r,way,tier,top:r,bit:!!bit,aim,splats});
     });
-    g.things=g.things.filter(t=>!g.gone.has(t.key));
+    // A chest that ran away is not where it grew. The server says where it is.
+    g.things=g.things.filter(t=>!g.gone.has(t.key)&&!g.ran.has(t.key));
     g.live=new Set(g.things.map(t=>t.key));
     g.p.cells.clear();
     scan(g,g.p);
@@ -145,7 +146,9 @@ export class Round{
       t.x+=(x-t.x)*k;t.y+=(y-t.y)*k;
       t.r=r;t.wait=wait;t.asleep=0;
       t.prey=g.blobs[prey]||null;
-      if(t.mode!==next){
+      // It tripped here a moment earlier than there.
+      if(t.mode!==next&&!(t.mode==='flop'&&next==='run')){
+        if(next==='flop')this.emit('trip',t,t.prey||g.p);
         t.mode=next;
         if(t.prey===g.p&&(next==='alert'||next==='windup'))this.emit(next==='alert'?'spot':'windup',t,g.p);
       }
@@ -216,6 +219,11 @@ export class Round{
       t.dead=true;
       this.emit('eat',t,p);
       if(t.kind===RELIC&&p===g.p)this.emit('relic',t,p);
+    }else if(type==='ran'){
+      const p=g.blobs[b],guess=this.guesses.get(a)?.t,t=guess||g.things.find(t=>t.key===a);
+      g.ran.add(a);
+      p.spooked=true;
+      if(t)spook(g,p,t,guess?undefined:this.emit);
     }else if(type==='king'){g.kingCame=true;this.emit(type,g.king||{kind:KING});}
     else if(type==='feast'){
       const p=g.blobs[a];

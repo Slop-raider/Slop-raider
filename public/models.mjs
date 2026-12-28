@@ -38,19 +38,41 @@ function slime(look,up=0){
   }
   return v.above(up).cast(9,9,!!up);
 }
+// The wood and the gold of a chest that stands `z` high with its lid up by `lift`.
+function crate(v,z,lift,inside){
+  const wood='a85a2c';
+  v.box(1,3,z,18,12,8,speckle(wood,'98502a')).box(1,3,z+3,18,12,1,'6b3320');
+  if(inside)inside();
+  v.box(1,2,z+8+lift,18,13,3,speckle(wood,'b9683a')).box(2,3,z+11+lift,16,11,1,'c27440');
+  for(const x of [3,15])v.box(x,2,z,2,13,12+lift,(i,j,k)=>v.get(i,j,k)?gold:null);
+}
 function chest(open,up=0){
-  const wood='a85a2c',dark='6b3320',v=new Model(20,17,18),lift=open?4:0;
-  v.box(1,3,0,18,12,8,speckle(wood,'98502a')).box(1,3,3,18,12,1,dark);
-  if(open){
+  const v=new Model(20,17,18),lift=open?4:0;
+  crate(v,0,lift,open&&(()=>{
     v.box(2,4,8,16,10,4,'3a0d2c');
     for(let x=2;x<18;x+=3)v.box(x,14,8,2,1,2,white).box(x+1,14,11,1,1,1,white);
     v.box(8,14,7,5,3,2,'ff4d7a');
-  }
-  v.box(1,2,8+lift,18,13,3,speckle(wood,'b9683a')).box(2,3,11+lift,16,11,1,'c27440');
-  for(const x of [3,15])v.box(x,2,0,2,13,12+lift,(i,j,k)=>v.get(i,j,k)?gold:null);
+  }));
   if(!open)v.box(8,15,5,4,1,5,gold).box(9,15,6,2,1,2,ink);
   else for(const x of [4,12])v.box(x,13,12+lift,4,3,2,white).box(x+1,15,12+lift,2,1,2,'e0203c');
   return v.above(up).cast(9.5,8.5,!!up);
+}
+// The same chest, scared to death: two little legs, eyes like plates and a lid that flaps. `over`
+// puts it on its back, legs in the air.
+function runner(step,flap,over){
+  const z=6,lift=flap?6:3,top=z+8+lift,v=new Model(20,19,top+9);
+  for(const [x,s] of [[4,step],[12,-step]]){
+    const y=8+3*s,up=Math.max(0,s);
+    v.box(x+1,y,up,2,3,z-up,'ffb84a').box(x,y,up,4,6,2,'ff9a2e');
+  }
+  crate(v,z,lift,()=>{
+    v.box(2,4,z+8,16,10,lift,'3a0d2c').box(3,5,z+8,14,10,1,speckle('ffe04a','ffb52a',.4)).box(7,13,z+8,6,3,2,'ff4d7a');
+  });
+  for(const x of [3,11])v.box(x,12,top+2,6,4,6,white).box(x+2,16,top+(over?5:3),2,1,3,ink);
+  if(!over)return v.cast(9.5,8.5);
+  const w=new Model(v.w,v.d,v.h);
+  w.box(0,0,0,v.w,v.d,v.h,(x,y,k)=>v.get(v.w-1-x,y,v.h-1-k));
+  return w.above(1).cast(9.5,8.5);
 }
 // Walks towards or away from the viewer. Mirrored art covers left and right.
 function knight(step,back){
@@ -306,6 +328,8 @@ const list={
   coin:frame=>['coin'+(frame&3),()=>coin(frame&3)],
   slime:look=>['slime'+look%4,()=>slime(look%4)],
   chest:open=>['chest'+!!open,()=>chest(open)],
+  runner:(step,flap)=>['runner'+step+!!flap,()=>runner(step,flap,false)],
+  flop:step=>['flop'+step,()=>runner(step,false,true)],
   knight:(step,back)=>['knight'+step+!!back,()=>knight(step,back)],
   tree:(theme,look)=>['tree'+theme+look%4,()=>tree(theme,look%4)],
   house:(look,legs,step=0)=>['house'+look%4+!!legs+step,()=>house(look%4,legs,step)],
@@ -335,7 +359,7 @@ export function* warmUp(theme){
   for(let i=0;i<4;i++){yield form.coin(i);yield form.slime(i);yield form.tree(theme,i);yield form.house(i,false);yield form.tuft(theme,i);}
   for(const goo of [PINK,...Object.values(suits)])yield form.gun(goo);
   for(const open of [false,true])yield form.chest(open);
-  for(const step of [-1,0,1])yield form.knight(step,false);
+  for(const step of [-1,0,1]){yield form.knight(step,false);yield form.runner(step,false);yield form.runner(step,true);yield form.flop(step);}
   for(let i=0;i<8;i++)for(const mood of ['flat','teeth','scared'])yield form.body(i,mood);
   for(let i=0;i<4;i++)for(const step of [-1,0,1])yield form.house(i,true,step);
   for(let i=0;i<3;i++)for(const awake of [false,true])yield form.mountain(theme,i,awake);
