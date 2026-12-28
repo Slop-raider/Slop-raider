@@ -570,7 +570,7 @@ function advance(){
   // A big blob that was handed out isn't a record yet, not even with the moon in it.
   if(!g.over&&g.p.top>ui.from*1.1)ui.grown=true;
   view.step(g);
-  if(playing){warn();if(view.scout(ui))play.glint();}else view.alarm=null;
+  if(playing){warn();if(view.scout(ui))play.glint();if(view.trackKing(ui))play.crown();}else view.alarm=view.kingMark=null;
   if(g.time-ui.since>420)ui.hint=false;
 }
 // The arrow for a hunter that I can't see. Its picture says who, and this says it aloud.

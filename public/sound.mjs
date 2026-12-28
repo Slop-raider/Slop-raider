@@ -145,6 +145,8 @@ export const play={
   },
   // A lock nearby has just opened.
   glint(){chord([1568,2349],.06,.22,'sine',.035);},
+  // You just grew bigger than the Slop King.
+  crown(){chord([1047,1319,1568,2093],.05,.24,'triangle',.09);tone(2093,2093,.28,.16,'sine',.06);},
   hop(){tone(240,420,.1,0,'sine',.1);},
   hurt(){tone(210,65,.26,0,'triangle',.14);crunch(600,.16,.22);run=0;},
   bump(){tone(210,330,.11,0,'sine',.12);tone(300,190,.12,.07,'sine',.08);},

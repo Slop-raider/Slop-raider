@@ -8,6 +8,7 @@ import {stamp,noise} from './voxels.mjs';
 import {text,measure} from './text.mjs';
 import {bubble,splash} from './marks.mjs';
 import {threat,where} from './warn.mjs';
+import {kingBeacon,PROMPT,CHIME_WAIT} from './crown.mjs';
 import {gauge,Locks,waist,LOCK} from './gauge.mjs';
 import {Balloon,FADE,LIE,PUFF,MOST} from './whizz.mjs';
 import {Feet} from './feet.mjs';
@@ -76,7 +77,7 @@ export class View{
     for(const b of this.balloons||[])b.quiet();
     this.balloons=[];this.aloft=new WeakSet();this.locks=new Locks();this.glints=[];this.feet=new Feet();
     Object.assign(this,{r:g.p.r,yaw:angleOf(g.p.aim),pitch:0,spring:0,bounce:0,mouth:0,look:[0,1],walked:0,kick:0,marker:0,killed:0,
-      cut:new WeakMap(),fronts:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],decals:[],stings:[],splashes:[],alarm:null,warned:null,feed:[],shake:0,white:0,t:0,banner:null,toldWhy:-99,
+      cut:new WeakMap(),fronts:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],decals:[],stings:[],splashes:[],alarm:null,warned:null,kingMark:null,crownBox:null,crownChimed:-999,feed:[],shake:0,white:0,t:0,banner:null,toldWhy:-99,
       bellies:Array.from({length:8},()=>new Belly()),burps:[],shelters:Array(8).fill(0),popped:Array(8).fill(-99)});
     this.others.forEach((o,i)=>Object.assign(o,{look:heading[1+(g.blobs[i]?.aim||0)],coat:coats[i],swell:0}));
   }
@@ -292,6 +293,14 @@ export class View{
     const {g}=ui,look={yaw:ui.yaw,pitch:ui.pitch,lens:this.lens()},t=this.locks.step(g,this.t,t=>where(g.p,t,look).seen);
     if(t)this.glints.push({t,age:0});
     return t;
+  }
+  // Once per tick while I play: can I bite the Slop King? Returns true once when he becomes biteable.
+  trackKing(ui){
+    const old=this.kingMark,now=this.kingMark=kingBeacon(ui.g,{yaw:ui.yaw,pitch:ui.pitch,lens:this.lens()},old);
+    if(!now)return false;
+    now.age=old?old.age+1:0;
+    if(!old&&this.t-this.crownChimed>=CHIME_WAIT){this.crownChimed=this.t;return true;}
+    return false;
   }
   // How brightly a thing shines right now, from 0 to 1.
   shine(t){const s=this.glints.length&&this.glints.find(s=>s.t===t);return s?Math.sin(Math.PI*s.age/GLINT):0;}
@@ -840,6 +849,62 @@ export class View{
       text(ctx,'HOP!',X,v<0?y+half+4*d:y-half-(u?s*.22:0)-16*d,2*d,flash?'#ffffff':gold);
     }
   }
+  // Gold crown marker once you can bite the Slop King: near the top edge with distance when off-screen,
+  // or floating above his head saying "SHOOT TO BITE!" once you see him in front of you.
+  crown(ui,under,side){
+    const {ctx,dot:d,scene,kingMark:m}=this;
+    this.crownBox=null;
+    if(!m)return;
+    const {width:w,height:h}=this.canvas,flat=w>h*1.2,pic=art.crown();
+    const pop=m.age<8?1.24-.03*m.age:1;
+    const head=m.seen&&scene.project(m.t.x,m.t.y,m.t.r*2.55);
+    if(head){
+      const scale=Math.min(d,(w-8*d)/measure(PROMPT)),tw=measure(PROMPT)*scale;
+      const bob=Math.sin(this.t*.14)*1.5*d,x=clamp(head[0],tw/2+4*d,w-tw/2-4*d);
+      const minY=under+34*d,maxY=Math.min(h-(ui.touch?66:28)*d,h*.56);
+      const ay=clamp(head[1]-4*d+bob,minY,Math.max(minY,maxY));
+      const cw=14*d*pop,k=cw/Math.max(pic.w,pic.h),cy=ay-24*d;
+      stamp(ctx,pic,x+(pic.ox-pic.w/2)*k,cy+(pic.oy-pic.h/2)*k,k,k,'',d,ink);
+      text(ctx,PROMPT,x,ay-14*d,scale,gold);
+      for(const [g,c] of [[d,ink],[0,gold]])for(let i=0;i<4;i++){
+        const arm=(3.5-i)*d+g;
+        box(ctx,x-arm,ay-4*d+i*d-g,2*arm,d+2*g,c);
+      }
+      const left=Math.min(x-tw/2-scale,x-cw/2-d),right=Math.max(x+tw/2+scale,x+cw/2+d);
+      this.crownBox=[left,ay-33*d,right-left,34*d];
+      return;
+    }
+    const s=15*d*pop,half=s/2,tip=s*.5,nudge=Math.abs(Math.sin(this.t*.14))*1.5*d;
+    const [u,v]=m.dir==='left'?[-1,0]:m.dir==='right'?[1,0]:m.dir==='up'?[0,-1]:[0,1];
+    const dist=m.meters+' M',tw=measure(dist)*d;
+    const radarBottom=(side?22*d:under)+(flat?48:40)*d;
+    let x=u<0?4*d+tip+2*d+half:u>0?w-4*d-tip-2*d-half:w/2;
+    let y=radarBottom+3*d+2*d+half,textY=y+half+4*d;
+    if(!u){
+      const topBase=flat?under+4*d:radarBottom+3*d;
+      if(v<0){y=topBase+tip+2*d+half;textY=y+half+4*d;}
+      else{textY=topBase;y=topBase+11*d+2*d+half;}
+    }
+    const bx=x+u*nudge,by=y+v*nudge,lx=clamp(bx,tw/2+3*d,w-tw/2-3*d);
+    const left=Math.min(bx-half-(u<0?tip:0)-2*d,lx-tw/2-d);
+    const right=Math.max(bx+half+(u>0?tip:0)+2*d,lx+tw/2+d);
+    const top=Math.min(by-half-(v<0?tip:0)-2*d,textY-d);
+    const bottom=Math.max(by+half+(v>0?tip:0)+2*d,textY+8*d);
+    this.crownBox=[left,top,right-left,bottom-top];
+    const frame=m.age<10&&this.t%6<3?cream:gold;
+    for(const [g,c] of [[2*d,ink],[0,frame]]){
+      box(ctx,bx-half-g,by-half-g,s+2*g,s+2*g,c);
+      for(let i=0;i<7;i++){
+        const far=half+tip*(i+1)/7+g,arm=s*.7*(1-i/7)+g;
+        if(u)box(ctx,u<0?bx-far:bx,by-arm,far,2*arm,c);else box(ctx,bx-arm,v<0?by-far:by,2*arm,far,c);
+      }
+    }
+    const rim=half-1.5*d;
+    box(ctx,bx-rim,by-rim,2*rim,2*rim,'#2b2147');
+    const k=(2*rim-d)/Math.max(pic.w,pic.h);
+    stamp(ctx,pic,bx+(pic.ox-pic.w/2)*k,by+(pic.oy-pic.h/2)*k,k);
+    text(ctx,dist,lx,textY,d,gold);
+  }
   // Red on the side that it came from.
   pain(ui){
     const {ctx,dot:d}=this,{g}=ui,p=g.p,{width:w,height:h}=this.canvas,x=w/2,y=h/2,edge=Math.max(this.white/10,p.hp<35?.35+.2*Math.sin(this.t*.2):0);
@@ -1031,6 +1096,7 @@ export class View{
       text(ctx,'SHOOT AND EAT WHAT IS GREEN',w/2,y+(touch?12:24)*d,d,lime);
     }else if(ui.free&&!touch&&ui.t%60<44)text(ctx,'CLICK TO AIM',w/2,h*.7,d,gold);
     if(touch)this.pads(ui);
+    this.crown(ui,under,side);
     this.warning(ui);
   }
   // Who splatted whom.

@@ -39,6 +39,14 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - A player's own copy of the world only counts that player's hits on a thing. If somebody else shot it as well, it takes fewer shots than the mark says. On a slow line a shot that only hit on the player's own screen can make it one more.
 - `Locks` in the same file watches what is within 13 radii. A lock that opens because the player grew glints once, when it is on the screen, and never two at a time. That is about 8 to 13 times in a round of two minutes, measured with an autopilot.
 
+## Pointing to the Slop King
+
+- Once you grow bigger than the Slop King (`kingAction(g) === 'bite'`), `kingBeacon` in `public/crown.mjs` activates a gold crown marker so you can head straight to him instead of wandering.
+- Reaching King size plays a short royal chime (`play.crown`), with a 90-tick cooldown so network jitter never double-chimes.
+- While the King is off-screen (or above/below your pitch), a gold-framed voxel crown badge with a directional pointer and distance in metres sits at the edge of the screen near the top, clear of the radar and always above touch thumbs on phones.
+- Once the King is cleanly in view in front of you (with hysteresis so edges never flicker), the marker moves above his head to display the gold crown and `SHOOT TO BITE!`.
+- As soon as you bite him (or moonfall begins), the marker disappears so you can focus on growing biggest for the moon.
+
 ## What comes from behind
 
 - `threat` in `public/warn.mjs` picks the one hunter to warn about: it is after this player, less than about half of it is on the screen, and it can hurt soonest. No arrow while a bubble or Mirror Mail outlasts its attack. Rivals are not hunters and get no arrow.
