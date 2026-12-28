@@ -8,6 +8,7 @@ import {stamp,noise} from './voxels.mjs';
 import {text,measure} from './text.mjs';
 import {bubble,splash} from './marks.mjs';
 import {threat,where} from './warn.mjs';
+import {Balloon,FADE,LIE,PUFF,MOST} from './whizz.mjs';
 
 const ink='#1c1530',cream='#fff6cf',gold='#ffcd39',pink='#ff8fd2',lime='#c8ff5a',red='#ff2a3c',rose='#ff8f9c',aqua='#9fe8ff';
 const crumbs={
@@ -54,6 +55,10 @@ export class View{
   burped=()=>{};
   // Told now and then while a chest is running away.
   yelped=()=>{};
+  // Told when a slime starts to let its air out. Gives back what makes it quiet again.
+  whizzed=()=>null;
+  // Told when what is left of it lands.
+  plopped=()=>{};
   // Two canvases: the world, and everything written on the glass in front of it.
   constructor(canvas,world){
     this.canvas=canvas;this.world=world;
@@ -63,6 +68,8 @@ export class View{
   }
   // Look at a new world.
   watch(g){
+    for(const b of this.balloons||[])b.quiet();
+    this.balloons=[];this.aloft=new WeakSet();
     Object.assign(this,{r:g.p.r,yaw:angleOf(g.p.aim),pitch:0,spring:0,bounce:0,mouth:0,look:[0,1],walked:0,kick:0,marker:0,killed:0,
       cut:new WeakMap(),fronts:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],decals:[],stings:[],splashes:[],alarm:null,warned:null,feed:[],shake:0,white:0,t:0,banner:null,toldWhy:-99,
       bellies:Array.from({length:8},()=>new Belly()),burps:[],shelters:Array(8).fill(0),popped:Array(8).fill(-99)});
@@ -110,6 +117,7 @@ export class View{
       this.burst({...x,kind:COIN},type==='trip'?10:6,x.r*.1);
       return;
     }
+    if(type==='whizz'){this.launch(x,g,who);return;}
     if(type==='sting'){
       if(s){
         this.splat(s.x,s.y,s.z,s.r,this.goo(s.by),6);
@@ -170,6 +178,8 @@ export class View{
       const share=Math.min(1.4,x.r/p.r);
       this.bounce+=.04+.12*share;
       this.mouth=1;
+      // It feeds me all the same, but it goes its own way.
+      if(this.aloft.delete(x)){this.burst(x,4,p.r*.05);return;}
       this.ghosts.push({model:this.shape(x,g),x:x.x,y:x.y,r:x.r,age:0});
       this.burst(x,Math.round(3+share*9),p.r*(.045+.045*share),x.kind===RELIC?[relics[x.relic].color,'ffffff']:undefined);
       if(share>.55&&x.kind!==GLOB&&x.kind!==RELIC&&this.t-this.lastPop>24){
@@ -194,6 +204,51 @@ export class View{
         sprite:portrait(x,themeOf(g)),age:0};
     }else if(type==='king'){this.shake=.45;this.banner={head:'THE SLOP KING',line:'ONE BITE EACH',sprite:art.king(),age:0};}
     else if(type==='moon')this.banner={head:'THE MOON FALLS',line:'THE BIGGEST BLOB EATS IT',sprite:art.moon(),age:0};
+  }
+  // A slime flies off like a leaky balloon. Only a few at once, and mine come first.
+  launch(t,g,who){
+    const mine=who===g.p,flying=this.balloons.filter(b=>b.flying);
+    if(!mine&&!this.near(t.x,t.y,g))return;
+    if(flying.length>=MOST){
+      const other=mine&&flying.find(b=>!b.mine);
+      if(!other)return;
+      other.drop();
+    }
+    const b=new Balloon(t,who,mine,g.things);
+    this.balloons.push(b);
+    if(this.balloons.length>2*MOST)this.balloons.splice(this.balloons.findIndex(b=>!b.flying),1);
+    if(mine)this.aloft.add(t);
+    this.pop('PFFFFT!',t.x,t.y,lime,t.r*3);
+    b.hush=this.whizzed(b)||null;
+  }
+  // One tick of all of them, with the air that comes out at the back.
+  whizz(){
+    for(const b of this.balloons){
+      const news=b.step(),{x,y,z,size,front:f}=b;
+      if(b.flying&&b.age>PUFF&&b.age%2===0)this.bit({x:x-f[0]*size*1.2,y:y-f[1]*size*1.2,z:z-f[2]*size*1.2,vx:-f[0]*b.R*.05,vy:-f[1]*b.R*.05,vz:-f[2]*b.R*.05,
+        fall:0,size:size*(.25+.25*Math.random()),color:b.age%4?'f4ffd0':'ffffff',life:14});
+      else if(news==='plop'){
+        this.plopped(b);
+        this.burst({x,y,r:b.r*.6,kind:SLIME},5,b.r*.09);
+      }
+    }
+    this.balloons=this.balloons.filter(b=>!b.gone);
+  }
+  leaky(b){
+    const {scene,eye}=this,{x,y,z,r,size,front,top,squash}=b;
+    // Nothing should cover the view.
+    const small=Math.min(1,Math.hypot(x-eye.x,y-eye.y,z-eye.z)/(2.6*this.r)),k=size*small;
+    if(b.flying){
+      const puff=b.age<=PUFF,flap=puff?0:.07*Math.sin(b.age*1.9),face=puff?[...towards([0,1],[front[0],front[1]],1),0]:front,up=puff?[0,0,1]:top;
+      const side=[face[1]*up[2]-face[2]*up[1],face[2]*up[0]-face[0]*up[2],face[0]*up[1]-face[1]*up[0]],m=form.balloon(b.look);
+      scene.put(m,x+(puff?Math.sin(b.age*1.7)*r*.06:0),y,z,k/m.r,{axes:[side,face,up],up:15,tall:puff?1:1.08+flap-.3*squash,wide:puff?1:.97-flap+.18*squash,haze:.6});
+      this.shadow(x,y,k,.22);
+      return;
+    }
+    const m=form.pancake(b.look),left=LIE-b.down,fading=b.down&&left<FADE,flat=b.down?1-.5*squash:1+Math.abs(b.swing);
+    scene.put(m,x,y,z,r*.85*small/m.r,{face:b.face||[0,1],up:2,tall:flat,wide:1+.25*(b.down?squash:0),lean:b.down?undefined:[b.face?.[1]*b.swing,-b.face?.[0]*b.swing],
+      haze:.6,...fading?{layer:'soap',alpha:Math.max(.01,left/FADE)}:{}});
+    this.shadow(x,y,r*.8,.2*(fading?left/FADE:1));
   }
   // Say why a shot did nothing, but not all the time.
   still(b){
@@ -303,6 +358,7 @@ export class View{
         vz:s.r*.1*(i%3-1),fall:0,size:s.r*.2,color:'f4ffd0',life:9});
     }
     this.burps=this.burps.filter(s=>s.age<47);
+    this.whizz();
     for(const t of g.things)if(t.mode==='run'&&!t.dead&&(this.t+t.id*31)%70===0&&this.near(t.x,t.y,g)){
       this.pop(['EEEK!','NOOO!','HELP!','AAAH!'][(this.t+t.id)%4],t.x,t.y,cream,t.r*2.6);
       this.yelped(t);
@@ -535,6 +591,7 @@ export class View{
       for(const s of g.shots)this.shot(s,g);
     }
     this.moon(g,ui);
+    for(const b of this.balloons)this.leaky(b);
     for(const s of this.ghosts){
       const q=1-s.age/13;
       scene.put(s.model,s.x,s.y,g.p.r*.75*(1-q),s.r/s.model.r*q,{face:heading[1+(s.age*90&1023)],tint:lit.white,strength:.3*(1-q)});

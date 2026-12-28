@@ -66,7 +66,7 @@ const FAST=.95, FAT=.22;
 export const RUN=300;
 const SPILL=.05, DROP=30, SCURRY=.62*SPEED;
 // How wide and how tall things are for a shot, in their own radii.
-const shapes=[[1,3.1],[1,1.8],[1,1.9],[1.05,3],[1,3.1],[1,2.6],[.8,1.75],[1,2.2]];
+export const shapes=[[1,3.1],[1,1.8],[1,1.9],[1.05,3],[1,3.1],[1,2.6],[.8,1.75],[1,2.2]];
 
 export const size=r=>r*.4; // Radius to the metres on screen.
 // Can this blob eat that thing? One bite of the King each.
@@ -175,7 +175,7 @@ export function add(g,o){
   // Every thing has the same fields in the same order, because that is a lot faster to run.
   const t={id:++g.count,key:-g.count,kind:0,x:0,y:0,r:0,vx:0,vy:0,mode:'idle',wait:0,rest:0,look:0,rare:0,hunts:false,runs:false,
     dead:false,ends:0,born:g.time,way:1+Math.floor(roll(g)*DIRS),prey:null,stirred:false,
-    still:o.key>0&&!kinds[o.kind].moves&&!o.hunts,lands:0,worth:0,relic:'',royal:false,eye:null,asleep:0,dent:0,struck:-999,hidden:0};
+    still:o.key>0&&!kinds[o.kind].moves&&!o.hunts,lands:0,worth:0,relic:'',royal:false,eye:null,asleep:0,dent:0,struck:-999,hidden:0,flew:-999};
   Object.assign(t,o);
   if(g.lively.from===g.things&&!t.still)g.lively.list.push(t);
   g.things.push(t);
@@ -237,7 +237,7 @@ export function create(seed=1,crew=[{}],me=0,guest=false){
     g.blobs.push({i,seat,name,kind,x,y,vx:0,vy:0,m:1,r:1,way:1,input:0,safe:0,spared:0,leap:0,rest:0,z:0,powers:{},
       // Everyone starts with a look at the others.
       aim:(seat*DIRS/SEATS+DIRS/2)%DIRS,tilt:LEVEL,hp:HEALTH,stung:-999,cool:0,splats:0,
-      ate:{},hits:0,tier:0,top:1,relicAt:8*60,bag:[],bit:false,chased:0,cells:new Map(),near:null,lookAt:0,brain:null,spooked:false});
+      ate:{},hits:0,tier:0,top:1,relicAt:8*60,bag:[],bit:false,chased:0,cells:new Map(),near:null,lookAt:0,brain:null,spooked:false,whizzed:false});
     for(let j=0;j<8;j++){
       const [u,v]=heading[1+j*DIRS/8];
       add(g,{key:1e10+seat*8+j,kind:COIN,x:x+u*4,y:y+v*4,r:.5,look:j});
@@ -470,6 +470,11 @@ function scamper(g,t,emit){
   if(t.wait<=0){t.mode='flop';t.wait=0;emit('trip',t,p);}
 }
 
+// --- Slimes that fly off like balloons ---
+// Does this slime let its air out when that blob shoots it down? The first one a player shoots always
+// does, and then one in three, the same ones for everyone. It is only a sight: it feeds like any other.
+export const leaky=(g,p,t)=>t.kind===SLIME&&(p.kind==='player'&&!p.whizzed||hash(g.seed,977,t.key,0)<1/3);
+
 function gifts(g,p,emit){
   // Right where it is looking.
   const [hx,hy]=heading[1+p.aim];
@@ -658,6 +663,7 @@ function strike(g,s,t,emit){
   if(skittish(p,t)){if(!g.guest)spook(g,p,t,emit);return;}
   t.dent+=1/toughness(p,t);
   if(t.dent>.999){
+    if(leaky(g,p,t)){p.whizzed=true;t.flew=g.time;emit('whizz',t,p);}
     // It goes out of sight until the server says who got it.
     if(g.guest){t.hidden=g.time+45;t.dent=0;emit('pop',t,p,s);}
     else eat(g,p,t,emit);

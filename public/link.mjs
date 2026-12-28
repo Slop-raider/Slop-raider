@@ -47,7 +47,7 @@ export function snapshot(g,me){
   // The coins around the start are only there once.
   for(let i=0;i<SEATS*8;i++)if(!g.live.has(COINS+i))gone.push(COINS+i);
   return {t:g.time,gone,ran:[...g.ran],bites:g.bites,king:+g.kingCame,moon:g.moon?.wait,
-    blobs:g.blobs.map(b=>[round(b.x,1000),round(b.y,1000),round(b.vx,1e4),round(b.vy,1e4),round(b.m,1e4),b.way,b.tier,+b.bit,b.aim,b.splats])};
+    blobs:g.blobs.map(b=>[round(b.x,1000),round(b.y,1000),round(b.vx,1e4),round(b.vy,1e4),round(b.m,1e4),b.way,b.tier,+b.bit,b.aim,b.splats,+b.whizzed])};
 }
 
 // --- The player's side ---
@@ -64,9 +64,9 @@ export class Round{
   enter({t,gone,ran=[],bites,king,moon,blobs}){
     const {g}=this;
     Object.assign(g,{time:t,bites,kingCame:!!king,gone:new Set(gone),ran:new Set(ran)});
-    blobs.forEach(([x,y,vx,vy,m,way,tier,bit,aim,splats],i)=>{
+    blobs.forEach(([x,y,vx,vy,m,way,tier,bit,aim,splats,whizzed],i)=>{
       const r=Math.sqrt(m);
-      Object.assign(g.blobs[i],{x,y,vx,vy,m,r,way,tier,top:r,bit:!!bit,aim,splats});
+      Object.assign(g.blobs[i],{x,y,vx,vy,m,r,way,tier,top:r,bit:!!bit,aim,splats,whizzed:!!whizzed});
     });
     // A chest that ran away is not where it grew. The server says where it is.
     g.things=g.things.filter(t=>!g.gone.has(t.key)&&!g.ran.has(t.key));
@@ -224,6 +224,13 @@ export class Round{
       g.ran.add(a);
       p.spooked=true;
       if(t)spook(g,p,t,guess?undefined:this.emit);
+    }else if(type==='whizz'){
+      // I may have seen it coming, and then it is in the air already.
+      const p=g.blobs[b],t=this.guesses.get(a)?.t||g.things.find(t=>t.key===a);
+      p.whizzed=true;
+      if(!t||Math.abs(g.time-t.flew)<150)return;
+      t.flew=g.time;
+      this.emit('whizz',t,p);
     }else if(type==='king'){g.kingCame=true;this.emit(type,g.king||{kind:KING});}
     else if(type==='feast'){
       const p=g.blobs[a];

@@ -49,6 +49,14 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - The server tells everyone who made which chest run (`ran`). The rest is the same simulation everywhere.
 - Rounds are about as long as without them. On seeds 7 to 12, with and without: King at 162 and 160 s (Beginner), 131 and 136 s (Casual), 126 and 120 s (Good), 129 and 133 s (Perfect). Every one of those players bit him. On seeds 1 to 6 two of the six Beginners didn't.
 
+## Slimes that fly off
+
+- A slime that is shot down may puff up, whizz around for two seconds with a long raspberry, and come down as a pancake. The first one a player shoots in a round always does, and then one in three, the same ones for everyone. `leaky` in `public/world.mjs` decides. Walking into a slime eats it as ever.
+- It is only a sight. The slime is eaten on the spot and feeds as much as any other, and what flies is not a thing in the world: nothing can hit it or be hit by it.
+- The server tells everyone which slime flew off (`whizz`). Whoever shot it sees it at once and doesn't wait for that. The flight is worked out by each client (`public/whizz.mjs`) from the slime's key, so it looks about the same for all.
+- Three fly at once at most (`MOST`), for each player on their own screen. Your own come first: one of somebody else's runs out of air to make room. The others are just eaten.
+- The smallest slimes squeak and the biggest rumble, as do all of the King's.
+
 ## Relics
 
 Three, each with one job and nothing on the side:

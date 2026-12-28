@@ -272,15 +272,16 @@ export class Scene{
     return [g.data,at];
   }
   // One model for this frame. `k`: world units per block. `face`: the heading of its front.
-  // tall stretches it, `lean` tilts it, `dip` turns it nose up or down.
-  put(model,x,y,z,k,{face=[0,1],tall=1,wide=1,lean,tint,strength=1,haze=1,line=0,edge,alpha=1,glow=0,layer='solid',foot=model.foot,up=0}={}){
+  // tall stretches it, `lean` tilts it, `axes` turns it any way at all: its right, its front and its top.
+  put(model,x,y,z,k,{face=[0,1],tall=1,wide=1,lean,axes,tint,strength=1,haze=1,line=0,edge,alpha=1,glow=0,layer='solid',foot=model.foot,up=0}={}){
     if(!this.ready)return false;
     const {r,forward:f,lens}=this,a=(x-this.x)/r,b=(y-this.y)/r,c=z/r-this.z,s=k/r,size=Math.max(model.w,model.d,model.h)*s*Math.max(tall,wide);
     // Out of sight?
     const deep=a*f[0]+b*f[1]+(c+size/2)*f[2];
     if(deep<-size||Math.abs(a*this.right[0]+b*this.right[1])>(deep+size)*lens[0]*1.1+size*1.5)return false;
     const cell=s/Math.max(.1,deep-size*.5)/this.pixel,level=layer!=='solid'||model.w<8?0:cell<1.1*this.coarse?2:cell<2.6*this.coarse?1:0;
-    const w=s*wide,h=s*tall,[dx,dy]=face,X=[dy*w,-dx*w,0],Y=[dx*w,dy*w,0],Z=[(lean?.[0]||0)*h,(lean?.[1]||0)*h,h];
+    const w=s*wide,h=s*tall,[dx,dy]=face;
+    const [X,Y,Z]=axes?axes.map((v,i)=>v.map(n=>n*(i===1?h:w))):[[dy*w,-dx*w,0],[dx*w,dy*w,0],[(lean?.[0]||0)*h,(lean?.[1]||0)*h,h]];
     const at=[0,1,2].map(i=>[a,b,c][i]-X[i]*model.w/2-Y[i]*foot-Z[i]*up);
     this.raw(layer,this.meshOf(model,level),X,Y,Z,at,tint,strength,0,haze,alpha,glow);
     if(line&&level<2)this.raw('line',this.meshOf(model,level),X,Y,Z,at,edge,1,line,haze,1,1);

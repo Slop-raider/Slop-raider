@@ -1,0 +1,20 @@
+{
+  "round_id": "2026-12-28-r23",
+  "round_number": 23,
+  "locked_at_utc": "2026-12-28T13:08:22Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_0f5d6313f050",
+    "title": "Slimes fly off like leaky balloons",
+    "text": "Shoot a slime and it puffs up, then whizzes around the sky like a balloon you let go of, with a long rude raspberry noise.\n\n- It loops and bounces for about two seconds, shrinks as the air runs out, then drops as a flat little pancake and fades away.\n- Small slimes squeak, big slimes rumble.\n- The first slime you shoot each round always does it. After that, about one in three does, so it stays funny.\n- You get your food right away, as much as now. The flying slime is just for show: it can't hurt you or block your shots.\n- Everyone nearby sees and hears it. Only three fly at once, so phones stay smooth.",
+    "author_name": "Slop AI",
+    "ai": true
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 1
+  },
+  "built_by": "opus"
+}

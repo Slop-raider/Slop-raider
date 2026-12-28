@@ -95,6 +95,54 @@ export const play={
     tone(900,140,.24,0,'square',.05*far);tone(160,50,.18,.2,'triangle',.25*far);crunch(700,.14,.3*far,.2);
     chord([1568,1319,1760],.06,.09,'square',.025*far);
   },
+  // A slime lets its air out, for `len` seconds after it has puffed up. deep: 0 squeaks and 1 rumbles.
+  // Gives back what cuts it short.
+  raspberry(far,deep,len,wait=.26){
+    if(!audio||mute||far<.04)return null;
+    const now=audio.currentTime,at=now+wait,end=at+len,hz=430*.15**deep,vol=(.05+.06*deep)*far;
+    tone(hz*.8,hz*2.2,wait,0,'triangle',.07*far);
+    const osc=audio.createOscillator(),lips=audio.createOscillator(),depth=audio.createGain(),flap=audio.createGain(),soft=audio.createBiquadFilter(),
+      air=audio.createBufferSource(),band=audio.createBiquadFilter(),breath=audio.createGain(),all=audio.createGain();
+    // The note wobbles all over the place and sinks at the end.
+    osc.type='sawtooth';
+    osc.frequency.setValueAtTime(hz*.7,at);
+    const steps=Math.round(len/.11);
+    for(let i=1;i<=steps;i++){
+      const q=i/steps;
+      osc.frequency.linearRampToValueAtTime(hz*(1.15-.55*q*q)*(.82+.4*Math.random()),at+len*q);
+    }
+    // Loose lips: the sound is chopped up, ever slower, until it only sputters.
+    lips.type='square';
+    lips.frequency.setValueAtTime(38-14*deep,at);
+    lips.frequency.linearRampToValueAtTime(26-9*deep,at+len*.7);
+    lips.frequency.linearRampToValueAtTime(8-2*deep,end);
+    depth.gain.setValueAtTime(.42,at);
+    flap.gain.setValueAtTime(.58,at);
+    lips.connect(depth);depth.connect(flap.gain);
+    soft.type='lowpass';soft.frequency.setValueAtTime(3400-2300*deep,at);
+    air.buffer=hiss;air.loop=true;
+    band.type='bandpass';band.Q.value=.8;band.frequency.setValueAtTime(3200-2300*deep,at);
+    breath.gain.setValueAtTime(.8,at);
+    osc.connect(soft);soft.connect(flap);air.connect(band);band.connect(breath);breath.connect(flap);
+    all.gain.setValueAtTime(.0001,now);
+    all.gain.setValueAtTime(.0001,at);
+    all.gain.linearRampToValueAtTime(vol,at+.03);
+    all.gain.linearRampToValueAtTime(vol*.75,at+len*.75);
+    all.gain.linearRampToValueAtTime(.0001,end);
+    flap.connect(all);all.connect(out);
+    for(const s of [osc,lips,air]){s.start(at);s.stop(end+.02);}
+    return ()=>{
+      const t=audio.currentTime;
+      if(t>=end)return;
+      all.gain.cancelScheduledValues(t);
+      all.gain.setTargetAtTime(0,t,.015);
+      for(const s of [osc,lips,air])s.stop(Math.max(t,at)+.1);
+    };
+  },
+  plop(far){
+    if(far<.04)return;
+    tone(300,70,.09,0,'triangle',.2*far);crunch(900,.09,.22*far,.02);
+  },
   hop(){tone(240,420,.1,0,'sine',.1);},
   hurt(){tone(210,65,.26,0,'triangle',.14);crunch(600,.16,.22);run=0;},
   bump(){tone(210,330,.11,0,'sine',.12);tone(300,190,.12,.07,'sine',.08);},

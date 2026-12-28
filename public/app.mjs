@@ -3,6 +3,7 @@ import {Round} from './link.mjs';
 import {View,themeOf,title,kingTips} from './render.mjs';
 import {warmUp} from './models.mjs';
 import {pilot,computers,temper} from './pilot.mjs';
+import {FLY} from './whizz.mjs';
 import {play,music,unlock,setMute,rest} from './sound.mjs';
 
 const main=document.querySelector('main'),canvas=document.querySelector('#glass'),world=document.querySelector('#world'),status=document.querySelector('#status');
@@ -24,6 +25,9 @@ const view=new View(canvas,world);
 // How loud something is from where I am.
 const loud=o=>{const {p}=ui.g;return Math.max(0,1-Math.hypot(o.x-p.x,o.y-p.y)/(16*p.r));};
 view.yelped=t=>{if(ui.mode==='play'||ui.mode==='paused')play.yelp(loud(t));};
+const quiet=()=>ui.mode==='title'||ui.mode==='wait';
+view.whizzed=b=>{if(!quiet())return play.raspberry(b.mine?Math.max(.5,loud(b)):loud(b),b.deep,FLY/60);};
+view.plopped=b=>{if(!quiet())play.plop(loud(b));};
 view.burped=(p,deep)=>{
   if(ui.mode!=='title'&&ui.mode!=='wait'&&p===(ui.g.over?ui.g.champ:ui.g.p))play.burp(deep);
 };
@@ -259,6 +263,7 @@ function effect(type,x,p=ui.g.p,s){
       if(mine){buzz(20);status.textContent='The chest runs away screaming';}
       return;
     case 'trip':return play.trip(loud(x));
+    case 'whizz':if(mine)status.textContent='The slime flies off like a balloon';return;
     case 'block':case 'clang':if(s){if(x===g.p)play.clang();return;}break;
     case 'sting':
       if(s&&x===g.p)play.hit();

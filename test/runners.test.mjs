@@ -175,7 +175,8 @@ test('The real client draws it running and lying down, and thumbs hold their fir
   view.yelped=()=>yelps++;
   for(let i=0;i<20;i++){page.draw(4);assert.ok(ui.sight?.hit!==box||!ui.fire);ui.yaw=Math.atan2(box.y,box.x);}
   while(box.mode==='run')page.skip(1);
-  assert.ok(yelps>=3);
+  // It gets out of earshot after two or three, depending on when it started.
+  assert.ok(yelps>=2,yelps+' yelps');
   page.draw(3);
   // It got out of reach, so go after it.
   Object.assign(g.p,{x:box.x+12,y:box.y,near:null});

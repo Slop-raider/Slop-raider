@@ -38,6 +38,27 @@ function slime(look,up=0){
   }
   return v.above(up).cast(9,9,!!up);
 }
+// Full of air, with a nozzle at the back. It is drawn from every side, so nothing touches the bottom.
+function balloon(look){
+  const [mid,lit,dark]=slimeColors[look],v=new Model(22,27,26);
+  v.box(9,2,13,4,5,4,dark).box(8,0,12,6,2,6,mid).box(9,0,13,4,1,4,ink)
+    .ball(11,15,15,10.5,10.5,10.5,(x,y,z)=>z>20?lit:z<9?dark:mid).ball(7,11,23,2.6,2.4,2.2,mix(lit,white,.6));
+  // Eyes wide open, and cheeks like a trumpet player.
+  for(const x of [4,13])v.box(x,22,15,5,3,6,white).box(x+(x===4?2:1),25,17,2,1,2,ink);
+  for(const x of [2,15])v.ball(x+2.5,22,11,2.6,3,2.4,lit);
+  v.box(9,23,9,4,3,4,dark).box(10,25,10,2,1,2,ink);
+  if(look===3)v.box(8,12,24,6,6,2,gold);
+  return v.cast(10.5,15);
+}
+// And what is left of it.
+function pancake(look){
+  const [mid,lit,dark]=slimeColors[look],v=new Model(22,22,5);
+  const layer=(z,r,c)=>v.box(0,0,z,22,22,1,(x,y)=>Math.hypot(x-10.5,y-10.5)<r?c:null);
+  layer(2,10.9,dark);layer(3,10,mid);layer(4,8.4,lit);
+  for(const x of [5,12])for(let i=0;i<5;i++){v.set(x+i,8+i,4,ink);v.set(x+4-i,8+i,4,ink);}
+  v.box(8,15,4,6,1,1,ink).box(9,16,4,3,3,1,'ff8fd2');
+  return v.cast(10.9);
+}
 // The wood and the gold of a chest that stands `z` high with its lid up by `lift`.
 function crate(v,z,lift,inside){
   const wood='a85a2c';
@@ -322,6 +343,8 @@ const shell=()=>new Model(26,26,26).ball(13,13,13,12.9,12.9,12.9,white).cast(13)
 const list={
   coin:frame=>['coin'+(frame&3),()=>coin(frame&3)],
   slime:look=>['slime'+look%4,()=>slime(look%4)],
+  balloon:look=>['balloon'+look%4,()=>balloon(look%4)],
+  pancake:look=>['pancake'+look%4,()=>pancake(look%4)],
   chest:open=>['chest'+!!open,()=>chest(open)],
   runner:(step,flap)=>['runner'+step+!!flap,()=>runner(step,flap,false)],
   flop:step=>['flop'+step,()=>runner(step,false,true)],
@@ -351,7 +374,7 @@ export const form=all((key,make)=>once(key,make));
 export const art=all((key,make)=>once('picture '+key,()=>once(key,make).picture()));
 // A little at a time while the title is up, so nothing hitches mid-run.
 export function* warmUp(theme){
-  for(let i=0;i<4;i++){yield form.coin(i);yield form.slime(i);yield form.tree(theme,i);yield form.house(i,false);yield form.tuft(theme,i);}
+  for(let i=0;i<4;i++){yield form.coin(i);yield form.slime(i);yield form.balloon(i);yield form.pancake(i);yield form.tree(theme,i);yield form.house(i,false);yield form.tuft(theme,i);}
   for(const goo of [PINK,...Object.values(suits)])yield form.gun(goo);
   for(const open of [false,true])yield form.chest(open);
   for(const step of [-1,0,1]){yield form.knight(step,false);yield form.runner(step,false);yield form.runner(step,true);yield form.flop(step);}

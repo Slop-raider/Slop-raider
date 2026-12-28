@@ -91,7 +91,7 @@ class Room{
   }
   join(s){
     const {g}=this,p=this.pick(s),was=p.name;
-    Object.assign(p,{kind:'player',name:s.name,brain:null,of:undefined,ate:{},top:p.r,spooked:false});
+    Object.assign(p,{kind:'player',name:s.name,brain:null,of:undefined,ate:{},top:p.r,spooked:false,whizzed:false});
     // What it had already fired is nobody's merit.
     g.shots=g.shots.filter(o=>o.by!==p);
     // A moment to find out where you are.
@@ -132,6 +132,7 @@ class Room{
       case 'bump':case 'sting':return this.whisper([x,p],type,x.i,p.i);
       case 'splat':return this.tell('splat',x.i,p.i);
       case 'scream':return this.tell('ran',x.key,p.i);
+      case 'whizz':return this.tell('whizz',x.key,p.i);
       case 'king':return this.tell('king');
       case 'moon':return this.tell('moon');
       case 'feast':this.tell('feast',p.i,+g.blobs.every(b=>b.bit));
