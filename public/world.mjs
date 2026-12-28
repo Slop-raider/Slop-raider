@@ -51,7 +51,8 @@ export const relics={
 export const worn=p=>Object.keys(p.powers).sort((a,b)=>p.powers[b]-p.powers[a]);
 // The King comes for the first big blob, but in time for everyone.
 export const KINGTIME=[95*60,130*60];
-export const MOONFALL=180*60, FALL=270;
+// The last call: the first bite of the King starts it, or else the clock does, and then the moon lands.
+export const MOONFALL=180*60, FALL=15*60;
 export const LEAP=36, PAUSE=13;
 export const SEATS=8;
 export const SPEED=.088;
@@ -76,7 +77,7 @@ const KINGLY=.86;
 export const kingSize=g=>kinds[KING].r*KINGLY**g.bites;
 export function kingAction(g){
   if(g.p.bit)return 'done';
-  if(!g.king||g.king.dead||g.moon)return '';
+  if(!g.king||g.king.dead||g.over)return '';
   return canEat(g.p,g.king)?'bite':'grow';
 }
 export const SPARED=660; // How long nobody can shoot a blob that was just shot empty.
@@ -231,7 +232,7 @@ function mapOf(seed){
 export function create(seed=1,crew=[{}],me=0,guest=false){
   seed>>>=0;
   const g={seed,dice:seed,time:0,over:'',count:0,guest,blobs:[],p:null,champ:null,
-    things:[],shots:[],lively:{from:null,list:[]},walls:{at:-99,list:[]},plans:mapOf(seed),live:new Set(),gone:new Set(),ran:new Set(),king:null,kingCame:false,bites:0,moon:null,dropAt:0,bumps:new Map()};
+    things:[],shots:[],lively:{from:null,list:[]},walls:{at:-99,list:[]},plans:mapOf(seed),live:new Set(),gone:new Set(),ran:new Set(),king:null,kingCame:false,bites:0,moon:null,bumps:new Map()};
   crew.forEach(({name='',kind='player',seat=0},i)=>{
     const [x,y]=starts[seat];
     g.blobs.push({i,seat,name,kind,x,y,vx:0,vy:0,m:1,r:1,way:1,input:0,safe:0,spared:0,leap:0,rest:0,z:0,powers:{},
@@ -288,12 +289,6 @@ function feast(g,p,t,emit){
   t.mode='stun';t.wait=60;t.prey=null;
   emit('feast',t,p);
   grow(p,r*r*kinds[KING].gain,emit);
-  const players=g.blobs.filter(b=>b.kind==='player');
-  if(p.kind==='player'||!players.length){
-    // The others get a while to bite him too, but not forever.
-    const at=g.time+(players.every(b=>b.bit)?100:40*60);
-    g.dropAt=g.dropAt?Math.min(g.dropAt,at):at;
-  }
   if(g.blobs.every(b=>b.bit)){t.dead=true;g.king=null;}
 }
 // Being behind brings relics sooner: down to half the wait.
@@ -515,10 +510,11 @@ function specials(g,emit){
     add(g,{kind:SLIME,royal:true,x:t.x+x*t.r,y:t.y+y*t.r,vx:x*r*.3,vy:y*r*.3,r:r*(.42+.2*roll(g)),
       look:3,hunts:false,mode:'stun',wait:30});
   }
-  if(!g.moon&&(g.time>=MOONFALL-FALL||g.dropAt&&g.time>=g.dropAt))fall(g,emit);
+  // Whoever takes the first bite, everyone gets the same last call. More bites don't change it.
+  if(!g.moon&&(g.bites||g.time>=MOONFALL-FALL))fall(g,emit);
 }
 export function fall(g,emit=noop){
-  g.moon={kind:MOON,r:kinds[MOON].r,x:0,y:0,wait:FALL,look:0};
+  g.moon={kind:MOON,r:kinds[MOON].r,x:0,y:0,wait:Math.min(FALL,MOONFALL-g.time),look:0};
   emit('moon',g.moon);
 }
 
@@ -651,7 +647,7 @@ function strike(g,s,t,emit){
   if(g.guest&&p!==g.p)return;
   t.struck=g.time;
   if(t.kind===KING){
-    if(!g.guest&&!g.moon&&canEat(p,t))feast(g,p,t,emit);
+    if(!g.guest&&canEat(p,t))feast(g,p,t,emit);
     return;
   }
   // Shots only knock some gold off a running chest: catch it, or wait until it trips.
@@ -724,7 +720,7 @@ export function drive(g,p,input,emit=noop){
       if(!fresh&&dist<p.r*1.06+t.r*.38){
         if(t.kind!==KING)eat(g,p,t,emit);
         // Only the server says who got a bite of the King.
-        else if(!g.guest&&!g.moon)feast(g,p,t,emit);
+        else if(!g.guest)feast(g,p,t,emit);
       }
       continue;
     }

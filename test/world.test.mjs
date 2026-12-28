@@ -195,7 +195,7 @@ test('Everyone gets one bite of the same King, and the biggest blob eats the moo
   assert.deepEqual(fed,g.blobs);
   assert.equal(g.king,null);
   const top=ranking(g)[0];
-  go(g,800);
+  go(g,900);
   assert.equal(g.over,'moon');
   assert.equal(g.champ,top);
   assert.deepEqual(g.blobs.map(p=>p.ate.moon||0),g.blobs.map(p=>+(p===top)));

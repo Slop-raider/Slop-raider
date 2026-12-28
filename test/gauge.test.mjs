@@ -58,7 +58,7 @@ test('More than twice as big is a lock, and chests that run and the King get wha
   for(const r of [5,20,31,king.r]){grow(p,r);assert.deepEqual(gauge(g,king),{mark:'lock'});}
   grow(p,king.r+.01);assert.deepEqual(gauge(g,king),{mark:'dots',left:1});
   p.bit=true;assert.equal(gauge(g,king),null);
-  p.bit=false;g.moon={};assert.equal(gauge(g,king),null);
+  p.bit=false;g.moon={};assert.deepEqual(gauge(g,king),{mark:'dots',left:1},'also in the last call');
 });
 test('A lock that opens nearby glints once, one at a time, and only when I can see it',()=>{
   const g=stage(5),{p}=g,locks=new Locks();

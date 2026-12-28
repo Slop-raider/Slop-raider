@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {STAY,left,plainName,seedOf} from '../rooms.mjs';
 import {Crowd} from '../tools/crowd.mjs';
-import {SEATS,HOUSE,KING,MOUNTAIN,GLOB,LIMIT,LEVEL,SPEED,trigger,order} from '../public/world.mjs';
+import {SEATS,HOUSE,KING,MOUNTAIN,GLOB,LIMIT,LEVEL,SPEED,trigger,order,fall} from '../public/world.mjs';
 
 const of=(me,type)=>me.got.filter(m=>m.t===type);
 const people=(c,...ids)=>ids.map(id=>c.person(id));
@@ -54,7 +54,8 @@ test('A newcomer gets the liveliest round with a free spot and a minute left, an
   assert.ok(left(full.g)<STAY);
   all[10].play();
   assert.equal(all[10].session.room,other);
-  other.g.dropAt=other.g.time+600;
+  fall(other.g);
+  assert.equal(left(other.g),15);
   const last=c.person('last');
   last.play();
   assert.equal(hall.rooms.size,3,'both end too soon');

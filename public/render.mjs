@@ -9,6 +9,7 @@ import {text,measure} from './text.mjs';
 import {bubble,splash} from './marks.mjs';
 import {threat,where} from './warn.mjs';
 import {kingBeacon,PROMPT,CHIME_WAIT} from './crown.mjs';
+import {lastCall,nth,LAST} from './lastcall.mjs';
 import {gauge,Locks,waist,LOCK} from './gauge.mjs';
 import {Balloon,FADE,LIE,PUFF,MOST} from './whizz.mjs';
 import {Feet} from './feet.mjs';
@@ -24,7 +25,6 @@ export const kingTips={grow:'Too small. Eat more to grow.',bite:'Shoot once to b
 const GLINT=44; // Ticks that a glint takes.
 const CLOSE=3; // How many rivals show more than a name. More would fill a phone.
 const tags={computer:'BOT',replay:'REPLAY'};
-const nth=n=>n+(['ST','ND','RD'][n-1]||'TH');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const box=(ctx,x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));};
 const hue=id=>'#'+relics[id].color;
@@ -77,7 +77,7 @@ export class View{
     for(const b of this.balloons||[])b.quiet();
     this.balloons=[];this.aloft=new WeakSet();this.locks=new Locks();this.glints=[];this.feet=new Feet();
     Object.assign(this,{r:g.p.r,yaw:angleOf(g.p.aim),pitch:0,spring:0,bounce:0,mouth:0,look:[0,1],walked:0,kick:0,marker:0,killed:0,
-      cut:new WeakMap(),fronts:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],decals:[],stings:[],splashes:[],alarm:null,warned:null,kingMark:null,crownBox:null,crownChimed:-999,feed:[],shake:0,white:0,t:0,banner:null,toldWhy:-99,
+      cut:new WeakMap(),fronts:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],decals:[],stings:[],splashes:[],alarm:null,warned:null,kingMark:null,crownBox:null,crownChimed:-999,feed:[],shake:0,white:0,t:0,banner:null,toldWhy:-99,swing:null,
       bellies:Array.from({length:8},()=>new Belly()),burps:[],shelters:Array(8).fill(0),popped:Array(8).fill(-99)});
     this.others.forEach((o,i)=>Object.assign(o,{look:heading[1+(g.blobs[i]?.aim||0)],coat:coats[i],swell:0}));
   }
@@ -215,7 +215,8 @@ export class View{
       this.banner={head:last?kinds[x].plural:'EAT '+kinds[x].plural,line:last?'NOW YOU ARE BIGGER!':'YOU ARE BIG ENOUGH',
         sprite:portrait(x,themeOf(g)),age:0};
     }else if(type==='king'){this.shake=.45;this.banner={head:'THE SLOP KING',line:'GET BIGGER, THEN BITE HIM',sprite:art.king(),age:0};}
-    else if(type==='moon')this.banner={head:'THE MOON FALLS',line:'THE BIGGEST BLOB EATS IT',sprite:art.moon(),age:0};
+    // After a bite there is news enough: who it was.
+    else if(type==='moon'&&!g.bites)this.banner={head:'LAST CALL!',line:'THE BIGGEST BLOB EATS THE MOON',sprite:art.moon(),age:0};
   }
   // A slime flies off like a leaky balloon. Only a few at once, and mine come first.
   launch(t,g,who){
@@ -401,6 +402,7 @@ export class View{
       if(Math.abs(dx)<2.4*p.r&&Math.abs(dy)<2.4*p.r&&dx*lx+dy*ly>0){near=.85;break;}
     }
     if(g.moon&&g.champ===p&&g.moon.wait<90)near=1;
+    this.follow(g);
     this.mouth+=(near-this.mouth)*.16;
     for(const b of this.bits){
       b.x+=b.vx;b.y+=b.vy;b.z+=b.vz;b.vz-=b.fall;
@@ -549,6 +551,16 @@ export class View{
     if(!mine||flown>1)this.scene.put(form.cube(),x,y,z-s.r,s.r*1.9,{face:[s.hx,s.hy],tint:tintOf(c),glow:.55,line:this.dot*.35,edge:tintOf(l),haze:.6});
     if(this.painted!==this.t&&this.t%2===0)this.bit({x,y,z,vx:0,vy:0,vz:0,fall:s.r*.01,size:s.r*.95,color:l,life:8});
   }
+  // When somebody else takes the lead, the moon swings over to them instead of jumping.
+  follow({moon:m,champ}){
+    const s=this.swing;
+    if(!m||!champ)this.swing=null;
+    else if(!s)this.swing={champ,x:0,y:0,at:[m.x,m.y]};
+    else{
+      if(s.champ!==champ){s.x+=s.at[0]-m.x;s.y+=s.at[1]-m.y;s.champ=champ;}
+      s.x*=.93;s.y*=.93;s.at=[m.x,m.y];
+    }
+  }
   moon(g,ui){
     const eye=this.eye,soon=Math.min(1,g.time/MOONFALL),m=form.moon();
     if(!g.moon)this.fallen=undefined;
@@ -557,11 +569,11 @@ export class View{
     const far=140*this.r,big=far*(.045+.075*soon),up=.5+.1*soon,a=4.1;
     let x=eye.x+Math.cos(a)*Math.cos(up)*far,y=eye.y+Math.sin(a)*Math.cos(up)*far,z=Math.sin(up)*far-big,r=big;
     if(g.moon){
-      const wait=Math.max(0,g.moon.wait)/FALL,q=clamp((1-wait)*4,0,1),k=q*q*(3-2*q),c=g.moon,high=wait*wait*70*c.r;
-      // It comes in at an angle, and right before the eyes of whoever is about to eat it.
-      const from=this.fallen??=c.x===g.p.x&&c.y===g.p.y?eye.yaw:a;
+      const wait=Math.max(0,g.moon.wait)/FALL,q=clamp((1-wait)*4,0,1),k=q*q*(3-2*q),{r:R}=g.moon,s=this.swing,c={x:g.moon.x+(s?.x||0),y:g.moon.y+(s?.y||0),r:R},high=wait*wait*Math.min(70*R,z);
+      // It only ever sinks, from where it hung in the sky. It comes in at an angle, and right before the eyes of whoever is about to eat it.
+      const from=this.fallen??=g.champ===g.p?eye.yaw:a;
       x+=(c.x+Math.cos(from)*high*1.5-x)*k;y+=(c.y+Math.sin(from)*high*1.5-y)*k;z+=(high+c.r*.3-z)*k;r+=(c.r-r)*k;
-      if(wait<.35)this.shake=Math.max(this.shake,.18*(1-wait));
+      if(g.moon.wait<LAST*60)this.shake=Math.max(this.shake,.18*(1-wait));
       this.shadow(c.x,c.y,c.r*(1.2-wait*.8),.15+.4*(1-wait));
     }
     this.scene.put(m,x,y,z,r/18.5,{face:towards([0,1],[eye.x-x,eye.y-y].map(n=>n/(Math.hypot(eye.x-x,eye.y-y)||1)),1),haze:0,glow:.35,
@@ -710,7 +722,7 @@ export class View{
       name=title(t);
       mark=gauge(g,t);
       if(t.kind===KING){
-        if(p.bit||g.moon)color=cream;
+        if(p.bit)color=cream;
       }else if(t.mode==='run')hard=food?'CATCH IT!':'IT WILL TRIP';
       else if(mark?.mark==='lock')hard='TOO BIG FOR NOW';
     }
@@ -1012,6 +1024,24 @@ export class View{
     text(ctx,kingTips[action],x,y+15*k,k,color);
     return y+28*k;
   }
+  // The last call: how long until the moon lands, where I stand and what to do about it.
+  countdown(g,y,call,side){
+    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,flat=w>h*1.2,{seconds,line,advice,rank}=call,last=seconds<=LAST;
+    // On a wide screen the words stand next to the number, to keep the view free.
+    const big=(flat&&h<220*d?3:4)*d,tall=7*big,num=flat?11*big+7*d:0,long=Math.max(measure(line),measure(advice));
+    const k=Math.min(d,(w-(side?112:10)*d-num)/long),wide=long*k+num,left=(w-wide)/2,high=tall+(flat?7:29)*d;
+    ctx.globalAlpha=.84;
+    box(ctx,left-4*d,y,wide+8*d,high,ink);
+    ctx.globalAlpha=1;
+    // Every second lands with a little jump, and the last ones in red.
+    const age=60*seconds-g.moon.wait,pop=big*(1+(last?.3:.12)*clamp(1-age/14,0,1)),mid=y+3.5*d+tall/2;
+    text(ctx,String(seconds),flat?left+5.5*big:w/2,mid-3.5*pop,pop,last?age<8?'#ffffff':red:gold);
+    const x=flat?left+num+long*k/2:w/2,top=flat?mid-9*d:y+tall+8*d;
+    text(ctx,line,x,top,k,last?rose:cream);
+    text(ctx,advice,x,top+11*d,k,rank===1?lime:gold);
+    this.callBox=[left-4*d,y,wide+8*d,high];
+    return y+high+3*d;
+  }
   // The menu of the run: what is edible is lit, the rest is still a shadow.
   ladder(g,y,most){
     const {ctx,dot:d}=this,w=this.canvas.width,cell=Math.min(most*d,(w-6*d)/9),left=(w-cell*9)/2,k=g.p.tier;
@@ -1038,16 +1068,18 @@ export class View{
     this.cross(ui);
     this.pain(ui);
     text(ctx,size(p.r).toFixed(1)+' M',5*d,5*d,2*d,pink,0);
-    const left=Math.max(0,Math.ceil((MOONFALL-g.time)/60)),late=left<=15;
-    const clock=g.moon?'NOW!':Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+    const call=lastCall(g),left=call?call.seconds:Math.max(0,Math.ceil((MOONFALL-g.time)/60)),late=left<=15;
+    const clock=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
     // Leave room for a two-digit size on small phones.
     const cx=Math.max(86*d,w*(flat?.5:.47)),m=art.moon(),k=13*d/m.w;
     stamp(ctx,m,cx-10*d,10*d+(m.oy-m.h/2)*k,k);
     text(ctx,clock,cx-d,6.5*d,d*1.25,late?rose:cream,0);
     this.icons(false);
-    const action=kingAction(g),guide=action&&!p.bit,top=flat?19*d:21*d;
-    const under=guide?this.kingGuide(g,top,action):this.ladder(g,top,flat?12:20);
-    const side=flat&&(!guide||w>=280*d),y=side?23*d:under;
+    const action=kingAction(g),guide=!call&&action&&!p.bit,top=flat?19*d:21*d;
+    const side=flat&&w>=(call?320:guide?280:0)*d;
+    this.callBox=null;
+    const under=call?this.countdown(g,top,call,side):guide?this.kingGuide(g,top,action):this.ladder(g,top,flat?12:20);
+    const y=side?23*d:under;
     const rank=1+ranking(g).indexOf(p);
     text(ctx,nth(rank)+' OF '+g.blobs.length,5*d,y,d,rank===1?gold:cream,0);
     text(ctx,'SPLATS '+p.splats,5*d,y+11*d,d,p.splats?pink:cream,0);
@@ -1081,7 +1113,7 @@ export class View{
     if(b){
       const pop=b.age<8?1.08-.01*b.age:1,wide=flat?w*.62:w-30*d,big=Math.min(flat?1.75:2,wide/(measure(b.head)*d));
       // Clear of the crosshair.
-      const y=flat?(guide?50:41)*d:Math.max(h*.22,96*d);
+      const y=flat?(call?under+2*d:(guide?50:41)*d):Math.max(h*.22,96*d);
       ctx.globalAlpha=b.age>115?(130-b.age)/15:1;
       const s=b.sprite,k=(flat?16:24)*d*pop/Math.max(s.w,s.h),at=flat?w/2-measure(b.head)*d*big/2-14*d:w/2,row=flat?y+8*d:y+11*d,top=flat?y:y+25*d;
       stamp(ctx,s,at+(s.ox-s.w/2)*k,row+(s.oy-s.h/2)*k,k,k,'',d,'#ffffff');

@@ -148,7 +148,9 @@ test('A rival bite makes the King smaller for everyone, including for a player j
     sync(c,known);
     assert.equal(kingAction(c.g),delta>0?'bite':'grow');
   }
-  sync(c,known,[['moon']]);
+  sync(c,known,[['moon',g.time+900]]);
+  assert.equal(kingAction(c.g),'bite','the last call still leaves time for a bite');
+  c.g.over='moon';
   assert.equal(kingAction(c.g),'');
 });
 test('Hopping dodges a jump at you, and boots turn it into a leap',()=>{

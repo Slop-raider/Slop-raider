@@ -26,11 +26,12 @@ test('Earlier runs of real players fill empty spots, follow their trail and reac
     if(run.track.slice(0,next.g.time/12+40).some(([x,y])=>Math.hypot(x-ghost.x,y-ghost.y)<8*ghost.r))near++;
   });
   assert.ok(near/n>.6,near+' of '+n+' seconds near its trail');
-  // It takes notice of a player who comes close, and shoots.
+  // It takes notice of a player who comes close, and shoots. Nothing else is around to tempt it.
   const human=quiet.session.blob;
   Object.assign(ghost,{r:6,m:36,spared:0});
   Object.assign(human,{x:ghost.x+14,y:ghost.y,r:4,m:16,safe:0,spared:0,hp:HEALTH});
-  next.g.things=next.g.things.filter(t=>t.kind>2);
+  next.g.things=[];next.g.plans={size:0,get:()=>[]};
+  for(const b of next.g.blobs)if(b!==ghost&&b!==human)Object.assign(b,{x:9000+b.i*900,y:0,near:null});
   quiet.round=null;
   let least=HEALTH;
   const {emit}=next,by=new Set();

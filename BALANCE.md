@@ -1,6 +1,6 @@
 # Balance notes
 
-A first-person shooter for up to eight blobs. They share one world and race to be the biggest when the moon falls. What you shoot down is eaten from afar, and what you touch is eaten as before. A blob grows from 0.4 m to about 30 m by eating its way up a ladder: coins, slimes, chests, knights, trees, houses, mountains and one bite of the Slop King. The biggest blob eats the moon. That happens at 3:00 at the latest, or sooner once the King has been bitten.
+A first-person shooter for up to eight blobs. They share one world and race to be the biggest when the moon falls. What you shoot down is eaten from afar, and what you touch is eaten as before. A blob grows from 0.4 m to about 30 m by eating its way up a ladder: coins, slimes, chests, knights, trees, houses, mountains and one bite of the Slop King. The biggest blob eats the moon. That happens 15 seconds after the first bite of the King, and at 3:00 at the latest.
 
 Eating enough for house size earns the vote. A bite of the King earns the idea. Both count only when the server saw them in one of its own rounds, and only for what a player ate or grew after joining: a big blob that was taken over starts at zero. Pieces knocked off a blob are not a new meal. For whoever is in from the start this is the same as reaching house size.
 
@@ -10,12 +10,12 @@ One player against seven computer blobs, as on a quiet day.
 
 | Player, 6 seeds each | House size | Bit the King | Ate the moon | Mean rank | Hits | Splatted | Splats | Relics | Median size | House at | King at | Round |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Beginner | 100% | 100% | 33% | 1.8 | 3.0 | 0.7 | 5.0 | 7.7 | 19.0 m | 89 s | 144 s | 150 s |
-| Casual | 100% | 100% | 83% | 1.7 | 0.8 | 0.3 | 0.7 | 6.3 | 26.9 m | 71 s | 121 s | 127 s |
-| Good | 100% | 100% | 100% | 1.0 | 1.0 | 0.5 | 3.0 | 8.5 | 28.3 m | 75 s | 123 s | 129 s |
-| Perfect | 100% | 100% | 83% | 1.2 | 1.0 | 1.0 | 2.5 | 9.2 | 26.8 m | 67 s | 116 s | 122 s |
+| Beginner | 100% | 83% | 33% | 2.2 | 3.0 | 0.8 | 5.3 | 8.0 | 21.3 m | 89 s | 144 s | 154 s |
+| Casual | 100% | 83% | 83% | 1.8 | 1.0 | 0.3 | 0.7 | 5.8 | 30.3 m | 71 s | 116 s | 131 s |
+| Good | 100% | 100% | 100% | 1.0 | 1.0 | 0.5 | 3.0 | 9.5 | 32.8 m | 75 s | 123 s | 138 s |
+| Perfect | 100% | 100% | 83% | 1.2 | 1.0 | 1.0 | 2.8 | 9.8 | 30.9 m | 67 s | 116 s | 131 s |
 
-*Splatted* is how often the player was shot empty, *Splats* how often it did that to others. The median computer blob ends at 6.7 m. While the King still had to be shot smaller, rounds on the same seeds took 168, 136, 145 and 137 s.
+*Splatted* is how often the player was shot empty, *Splats* how often it did that to others. The median computer blob ends at 7.7 m. Before the last call, when the moon fell six seconds after the player's bite, the same rounds took 150, 127, 129 and 122 s and every player bit the King. Now a computer blob that is first starts the clock too, and two of the 24 players didn't make it. While the King still had to be shot smaller, rounds on the same seeds took 168, 136, 145 and 137 s.
 
 These players are one autopilot (`public/pilot.mjs`) with different reaction times, eyesight, caution, wobble and steadiness of the gun. It aims by calculation, not with a mouse or thumbs. They are not people, and six seeds is a small sample. Expect real first runs to land near Beginner or below it.
 
@@ -45,7 +45,16 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - Reaching King size plays a short royal chime (`play.crown`), with a 90-tick cooldown so network jitter never double-chimes.
 - While the King is off-screen (or above/below your pitch), a gold-framed voxel crown badge with a directional pointer and distance in metres sits at the edge of the screen near the top, clear of the radar and always above touch thumbs on phones.
 - Once the King is cleanly in view in front of you (with hysteresis so edges never flicker), the marker moves above his head to display the gold crown and `SHOOT TO BITE!`.
-- As soon as you bite him (or moonfall begins), the marker disappears so you can focus on growing biggest for the moon.
+- It stays during the last call, because there is still time for a bite. As soon as you bite him, the marker disappears so you can focus on growing biggest for the moon.
+
+## The last call
+
+- The first bite of the King, by a player, a replay or a computer blob, starts 15 seconds (`FALL` in `public/world.mjs`) for everyone. Without a bite it starts at 2:45, so no round ends out of nowhere and none is longer than 3:00.
+- More bites don't change the clock, and the King can be bitten until the moon lands. A bite after 2:45 comes with what is left of it.
+- `lastCall` in `public/lastcall.mjs` has the seconds, the place and the advice. The metres to grow are always enough to pass whoever leads now: rounded up, in tenths below one metre.
+- The countdown takes the spot of the ladder and of the comparison with the King. On a wide screen the words are next to the number, to stay clear of the crosshair.
+- The server sends the tick on which the moon lands, so a slow line doesn't get more time. Whoever comes back gets what is left.
+- The moon sinks all the way from its spot in the sky. When the lead changes, it swings over to the new leader. The last five seconds tick (`LAST`), each once, and the whistle starts at four.
 
 ## What comes from behind
 
@@ -101,7 +110,7 @@ Twin Fang and Mana Tap are gone, and so are running with Hot Sauce and stomping 
 - Relics last 11 seconds and come up to 2.5 times as often to a small blob as to the biggest.
 - At most one hunter chases a blob at a time; hunters are slower than their prey, warn generously before they start and wind up before they lunge.
 - The King comes once somebody reaches 9 m, between 1:35 and 2:10. Everyone gets one bite. Each bite shrinks him by 14%, so smaller blobs can follow. Nothing else changes his size.
-- After a real player's first bite the others have 40 seconds before the moon falls. When every real player has bitten, it falls at once.
+- The first bite starts the last call, whoever takes it (see The last call).
 - `gain` in `public/world.mjs` sets how much each kind feeds. `temper` in `public/pilot.mjs` sets how good the computer blobs are, and `aim` in it how well they shoot. Computer blobs and replays stay calm (`nerve` .15–.4, `aim` .05–.37) so players have room to eat and explore.
 
 ## How a round works

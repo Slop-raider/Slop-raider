@@ -175,6 +175,12 @@ export const play={
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.14);},
   king(){tone(110,55,.9,0,'sawtooth',.13);tone(116,58,.9,.05,'sawtooth',.13);crunch(300,.8,.4);},
   feast(){[0,.12,.24,.4].forEach((d,i)=>{crunch(1500-260*i,.13,.5,d);tone(170-25*i,50,.2,d,'triangle',.35);});chord([523,659,784,1047,1319,1568],.07,.5);},
+  // The last call begins, its last seconds tick by, and then the moon comes whistling down.
+  call(){for(let i=0;i<3;i++){tone(988,988,.4,.35+i*.24,'triangle',.13);tone(1976,1976,.22,.35+i*.24,'sine',.05);}},
+  tick(seconds){
+    const hz=seconds>1?1047:1568;
+    tone(hz,hz,.1,0,'square',.09);tone(hz*2,hz*2,.07,0,'triangle',.12);tone(150,60,.12,0,'triangle',.3);crunch(3200,.03,.25);
+  },
   moon(){tone(1400,90,3.8,0,'sine',.09);tone(40,72,4,0,'sawtooth',.05);},
   flat(){tone(120,28,.9,0,'triangle',.5);crunch(900,.7,.6);chord([330,294,262,196],.16,.3,'triangle',.12);},
   start(){tone(392,523,.14);tone(784,784,.24,.09);},

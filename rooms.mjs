@@ -1,5 +1,5 @@
 // Who plays with whom. No sockets in here: a player is anything with send() and backlog().
-import {create,drive,advance,meal,kinds,KING,MOUNTAIN,HOUSE,GLOB,RELIC,MOONFALL,FALL,SEATS,DIRS,validInput,walkOf} from './public/world.mjs';
+import {create,drive,advance,meal,kinds,KING,MOUNTAIN,HOUSE,GLOB,RELIC,MOONFALL,SEATS,DIRS,validInput,walkOf} from './public/world.mjs';
 import {pilot,computers,temper} from './public/pilot.mjs';
 import {pack,snapshot,EVERY} from './public/link.mjs';
 
@@ -43,7 +43,7 @@ export function follow(track,random=Math.random){
 }
 
 // Seconds until the moon has fallen, at the latest.
-export const left=g=>g.over?0:((g.moon?g.time+g.moon.wait:Math.min(MOONFALL-FALL,g.dropAt||Infinity)+FALL)-g.time)/60;
+export const left=g=>g.over?0:(g.moon?g.moon.wait:MOONFALL-g.time)/60;
 
 // A round is always full. Whoever joins takes over a computer blob or a replay.
 class Room{
@@ -134,7 +134,7 @@ class Room{
       case 'scream':return this.tell('ran',x.key,p.i);
       case 'whizz':return this.tell('whizz',x.key,p.i);
       case 'king':return this.tell('king');
-      case 'moon':return this.tell('moon');
+      case 'moon':return this.tell('moon',g.time+x.wait);
       case 'feast':this.tell('feast',p.i,+g.blobs.every(b=>b.bit));
     }
   };

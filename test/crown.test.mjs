@@ -16,7 +16,7 @@ function stage(r=32){
   return g;
 }
 
-test('The crown beacon only activates once you outgrow the King, and vanishes after you bite him or moonfall starts',()=>{
+test('The crown beacon only activates once you outgrow the King, and stays for the last call, and vanishes after you bite him',()=>{
   const g=stage(26),{p,king}=g;
   assert.equal(kingBeacon(g,look()),null,'too small');
   Object.assign(p,{r:king.r,m:king.r**2});
@@ -26,9 +26,9 @@ test('The crown beacon only activates once you outgrow the King, and vanishes af
   assert.ok(m&&m.seen&&m.t===king,'active once bigger');
   assert.equal(m.meters,Math.round(size(300-p.r-king.r)));
 
-  // After biting him, during moonfall, or once the round ends: gone.
+  // There is still time for a bite in the last call. After biting him or once the round ends: gone.
   p.bit=true;assert.equal(kingBeacon(g,look()),null);
-  p.bit=false;g.moon={wait:200};assert.equal(kingBeacon(g,look()),null);
+  p.bit=false;g.moon={wait:200};assert.equal(kingBeacon(g,look()).t,king);
   g.moon=null;g.over='done';assert.equal(kingBeacon(g,look()),null);
   g.over='';king.dead=true;assert.equal(kingBeacon(g,look()),null);
 });

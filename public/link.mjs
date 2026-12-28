@@ -121,7 +121,10 @@ export class Round{
     }
     // How much of a vote has been eaten, in percent.
     if(msg.v!==undefined)this.share=msg.v;
-    if(Math.abs(g.time-msg.t)>6)g.time=msg.t;
+    if(Math.abs(g.time-msg.t)>6){
+      if(g.moon)g.moon.wait+=g.time-msg.t;
+      g.time=msg.t;
+    }
     for(const e of msg.e||[])this.happen(e);
     if(g.over)return;
     const byKey=new Map();
@@ -252,7 +255,12 @@ export class Round{
       if(b==='player')this.emit('join',p,p);
     }
     else if(type==='name')g.blobs[a].name=b;
-    else if(type==='moon')fall(g,this.emit);
+    else if(type==='moon'){
+      // The news may be late, but the moon isn't.
+      fall(g);
+      g.moon.wait=a-g.time;
+      this.emit(type,g.moon);
+    }
     else if(type==='over'){
       this.finished(a,b);
     }
@@ -285,7 +293,6 @@ export class Round{
       p.brain=brain();
     }
     for(const t of g.things)if(t.key<0&&t.kind!==KING&&!t.ends)t.ends=g.time+900;
-    if(g.blobs.some(p=>p.bit))g.dropAt=g.time+600;
     if(g.moon)g.moon.wait=Math.max(g.moon.wait,60);
   }
 }

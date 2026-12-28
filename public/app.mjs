@@ -2,6 +2,7 @@ import {create,tick,kinds,relics,size,kingAction,ranking,lookAt,order,aimOf,tilt
 import {Round} from './link.mjs';
 import {View,themeOf,title,kingTips} from './render.mjs';
 import {warmUp} from './models.mjs';
+import {lastCall,LAST} from './lastcall.mjs';
 import {pilot,computers,temper} from './pilot.mjs';
 import {FLY} from './whizz.mjs';
 import {play,music,unlock,setMute,rest} from './sound.mjs';
@@ -19,7 +20,9 @@ const ui={mode:'title',t:0,best:Number(read(bestKey,0))||0,mute:read(muteKey,fal
   toast:'',expires:0,hover:'',down:'',stick:null,thumb:null,hint:false,
   // Where I look, what I hold down, and whether the mouse is still free.
   yaw:0,pitch:0,fire:false,jump:false,steer:'mouse',free:false,sight:null,ahead:0,
-  round:null,queue:null,knock:'',invited:false,owed:0,joined:[],from:0,grown:false,since:0};
+  round:null,queue:null,knock:'',invited:false,owed:0,joined:[],from:0,grown:false,since:0,
+  // The last second of the last call that was heard, and whether it was announced.
+  second:99,called:false};
 setMute(ui.mute);
 const view=new View(canvas,world);
 // How loud something is from where I am.
@@ -226,7 +229,7 @@ function start(now){
   tell({t:'play',join:now?undefined:joinCode()});
 }
 function begin(round,g=round.g){
-  Object.assign(ui,{round,g,hint:true,record:false,hold:0,owed:0,knock:'',queue:null,joined:[],from:g.p.r,grown:false,since:g.time,yaw:angleOf(g.p.aim),pitch:0,sight:null});
+  Object.assign(ui,{round,g,hint:true,record:false,hold:0,owed:0,knock:'',queue:null,joined:[],from:g.p.r,grown:false,since:g.time,second:99,called:false,yaw:angleOf(g.p.aim),pitch:0,sight:null});
   heardAt=performance.now();
   view.watch(g);
   warm=warmUp(themeOf(g));
@@ -301,6 +304,8 @@ function effect(type,x,p=ui.g.p,s){
       break;
     case 'feast':play.feast();ui.hold=8;break;
     case 'over':play.feast();break;
+    // It only whistles once it is close.
+    case 'moon':play.call();break;
     case 'spot':
       if(ui.t-spotted>40){spotted=ui.t;play.spot();}
       break;
@@ -570,8 +575,17 @@ function advance(){
   // A big blob that was handed out isn't a record yet, not even with the moon in it.
   if(!g.over&&g.p.top>ui.from*1.1)ui.grown=true;
   view.step(g);
-  if(playing){warn();if(view.scout(ui))play.glint();if(view.trackKing(ui))play.crown();}else view.alarm=view.kingMark=null;
+  if(playing){countDown();warn();if(view.scout(ui))play.glint();if(view.trackKing(ui))play.crown();}else view.alarm=view.kingMark=null;
   if(g.time-ui.since>420)ui.hint=false;
+}
+// The last seconds before the moon lands, each of them once, also when the server mends the clock.
+function countDown(){
+  const call=lastCall(ui.g),was=ui.second;
+  if(!call||call.seconds>=was)return;
+  ui.second=call.seconds;
+  if(call.seconds>LAST)return;
+  play.tick(call.seconds);
+  if(call.seconds<5&&was>4)play.moon();
 }
 // The arrow for a hunter that I can't see. Its picture says who, and this says it aloud.
 const sides={left:'on your left',right:'on your right',behind:'behind you',ahead:'in front of you'};
@@ -604,6 +618,8 @@ function frame(now){
     const action=ui.mode==='play'?kingAction(ui.g):'';
     if(action&&action!==ui.lastKingAction)status.textContent='Slop King. '+kingTips[action];
     ui.lastKingAction=action;
+    const call=ui.mode==='play'&&!ui.called&&lastCall(ui.g);
+    if(call){ui.called=true;status.textContent=call.line+' seconds. '+call.advice;}
     updateButtons();
     if(ui.mode==='play')music(Math.min(ui.g.p.tier,KING),!!ui.g.king||!!ui.g.moon);
     // Two seconds of dropped frames cost a quarter of the resolution.
