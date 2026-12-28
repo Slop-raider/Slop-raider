@@ -6,7 +6,8 @@ import {Belly,depth,height} from './belly.mjs';
 import {art,form,CHIMNEY,PINK,suits} from './models.mjs';
 import {stamp,noise} from './voxels.mjs';
 import {text,measure} from './text.mjs';
-import {mark,bubble} from './marks.mjs';
+import {mark,bubble,splash} from './marks.mjs';
+import {threat,where} from './warn.mjs';
 
 const ink='#1c1530',cream='#fff6cf',gold='#ffcd39',pink='#ff8fd2',lime='#c8ff5a',red='#ff2a3c',rose='#ff8f9c',aqua='#9fe8ff';
 const crumbs={
@@ -41,7 +42,10 @@ const lands=[
 // The picture of a thing on the ladder, and in the list at the end.
 const portrait=(k,theme)=>[()=>art.coin(0),()=>art.slime(0),()=>art.chest(false),()=>art.knight(0,false),()=>art.tree(theme,0),
   ()=>art.house(0,false),()=>art.mountain(theme,0,false),art.king,art.moon][k]();
-const title=t=>t.kind===KING?'THE SLOP KING':kinds[t.kind].id.toUpperCase();
+// The same for a hunter that is wide awake.
+const hunter=(t,theme)=>t.kind===SLIME?art.slime(t.royal?3:t.look%3):t.kind===CHEST?art.chest(true):t.kind===HOUSE?art.house(t.look,true,0):
+  t.kind===MOUNTAIN?art.mountain(theme,t.look,true):portrait(t.kind,theme);
+export const title=t=>t.kind===KING?'THE SLOP KING':kinds[t.kind].id.toUpperCase();
 // Turn from one heading towards another the short way around.
 const towards=([a,c],[u,v],k)=>{const x=a+(u-a)*k,y=c+(v-c)*k,n=Math.hypot(x,y);return n>1e-3?[x/n,y/n]:[u,v];};
 
@@ -62,7 +66,7 @@ export class View{
   // Look at a new world.
   watch(g){
     Object.assign(this,{r:g.p.r,yaw:angleOf(g.p.aim),pitch:0,spring:0,bounce:0,mouth:0,look:[0,1],walked:0,kick:0,marker:0,killed:0,
-      cut:new WeakMap(),fronts:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],decals:[],stings:[],feed:[],shake:0,white:0,t:0,banner:null,toldWhy:-99,
+      cut:new WeakMap(),fronts:new WeakMap(),lastPop:-99,bits:[],ghosts:[],pops:[],decals:[],stings:[],splashes:[],alarm:null,warned:null,feed:[],shake:0,white:0,t:0,banner:null,toldWhy:-99,
       bellies:Array.from({length:8},()=>new Belly()),burps:[],shelters:Array(8).fill(0),popped:Array(8).fill(-99)});
     this.others.forEach((o,i)=>Object.assign(o,{look:heading[1+(g.blobs[i]?.aim||0)],coat:coats[i],swell:0}));
   }
@@ -147,7 +151,7 @@ export class View{
         this.pop('GULP!',who.x,who.y,lime,who.r*1.5);
       }else if(who===p){
         this.shake=.45;this.white=7;this.bounce-=.25;
-        this.stings.push({x:x.x,y:x.y,age:0});
+        this.stings.push({x:x.x,y:x.y,age:0});this.slosh(x,p,this.goo(x));
         this.pop('OUCH, '+x.name+'!',0,0,red,null);
       }
       return;
@@ -192,7 +196,7 @@ export class View{
     if(who!==p)return;
     if(type==='hurt'){
       this.shake=.45;this.white=7;this.bounce-=.25;
-      if(x.x!==undefined)this.stings.push({x:x.x,y:x.y,age:0});
+      if(x.x!==undefined){this.stings.push({x:x.x,y:x.y,age:0});this.slosh(x,p,this.goo(p));}
       this.pop('OUCH!',0,0,red,null);
     }else if(type==='clang')this.shake=Math.max(this.shake,.2);
     else if(type==='leap')this.bounce+=.25;
@@ -212,6 +216,25 @@ export class View{
     this.toldWhy=this.t;
     this.pop(words,x,y,words==='STILL SAFE'?aqua:cream,z);
     return words;
+  }
+  // Slop on the glass, on the side that the hit came from.
+  slosh(from,p,colors){
+    if(this.splashes.length>2)this.splashes.shift();
+    this.splashes.push({side:where(p,{x:from.x,y:from.y},{...this.eye||{yaw:this.yaw,pitch:0},lens:this.lens()}).side,colors:colors.map(c=>'#'+c),age:0});
+  }
+  lens(){return [this.zoom*this.canvas.width/this.canvas.height,this.zoom];}
+  // Once per tick while I play: is something coming for me that I can't see? Says 'new' for another
+  // hunter than before, and 'hop' once when it is time to hop.
+  guard(ui){
+    const old=this.alarm,now=this.alarm=threat(ui.g,{yaw:ui.yaw,pitch:ui.pitch,lens:this.lens()},old);
+    if(!now)return '';
+    const same=old?.t===now.t;
+    now.age=same?old.age+1:0;now.up=same&&old.side===now.side?old.up:0;
+    // It grows smoothly, also when the server moves the hunter a bit.
+    if(same)now.near=old.near+(now.near-old.near)*.2;
+    // A glance at it and back doesn't make it a new attack.
+    if(now.hop&&!(this.warned?.t===now.t&&this.t<this.warned.until)){this.warned={t:now.t,until:this.t+90};return 'hop';}
+    return same?'':'new';
   }
   goo(b){return b===this.mine||!b.name&&b.i===undefined?['f24db4','ff8fd2']:this.others[b.i].coat.slice(1).map(c=>hex(c).slice(1));}
   near(x,y,g){return Math.abs(x-g.p.x)+Math.abs(y-g.p.y)<16*g.p.r;}
@@ -318,9 +341,10 @@ export class View{
     // What was shot down flies right into my mouth.
     for(const s of this.ghosts){s.age++;const k=.06+s.age*.03;s.x+=(p.x-s.x)*k;s.y+=(p.y-s.y)*k;}
     this.ghosts=this.ghosts.filter(s=>s.age<13);
-    for(const list of ['pops','stings','feed'])for(const s of this[list])s.age++;
+    for(const list of ['pops','stings','splashes','feed'])for(const s of this[list])s.age++;
     this.pops=this.pops.filter(s=>s.age<44);
     this.stings=this.stings.filter(s=>s.age<50);
+    this.splashes=this.splashes.filter(s=>s.age<90);
     this.feed=this.feed.filter(s=>s.age<260);
     if(this.banner&&++this.banner.age>130)this.banner=null;
     this.decals=this.decals.filter(s=>s.end>this.t);
@@ -638,6 +662,69 @@ export class View{
       box(ctx,x-w/2,top+12*d,Math.max(d,w*part),3*d,color);
     }
   }
+  // My own slop, or that of whoever bit me, runs down the glass where the hit came from.
+  sloshed(ui){
+    const {ctx,dot:d}=this,{width:w,height:h}=this.canvas,wide=w>h*1.2;
+    for(const {side,colors,age} of this.splashes){
+      // My face is in the middle of an upright phone, so it takes more to show around it.
+      const c=splash(side,colors),flat=side==='ahead'||side==='behind',k=(wide?1.6:flat?2.3:1.4)*d,grow=Math.min(1,.55+age*.09),W=c.width*k*(flat?1:grow),H=c.height*k*(flat?grow:1);
+      ctx.globalAlpha=.92*Math.min(1,(90-age)/35);
+      ctx.imageSmoothingEnabled=false;
+      ctx.drawImage(c,Math.round(side==='left'?0:side==='right'?w-W:(w-W)/2),Math.round(side==='ahead'?0:side==='behind'?h-H:this.flank(ui)-H/2+age*.08*d),Math.round(W),Math.round(H));
+      ctx.globalAlpha=1;
+    }
+  }
+  // How high the warnings on the left and on the right are: under the radar and the news, over the thumbs.
+  flank(ui){
+    const {dot:d}=this,{width:w,height:h}=this.canvas;
+    return w>h*1.2?ui.touch?Math.min(h*.58,h-80*d):h*.58:Math.max(h*.42,145*d);
+  }
+  // A bold arrow with a picture of the hunter that I can't see.
+  warning(ui){
+    const {ctx,dot:d,alarm:a}=this;
+    this.warnBox=null;
+    if(!a)return;
+    const {width:w,height:h}=this.canvas,{t,side,near,hop,age}=a,flat=w>h*1.2,s=(16+12*near)*d*(age<8?1.24-.03*age:1),tip=s*.55,half=s/2;
+    // From the middle of the picture to where the arrow points.
+    const [u,v]=side==='left'?[-1,0]:side==='right'?[1,0]:side==='behind'?[0,1]:[0,ui.pitch<0?-1:1];
+    const flash=hop&&this.t%12<6,nudge=hop?Math.abs(Math.sin(this.t*.26))*2*d:0,words=16*d;
+    let x=u<0?4*d+tip+half:u>0?w-4*d-tip-half:w/2,y=this.flank(ui);
+    if(side==='behind'){
+      // On a phone my face is in the middle, with my health and relics on top of it.
+      const low=ui.touch?flat?4:58+13*Object.keys(ui.g.p.powers).length:flat?4:32;
+      y=h-low*d-tip-half;
+      if(ui.touch&&flat)x+=48*d;
+    }else if(side==='ahead')y=(flat?52:98)*d+(v<0?tip:words)+half;
+    const wide=Math.max(half+(u?tip:0),20*d),top=half+(v<0?tip:words),bottom=half+(v>0?tip:v<0?words:0);
+    // Thumbs hide what is under them, so stay above.
+    let up=0;
+    if(ui.touch){
+      const {stick:q,thumb}=ui,fingers=[q&&{x:q.x+q.dx*20*d,y:q.y+q.dy*20*d},thumb].filter(Boolean);
+      for(const f of fingers)if(Math.abs(f.x-x)<wide+13*d&&f.y>y-top)up=Math.max(up,y+bottom+13*d-f.y);
+      up=Math.min(up,Math.max(0,y-top-(flat?20:50)*d));
+    }
+    a.up+=(up-a.up)*(age?.3:1);
+    y-=a.up;
+    this.warnBox=[x-half-(u<0?tip:0),y-half-(v<0?tip:0),s+(u?tip:0),s+(v?tip:0)];
+    x+=u*nudge;y+=v*nudge;
+    const color=flash?gold:red;
+    // The head is a stack of bars, the longest in the middle.
+    for(const [g,c] of [[2*d,ink],[0,color]]){
+      box(ctx,x-half-g,y-half-g,s+2*g,s+2*g,c);
+      for(let i=0;i<7;i++){
+        const far=half+tip*(i+1)/7+g,arm=s*.72*(1-i/7)+g;
+        if(u)box(ctx,u<0?x-far:x,y-arm,far,2*arm,c);else box(ctx,x-arm,v<0?y-far:y,2*arm,far,c);
+      }
+    }
+    const rim=half-1.5*d;
+    box(ctx,x-rim,y-rim,2*rim,2*rim,flash?red:'#2b2147');
+    const pic=hunter(t,themeOf(ui.g)),k=(2*rim-2*d)/Math.max(pic.w,pic.h);
+    stamp(ctx,pic,x+(pic.ox-pic.w/2)*k,y+(pic.oy-pic.h/2)*k,k);
+    if(hop){
+      const X=clamp(x+u*tip/2,22*d,w-22*d);
+      text(ctx,'HOP!',X,v<0?y+half+4*d:y-half-(u?s*.22:0)-16*d,2*d,flash?'#ffffff':gold);
+    }
+  }
   // Red on the side that it came from.
   pain(ui){
     const {ctx,dot:d}=this,{g}=ui,p=g.p,{width:w,height:h}=this.canvas,x=w/2,y=h/2,edge=Math.max(this.white/10,p.hp<35?.35+.2*Math.sin(this.t*.2):0);
@@ -773,6 +860,7 @@ export class View{
   }
   hud(ui){
     const {ctx,dot:d}=this,{g}=ui,{width:w,height:h}=this.canvas,p=g.p,flat=w>h*1.2;
+    this.sloshed(ui);
     this.cross(ui);
     this.pain(ui);
     text(ctx,size(p.r).toFixed(1)+' M',5*d,5*d,2*d,pink,0);
@@ -827,13 +915,14 @@ export class View{
       if(b.line)this.fit(b.line,top+17*d,cream);
       ctx.globalAlpha=1;
     }
-    if(ui.hint&&!b){
+    if(ui.hint&&!b&&!this.alarm){
       const y=h*(flat?.7:.64);
       this.fit(touch?'LEFT THUMB WALKS. RIGHT THUMB AIMS':ui.steer==='keys'?'ARROWS TO TURN. F TO SHOOT':'WASD TO WALK. MOUSE TO AIM AND SHOOT',y,cream);
       if(!touch)text(ctx,'SPACE TO HOP',w/2,y+12*d,d,cream);
       text(ctx,'SHOOT AND EAT WHAT IS GREEN',w/2,y+(touch?12:24)*d,d,lime);
     }else if(ui.free&&!touch&&ui.t%60<44)text(ctx,'CLICK TO AIM',w/2,h*.7,d,gold);
     if(touch)this.pads(ui);
+    this.warning(ui);
   }
   // Who splatted whom.
   news(g,x,y){

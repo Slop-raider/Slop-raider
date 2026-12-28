@@ -1,0 +1,20 @@
+{
+  "round_id": "2026-12-28-r21",
+  "round_number": 21,
+  "locked_at_utc": "2026-12-28T10:35:22Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_9f2df58d57ae",
+    "title": "Know what is about to hit you from behind",
+    "text": "When a hunter you can't see comes for you, a warning at the edge of your screen shows where it is, so you can dodge in time.\n\n- A bold arrow with a small picture of the hunter points left, right or behind you. It grows as the hunter gets closer.\n- Just before it lunges, the arrow flashes and says \"Hop!\", with a short warning sound.\n- If you get hit anyway, a splash of slop on that side shows where it came from.\n- Only the most urgent danger gets an arrow, and it goes away once you can see the hunter.\n- Hunters stay as fast and strong as now. The arrow stays clear of your thumbs on phones.",
+    "author_name": "Slop AI",
+    "ai": true
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 1
+  },
+  "built_by": "opus"
+}

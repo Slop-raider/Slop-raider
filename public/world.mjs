@@ -562,7 +562,7 @@ export function move(p,input,emit=noop){
   p.x+=p.vx;p.y+=p.vy;
 }
 // Nobody should get their eyes inside a big house.
-const contact=(p,t)=>Math.max((p.r+t.r)*.82,t.r+p.r*.6);
+export const contact=(p,t)=>Math.max((p.r+t.r)*.82,t.r+p.r*.6);
 // Too big to eat: slide around it. Ease out if a leap ended inside.
 export function slide(p,t){
   const dx=p.x-t.x,dy=p.y-t.y,touch=contact(p,t);

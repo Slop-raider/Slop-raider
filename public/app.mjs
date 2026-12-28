@@ -1,6 +1,6 @@
 import {create,tick,kinds,relics,size,kingAction,ranking,lookAt,order,aimOf,tiltOf,angleOf,KING,EYE,FLIGHT} from './world.mjs';
 import {Round} from './link.mjs';
-import {View,themeOf,kingTips} from './render.mjs';
+import {View,themeOf,title,kingTips} from './render.mjs';
 import {warmUp} from './models.mjs';
 import {pilot,computers,temper} from './pilot.mjs';
 import {play,music,unlock,setMute,rest} from './sound.mjs';
@@ -15,7 +15,7 @@ function save(key,value){
 // The record is a radius. Scores from the old game don't count.
 const bestKey='slopraider_size_v1',muteKey='slopraider_muted',authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1';
 const ui={mode:'title',t:0,best:Number(read(bestKey,0))||0,mute:read(muteKey,false),touch:matchMedia('(pointer:coarse)').matches,
-  toast:'',expires:0,hover:'',down:'',stick:null,hint:false,
+  toast:'',expires:0,hover:'',down:'',stick:null,thumb:null,hint:false,
   // Where I look, what I hold down, and whether the mouse is still free.
   yaw:0,pitch:0,fire:false,jump:false,steer:'mouse',free:false,sight:null,ahead:0,
   round:null,queue:null,knock:'',invited:false,owed:0,joined:[],from:0,grown:false,since:0};
@@ -571,7 +571,17 @@ function advance(){
   // A big blob that was handed out isn't a record yet, not even with the moon in it.
   if(!g.over&&g.p.top>ui.from*1.1)ui.grown=true;
   view.step(g);
+  if(playing)warn();else view.alarm=null;
   if(g.time-ui.since>420)ui.hint=false;
+}
+// The arrow for a hunter that I can't see. Its picture says who, and this says it aloud.
+const sides={left:'on your left',right:'on your right',behind:'behind you',ahead:'in front of you'};
+function warn(){
+  const news=view.guard(ui);
+  if(!news)return;
+  const {t,side}=view.alarm,name=title(t).toLowerCase();
+  if(news==='hop')play.alarm();
+  status.textContent=(news==='hop'?'Hop! ':'')+name[0].toUpperCase()+name.slice(1)+' '+sides[side];
 }
 demo();
 warm=warmUp(themeOf(ui.g));
@@ -589,6 +599,7 @@ function frame(now){
     if(ui.g.over&&(ui.mode==='play'||ui.mode==='paused'))finish();
     view.scene.prepare(warm.next().value);
     ui.ahead=ui.hold?0:Math.min(1,elapsed/(1000/60));
+    ui.thumb=thumb;
     view.draw(ui);
     // Announce changes of instruction without reading out every change in size.
     const action=ui.mode==='play'?kingAction(ui.g):'';

@@ -71,3 +71,25 @@ export function bubble(ctx,x,y,r){
   ctx.imageSmoothingEnabled=false;
   ctx.drawImage(soap,x-r,y-r,2*r,2*r);
 }
+// Slop that hits the glass from one side: thick at the edge, with lumps, drips and loose drops.
+// The picture is LONG along that edge and DEEP into the screen, in coarse pixels.
+export const LONG=52, DEEP=24;
+const lumps=[[26,0,15],[15,1,9],[38,0,10],[21,11,6],[31,10,5],[7,0,5],[46,0,5]],drops=[[12,14,2.2],[27,20,2.6],[37,15,1.8],[19,20,1.3],[43,9,1.5]];
+const splashes=new Map();
+export function splash(side,[mid,lit]){
+  const key=side+mid;
+  if(!splashes.has(key)){
+    const flat=side==='ahead'||side==='behind',c=makeCanvas(flat?LONG:DEEP,flat?DEEP:LONG),ctx=c.getContext('2d');
+    const inside=(u,v,grow)=>v>=0&&[...lumps,...drops].some(([a,b,r])=>(u-a)**2+(v-b)**2<(r+grow)**2);
+    for(let v=0;v<DEEP;v++)for(let u=0;u<LONG;u++){
+      if(!inside(u+.5,v+.5,0))continue;
+      const x=side==='right'?DEEP-1-v:flat?u:v,y=side==='behind'?DEEP-1-v:flat?v:u;
+      // Dark where it ends, and a shine on every lump.
+      const shine=lumps.some(([a,b,r])=>r>5&&(u+.5-a+r*.35)**2+(v+.5-b-r*.4)**2<(r*.2)**2);
+      ctx.fillStyle=shine?'#ffffff':!inside(u+.5,v+.5,-1)?ink:!inside(u+.5,v+.5,-2.4)?lit:mid;
+      ctx.fillRect(x,y,1,1);
+    }
+    splashes.set(key,c);
+  }
+  return splashes.get(key);
+}

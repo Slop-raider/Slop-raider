@@ -198,7 +198,7 @@ export class Round{
     Object.assign(p,now);
     grow(p,0,this.hear);
   }
-  happen([type,a,b,c]){
+  happen([type,a,b,c,dx,dy]){
     const {g}=this;
     if(type==='eat'){
       const p=g.blobs[b],guess=this.guesses.get(a);
@@ -230,7 +230,10 @@ export class Round{
       g.bites++;
       p.bit=true;
       if(g.king){this.emit(type,g.king,p);if(b){g.king.dead=true;g.king=null;}}
-    }else if(type==='hurt')this.emit(type,{kind:c},g.blobs[a]);
+    }else if(type==='hurt'){
+      const p=g.blobs[a];
+      this.emit(type,dx===undefined?{kind:c}:{kind:c,x:p.x+dx/100*p.r,y:p.y+dy/100*p.r},p);
+    }
     else if(type==='bite'||type==='close'||type==='spared'||type==='sting'||type==='clang'||type==='splat'){
       if(type==='splat')g.blobs[a].splats++;
       this.emit(type,g.blobs[a],g.blobs[b]);

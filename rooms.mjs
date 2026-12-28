@@ -126,7 +126,8 @@ class Room{
         if(s&&x.kind!==GLOB&&x.kind!==RELIC)s.meals+=meal(x);
         return this.tell('eat',x.key,p.i);
       }
-      case 'hurt':return this.tell('hurt',p.i,0,x.kind);
+      // And from which side, in hundredths of the victim's size.
+      case 'hurt':return this.tell('hurt',p.i,0,x.kind,...[x.x-p.x,x.y-p.y].map(n=>Math.round(n/p.r*100)));
       case 'bite':return this.tell('bite',x.i,p.i);
       case 'close':case 'spared':case 'sting':return this.whisper([x,p],type,x.i,p.i);
       // Everyone works out for themselves where shots and hunters bounce off, but not biters.

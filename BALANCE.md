@@ -30,6 +30,15 @@ These players are one autopilot (`public/pilot.mjs`) with different reaction tim
 - Everyone can hop, which dodges a lunge. Frog Boots make it a leap over everything (see Relics).
 - Walking speed (`SPEED = 0.088`), camera motion, audio tempo and hunter cadence are tuned for a calmer, more readable first-person pace.
 
+## What comes from behind
+
+- `threat` in `public/warn.mjs` picks the one hunter to warn about: it is after this player, less than about half of it is on the screen, and it can hurt soonest. No arrow while a bubble or Mirror Mail outlasts its attack. Rivals are not hunters and get no arrow.
+- "HOP!" and the sound come 18 ticks before the lunge (`HOP`). A hop lasts 36 ticks and a lunge lands about 14 ticks after it starts, so a hop at the start of the wind-up is over too soon. From the cue on there is a good half second in which any hop dodges it. A slow line takes its delay off that.
+- The King hurts whoever he touches, lunge or not. Hop and walk, because he sits on whoever lands where they stood.
+- The arrow is left or right at the edge, or at the bottom for behind. It is never under a thumb: it moves up when one comes near.
+- The server sends the direction of every hit (`hurt`), so slop lands on the right side of the glass, and the red arc shows it as well. A rival's bite splashes in the rival's colour.
+- Hunters themselves are the same as before.
+
 ## Chests that run away
 
 - A third of all chests are runners, the same ones for everyone (`runs` in `public/world.mjs`), and a quarter hunt as before. The first chest a player shoots in a round runs in any case, unless it is already hunting. `skittish` decides. Walking into a chest eats it as ever.
