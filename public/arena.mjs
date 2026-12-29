@@ -32,14 +32,20 @@ export class Arena{
     return {t,you:s.blob?.id||0,n:w.time,land:[...lands].map(([id,list])=>[id,...list.slice(2)]),
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
       items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),v:this.volcano(),
-      crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
+      d:this.duck(),m:this.mum(),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
   }
   flags(p){
     const {world:w}=this;
     return (p.out?1:0)|(p.sauce>w.time?2:0)|(p.bubble>w.time?4:0)|(p.spared>w.time?8:0);
   }
-  king(){const {king:k}=this.world;return k?[cent(k.x),cent(k.y),cent(k.dir)]:0;}
+  king(){const {king:k}=this.world;return k?[cent(k.x),cent(k.y),cent(k.dir),k.dizzy>this.world.time?k.dizzy:0]:0;}
   volcano(){const {volcano:v}=this.world;return v?[v.x,v.y,v.up,v.until]:0;}
+  duck(){const {duck:d}=this.world;return d?[d.x,d.y,d.until]:0;}
+  mum(){
+    const {mum:m}=this.world;
+    return m?[m.id,Math.round(m.x0*10)/10,Math.round(m.y0*10)/10,Math.round(m.ex*10)/10,Math.round(m.ey*10)/10,
+      cent(m.dir),m.go,m.atBeach,m.until,Math.round(m.dx*10)/10,Math.round(m.dy*10)/10]:0;
+  }
   watch(s,t='watch'){
     // News from before this moment is in the scene already.
     this.flush();

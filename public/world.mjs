@@ -7,6 +7,8 @@ export const POWERS=['sauce','bubble','splash'];
 export const KING={r:2.5,pace:3.1,worth:60,away:35*HZ,bounty:25};
 // It smokes, stands there and sinks again. Whoever loops it gets so many splats of land.
 export const VOLCANO={smoke:5*HZ,stay:40*HZ,every:60*HZ,blobs:10};
+// A lost duckling sits peeping until looped; its giant mum stomps straight across the island.
+export const DUCK={every:90*HZ,stay:45*HZ,warn:1*HZ,walk:6*HZ,minSpeed:9,maxSpeed:18,stride:5,bodyR:3.6,dizzy:5*HZ,dive:54};
 const CRUMB=12; // Cells that slop from the sky always leave to a rival.
 const STOCK=[46,16,8,1],SPARED=5*HZ;
 
@@ -41,7 +43,7 @@ export function runs(cells){
 }
 
 export class World{
-  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];
+  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   #seen=new Uint8Array(N*N);
@@ -91,6 +93,8 @@ export class World{
       for(const p of this.players.values())far=Math.min(far,Math.hypot(p.x-x,p.y-y));
       if(this.king)far=Math.min(far,Math.hypot(this.king.x-x,this.king.y-y));
       if(this.volcano)far=Math.min(far,Math.hypot(this.volcano.x-x,this.volcano.y-y)*2-20);
+      if(this.duck)far=Math.min(far,Math.hypot(this.duck.x-x,this.duck.y-y)*2-20);
+      if(this.mum)far=Math.min(far,Math.hypot(this.mum.x-x,this.mum.y-y)-10);
       let taken=0;
       for(let dy=-6;dy<=6;dy+=2)for(let dx=-6;dx<=6;dx+=2)if(this.owner[at(x+dx,y+dy)])taken++;
       const score=far-taken*1.2;
@@ -164,7 +168,8 @@ export class World{
     p.land+=took.length;
     p.top=Math.max(p.top,percent(p.land));
     if(!took.length)return;
-    this.emit('land',p.id,rain?2:loop?1:0,...runs(took));
+    const mode=rain===true?2:rain||(loop?1:0);
+    this.emit('land',p.id,mode,...runs(took));
     if(loop){
       const inside=new Set(took);
       for(const v of this.alive)if(v!==p&&inside.has(at(v.x,v.y))&&v.spared<=this.time)this.splat(v,p,'loop');
@@ -178,8 +183,9 @@ export class World{
     }
     for(const v of robbed)if(v.land<=0)this.splat(v,p,'land');
     for(const item of [...this.items.values()])if(owner[at(item.x,item.y)])this.settle(item);
-    // Nobody owns the ground under a volcano, until somebody does.
+    // Nobody owns the ground under a volcano or lost duckling, until somebody does.
     if(this.volcano&&owner[at(this.volcano.x,this.volcano.y)]===p.id)this.erupt(p);
+    if(this.duck&&owner[at(this.duck.x,this.duck.y)]===p.id)this.rescue(p);
   }
   // Back home: the tail turns into land, and so does everything it closed in.
   close(p){
@@ -267,6 +273,7 @@ export class World{
     for(const [v,p,trip] of cuts)if(v.out&&v.trip===trip)this.splat(v,p,'cut');
     this.reign();
     this.rumble();
+    this.waddleMum();
     for(const item of [...this.items.values()]){
       if(item.kind!==SLIME&&item.kind!==GOLD||item.hop>this.time)continue;
       item.hop=this.time+(item.kind===GOLD?16:32)+Math.floor(this.random()*30);
@@ -305,7 +312,7 @@ export class World{
     }
     const v=this.volcano;
     if(!v){
-      if(this.time<this.volcanoAt)return;
+      if(this.time<this.volcanoAt||this.duck||this.mum)return;
       const place=this.vent();
       if(!place){this.volcanoAt=this.time+2*HZ;return;}
       const [x,y]=place,up=this.time+VOLCANO.smoke;
@@ -320,6 +327,7 @@ export class World{
     const born=this.volcano.up-VOLCANO.smoke;
     this.volcano=null;
     this.volcanoAt=Math.max(this.time+15*HZ,born+VOLCANO.every+Math.floor((this.random()-.5)*16*HZ));
+    this.duckAt=Math.max(this.duckAt,this.time+4*HZ);
   }
   // Slop flies everywhere, in turns near and far, and becomes land where it comes down.
   erupt(p){
@@ -348,6 +356,151 @@ export class World{
       return !v||v===p||v.land-bite.get(v.id)>=CRUMB;
     }),false,true);
   }
+  // --- The lost duckling and its giant mum ---
+  nextDuck(born){
+    this.duckAt=Math.max(this.time+20*HZ,born+DUCK.every+Math.floor((this.random()-.5)*16*HZ));
+  }
+  // A big webbed footprint pointing along dir: heel, middle web and three splayed toes.
+  footprint(x,y,dir){
+    const fx=Math.cos(dir),fy=Math.sin(dir),rx=-fy,ry=fx;
+    const pads=[
+      [x-fx*1.1,y-fy*1.1,1.65],
+      [x+fx*1.0,y+fy*1.0,1.7],
+      [x+fx*2.25,y+fy*2.25,1.0],
+      [x+fx*1.15-rx*1.45,y+fy*1.15-ry*1.45,1.15],
+      [x+fx*1.15+rx*1.45,y+fy*1.15+ry*1.45,1.15]
+    ];
+    const cells=[];
+    for(let cy=Math.max(0,Math.floor(y-4));cy<=Math.min(N-1,Math.ceil(y+4));cy++)
+      for(let cx=Math.max(0,Math.floor(x-4));cx<=Math.min(N-1,Math.ceil(x+4));cx++){
+        const c=cy*N+cx;
+        if(!isle[c])continue;
+        for(const [px,py,r] of pads)if((cx+.5-px)**2+(cy+.5-py)**2<r*r){cells.push(c);break;}
+      }
+    return cells;
+  }
+  // Footprints never take a newcomer's patch or anybody's last bit of land.
+  stomp(p,x,y,dir){
+    const cells=this.footprint(x,y,dir),left=new Map(),take=[];
+    for(const c of cells){
+      const o=this.owner[c];
+      if(!o||o===p.id){take.push(c);continue;}
+      const v=this.players.get(o);
+      if(!v||v.spared>this.time)continue;
+      const rem=left.get(o)??v.land;
+      if(rem<=CRUMB)continue;
+      left.set(o,rem-1);
+      take.push(c);
+    }
+    this.claim(p,take,false,3);
+  }
+  // Gentle sideways bump for a safe player (newcomer grace or bubble).
+  nudge(v,mx,my,dir){
+    if(v.bumped>this.time)return;
+    v.bumped=this.time+15;
+    const rx=-Math.sin(dir),ry=Math.cos(dir),side=(v.x-mx)*rx+(v.y-my)*ry>=0?1:-1;
+    const len=v.out?1.8:1.4,x0=v.x,y0=v.y;
+    let nx=x0+rx*side*len,ny=y0+ry*side*len;
+    const d=Math.hypot(nx-MID,ny-MID);
+    if(d>RADIUS-.5){nx=MID+(nx-MID)/d*(RADIUS-.5);ny=MID+(ny-MID)/d*(RADIUS-.5);}
+    v.x=nx;v.y=ny;
+    if(v.out){
+      let cx=Math.floor(x0),cy=Math.floor(y0);
+      const ex=Math.floor(nx),ey=Math.floor(ny);
+      const visit=()=>{
+        const c=cy*N+cx;
+        if(this.owner[c]===v.id){if(v.out)this.close(v);return;}
+        const bit=1<<v.id-1;
+        if(!(this.trail[c]&bit)){this.trail[c]|=bit;v.cells.push(c);}
+      };
+      while(cx!==ex||cy!==ey){
+        if(cx!==ex)cx+=Math.sign(ex-cx);else cy+=Math.sign(ey-cy);
+        visit();
+      }
+      if(v.out)v.points.push([v.x,v.y]);
+    }
+    this.emit('bump',v.id,Math.round(v.x*10)/10,Math.round(v.y*10)/10);
+  }
+  rescue(p){
+    const {x:dx,y:dy,born}=this.duck;
+    this.duck=null;
+    let x0=p.x,y0=p.y;
+    const d0=Math.hypot(x0-MID,y0-MID);
+    if(d0>RADIUS-2){x0=MID+(x0-MID)/d0*(RADIUS-2);y0=MID+(y0-MID)/d0*(RADIUS-2);}
+    const dir=p.dir,ux=Math.cos(dir),uy=Math.sin(dir),ox=x0-MID,oy=y0-MID;
+    const b=ox*ux+oy*uy,c=ox*ox+oy*oy-(RADIUS-.8)**2;
+    const dist=Math.max(1,-b+Math.sqrt(Math.max(0,b*b-c)));
+    const ex=x0+ux*dist,ey=y0+uy*dist;
+    const speed=Math.max(DUCK.minSpeed,Math.min(DUCK.maxSpeed,dist/(DUCK.walk/HZ)));
+    const walkTicks=Math.max(1,Math.round(dist/speed*HZ));
+    const go=this.time+DUCK.warn,atBeach=go+walkTicks,until=atBeach+DUCK.dive;
+    this.mum={p,id:p.id,x0,y0,ex,ey,x:x0,y:y0,dir,speed,go,atBeach,until,dist,nextStep:0,side:1,dx,dy,born};
+    this.emit('mum',p.id,Math.round(x0*10)/10,Math.round(y0*10)/10,Math.round(ex*10)/10,Math.round(ey*10)/10,
+      Math.round(dir*100),go,atBeach,until,Math.round(dx*10)/10,Math.round(dy*10)/10);
+  }
+  waddleMum(){
+    if(!this.duck&&!this.mum){
+      if(this.time<this.duckAt||this.volcano||this.rain.length)return;
+      const place=this.vent();
+      if(!place){this.duckAt=this.time+2*HZ;return;}
+      const [x,y]=place;
+      this.duck={x,y,born:this.time,until:this.time+DUCK.stay};
+      return this.emit('duck',x,y,this.duck.until);
+    }
+    if(this.duck){
+      if(this.time>=this.duck.until){
+        const {x,y,born}=this.duck;
+        this.duck=null;
+        this.nextDuck(born);
+        this.emit('duckbye',x,y);
+      }
+      return;
+    }
+    const m=this.mum;
+    if(this.time>=m.until){
+      this.mum=null;
+      this.nextDuck(m.born);
+      this.volcanoAt=Math.max(this.volcanoAt,this.time+4*HZ);
+      return;
+    }
+    if(this.time<m.go)return;
+    if(this.time>=m.atBeach){
+      if(this.time===m.atBeach){
+        m.x=m.ex;m.y=m.ey;
+        this.emit('mumdive',m.id,Math.round(m.ex*10)/10,Math.round(m.ey*10)/10,Math.round(m.dir*100));
+      }
+      return;
+    }
+    const u=Math.min(1,(this.time-m.go)/Math.max(1,m.atBeach-m.go));
+    const travel=u*m.dist,ux=Math.cos(m.dir),uy=Math.sin(m.dir);
+    m.x=m.x0+ux*travel;m.y=m.y0+uy*travel;
+    const ownerAlive=this.players.get(m.p.id)===m.p;
+    while(travel>=m.nextStep&&m.nextStep<=m.dist){
+      const lat=m.side*1.25;
+      const fx=m.x0+ux*m.nextStep-uy*lat,fy=m.y0+uy*m.nextStep+ux*lat;
+      if(ownerAlive)this.stomp(m.p,fx,fy,m.dir);
+      this.emit('foot',ownerAlive?m.id:0,Math.round(fx*10)/10,Math.round(fy*10)/10,Math.round(m.dir*100),m.side);
+      m.side=-m.side;m.nextStep+=DUCK.stride;
+    }
+    // Tails in her way are splatted (credit to rescuer); safe players get a gentle bump.
+    for(const v of this.touched(m.x,m.y,DUCK.bodyR,ownerAlive?m.p:null)){
+      if(!this.safe(v))this.splat(v,ownerAlive?m.p:null,'mum');
+      else this.nudge(v,m.x,m.y,m.dir);
+    }
+    for(const v of this.alive){
+      if(v!==m.p&&this.safe(v)&&Math.hypot(v.x-m.x,v.y-m.y)<DUCK.bodyR+1.1)this.nudge(v,m.x,m.y,m.dir);
+    }
+    // Bumping into the Slop King knocks him onto his bottom dizzy for 5 seconds.
+    const {king}=this;
+    if(king&&!(king.dizzy>this.time)&&Math.hypot(king.x-m.x,king.y-m.y)<DUCK.bodyR+KING.r){
+      const rx=-uy,ry=ux,side=(king.x-m.x)*rx+(king.y-m.y)*ry>=0?1:-1;
+      king.x+=rx*side*2.8;king.y+=ry*side*2.8;
+      const kd=Math.hypot(king.x-MID,king.y-MID);
+      if(kd>RADIUS-4){king.x=MID+(king.x-MID)/kd*(RADIUS-4);king.y=MID+(king.y-MID)/kd*(RADIUS-4);}
+      king.dizzy=this.time+DUCK.dizzy;
+      this.emit('kingdizzy',Math.round(king.x*10)/10,Math.round(king.y*10)/10,king.dizzy);
+    }
+  }
   // Only a loop starts the clock. The King has no seat, and a departure
   // without a living killer leaves the crown off the board until he returns.
   passCrown(from,to){
@@ -360,10 +513,11 @@ export class World{
     if(!king){
       if(this.time<this.kingAt)return;
       const [x,y]=this.home();
-      this.king={x,y,dir:0,goal:null,until:0};
+      this.king={x,y,dir:0,goal:null,until:0,dizzy:0};
       if(this.crown)this.passCrown(this.crown,this.king);
       return this.emit('kingin');
     }
+    if(king.dizzy>this.time)return;
     if(!king.goal||king.until<this.time||Math.hypot(king.goal[0]-king.x,king.goal[1]-king.y)<2){
       let goal=this.spot(8);
       for(let i=0;i<12&&this.owner[at(...goal)];i++){

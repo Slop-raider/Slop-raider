@@ -210,7 +210,8 @@ function finish(end){
   island.me=null;island.you=0;
   ui.record=end.top>ui.best;
   if(ui.record){ui.best=end.top;save(bestKey,ui.best);}
-  Object.assign(ui,{mode:'over',end,endAt:ui.t,stick:null,hint:'',danger:0,nemesis:end.id||0,foeName:end.by,cause:(causes[end.how]||causes.cut)(end.by||'Somebody')});
+  Object.assign(ui,{mode:'over',end,endAt:ui.t,stick:null,hint:'',danger:0,nemesis:end.id||0,foeName:end.by,
+    cause:end.how==='mum'&&!end.by?causes.mum(''):(causes[end.how]||causes.cut)(end.by||'Somebody')});
   if(end.crowned&&end.by)ui.cause+=' and stole your crown!';
   if(last)ui.look=[last.x,last.y];
   ui.eye=0;
@@ -238,6 +239,12 @@ function event(type,a,what){
         if(id===you)view.say(x,y,'+'+Math.max(.1,n/LAND*100).toFixed(1)+'%',COLORS[id].light,.85);
         return;
       }
+      // Giant mum's webbed footprints become land in your colour.
+      if(loop===3){
+        const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+1.5;
+        if(id===you||loud(x,y))view.flash(cells,COLORS[id]);
+        return;
+      }
       if(id!==you&&!loud(p.x,p.y))return;
       const n=view.flash(cells,COLORS[id]);
       if(id!==you)return;
@@ -254,9 +261,9 @@ function event(type,a,what){
       view.splash(what.x,what.y,COLORS[id].main,26,1.2);
       if(by===you&&you){
         const revenge=id===ui.nemesis&&what.name===ui.foeName;
-        view.say(what.x,what.y,how==='loop'?'SWALLOWED!':'SPLAT!',YELLOW,1.5);
+        view.say(what.x,what.y,how==='loop'?'SWALLOWED!':how==='mum'?'STOMPED!':'SPLAT!',YELLOW,1.5);
         if(island.crown===id)notify((revenge?'REVENGE! ':'')+'CROWN STOLEN! +'+KING.bounty+' BONUS COINS',YELLOW,3);
-        else notify(revenge?'REVENGE! '+what.name+' IS GONE. +25 COINS':'YOU '+(how==='cut'?'SPLATTED ':'SWALLOWED ')+what.name+'! +10 COINS',YELLOW);
+        else notify(revenge?'REVENGE! '+what.name+' IS GONE. +25 COINS':how==='mum'?'MUM STOMPED '+what.name+'! +10 COINS':'YOU '+(how==='cut'?'SPLATTED ':'SWALLOWED ')+what.name+'! +10 COINS',YELLOW);
         if(revenge){ui.wallet+=25;keep();}
         view.shake=.8;play.splat();play.kill();buzz(60);
         dared('cut');if(how==='loop')dared('loop');
@@ -318,6 +325,53 @@ function event(type,a,what){
       view.sink(...a);
       if(ui.mode==='play'){if(loud(...a))view.say(...a,'BURP...',PAPER,1.1);play.burp(.35+.65*loud(...a));notify('NOBODY LOOPED THE VOLCANO. BURP...');}
       return;
+    case 'duck':
+      if(ui.mode==='play'){
+        play.peep(.4+.6*loud(a[0],a[1]));
+        notify('A LOST DUCKLING! LOOP IT!',YELLOW,3.5);
+      }
+      return;
+    case 'mum':{
+      const [id,x0,y0]=a,mine=id===you&&you,far=loud(x0,y0);
+      view.splash(x0,y0,'#fff4b8',22,1.3);
+      view.say(x0,y0,'QUACK!',YELLOW,2);
+      if(ui.mode!=='play')return;
+      view.shake=Math.max(view.shake,mine?1:.45+.55*far);
+      play.bigQuack(mine?1:.45+.55*far);
+      if(mine){notify('MUM IS HERE! STOMP TIME!',YELLOW,3.5);buzz([50,40,80]);}
+      else notify(name(id)+' FOUND THE DUCKLING! WATCH OUT!',COLORS[id]?.light||YELLOW,3);
+      return;
+    }
+    case 'foot':{
+      const [id,fx,fy,dir,side]=a;
+      view.footprint(fx,fy,dir/100,side,id);
+      const far=loud(fx,fy);
+      if(far>.05){
+        if(ui.mode==='play')play.stomp(far);
+        view.shake=Math.max(view.shake,.18*far);
+        if(id&&COLORS[id])view.splash(fx,fy,COLORS[id].main,6,.6);
+      }
+      return;
+    }
+    case 'bump':{
+      const [id,bx,by]=a;
+      view.splash(bx,by,'#a8f0ff',8,.7);
+      if(id===you&&you){view.say(bx,by,'BOOP!','#a8f0ff',1.1);play.clang();}
+      else if(ui.mode==='play'&&loud(bx,by)>.15)play.clang();
+      return;
+    }
+    case 'kingdizzy':{
+      const [kx,ky]=a;
+      view.splash(kx,ky,YELLOW,24,1.2);
+      view.say(kx,ky,'DIZZY!',YELLOW,1.5);
+      if(ui.mode==='play'){
+        const far=.4+.6*loud(kx,ky);
+        play.bonk(far);
+        view.shake=Math.max(view.shake,.4*far);
+        notify('THE SLOP KING IS DIZZY! LOOP HIM NOW!',YELLOW,3.5);
+      }
+      return;
+    }
     case 'kingin':
       if(you){
         notify(view.flight?'THE KING CALLED HIS CROWN BACK!':'LOOP THE SLOP KING TO STEAL HIS CROWN!',YELLOW);
@@ -505,8 +559,15 @@ function watchOut(me){
   };
   ui.danger=0;
   if(me.flags&1&&!(me.flags&12)){
-    if(island.king&&close(island.king))ui.danger=1;
-    else for(const p of island.players.values())if(p!==me&&close(p)){ui.danger=1;break;}
+    if(island.king&&!(island.king.dizzy>island.n)&&close(island.king))ui.danger=1;
+    else if(island.mum&&island.mum.id!==me.id&&island.n<island.mum.atBeach){
+      const m=island.mum,ux=Math.cos(m.dir),uy=Math.sin(m.dir),ahead=Math.hypot(m.ex-m.x0,m.ey-m.y0);
+      for(let i=0;i<me.points.length;i+=2){
+        const px=me.points[i][0]-m.x0,py=me.points[i][1]-m.y0,proj=px*ux+py*uy;
+        if(proj>-4&&proj<ahead+2&&Math.abs(px*-uy+py*ux)<5.2){ui.danger=1;break;}
+      }
+    }
+    if(!ui.danger)for(const p of island.players.values())if(p!==me&&close(p)){ui.danger=1;break;}
   }
   if(ui.danger&&ui.t>alarmAt){alarmAt=ui.t+.7;play.alarm();}
 }

@@ -7,7 +7,7 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,volcano:null,you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,volcano:null,duck:null,mum:null,you:m.you,best:m.best||[]});
     for(const [id,...list] of m.land)this.paint(id,list);
     for(const [id,name,bot,hat,x,y,dir,trip,flags,points] of m.p){
       const p=this.add(id,name,bot,hat);
@@ -19,6 +19,8 @@ export class Island{
     this.royal(m.k);
     this.crown=m.crown||0;this.kingAt=m.kingAt;
     if(m.v)this.smoke(...m.v);
+    if(m.d)this.lostDuck(...m.d);
+    if(m.m)this.giantMum(...m.m);
     this.dirty=new Set(Array.from({length:32},(_,i)=>i+1));
     if(m.t!=='sync'){this.seq=0;this.pending=[];this.unsent=[];this.run={c:0,k:0};}
     const p=this.players.get(m.you);
@@ -40,12 +42,17 @@ export class Island{
   royal(k){
     if(!k){this.king=null;return;}
     this.king??={past:[]};
-    const [x,y,dir]=k.map(n=>n/100);
-    Object.assign(this.king,{x,y,dir});
+    const [x,y,dir]=k.slice(0,3).map(n=>n/100);
+    Object.assign(this.king,{x,y,dir,dizzy:k[3]||0});
     this.king.past.push([this.n,x,y,dir]);
     if(this.king.past.length>12)this.king.past.shift();
   }
   smoke(x,y,up,until){this.volcano={x,y,up,until};}
+  lostDuck(x,y,until){this.duck={x,y,until};}
+  giantMum(id,x0,y0,ex,ey,dir,go,atBeach,until,dx,dy){
+    this.duck=null;
+    this.mum={id,x0,y0,ex,ey,dir:dir/100,go,atBeach,until,dx,dy};
+  }
   paint(id,list){
     this.ver++;
     for(let i=0;i<list.length;i+=2)for(let c=list[i],end=c+list[i+1];c<end;c++){
@@ -66,6 +73,7 @@ export class Island{
       if(p)this.move(p,m.p[i+1]/100,m.p[i+2]/100,m.p[i+3]/100,m.p[i+4],m.p[i+5]);
     }
     this.royal(m.k);
+    if(this.mum&&this.n>this.mum.until+12)this.mum=null;
     if(Math.abs(this.n-LAG-this.show)>10)this.show=this.n-LAG;
   }
   hear([type,...a]){
@@ -90,6 +98,10 @@ export class Island{
       case 'loot':what=this.items.get(id);this.items.delete(id);break;
       case 'smoke':this.smoke(...a);break;
       case 'erupt':case 'burp':this.volcano=null;break;
+      case 'duck':this.lostDuck(...a);break;
+      case 'duckbye':this.duck=null;break;
+      case 'mum':this.giantMum(...a);break;
+      case 'kingdizzy':if(this.king)this.king.dizzy=a[2];break;
       case 'king':what=this.king&&{...this.king};break;
       case 'crown':
         this.crown=id;

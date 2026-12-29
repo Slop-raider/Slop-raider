@@ -1,6 +1,7 @@
 // The parade is local to the player. Its only map is the polyline already drawn on screen.
-import {N} from './world.mjs';
-import {INK,PAPER,YELLOW,disc,poly,slab,star} from './look.mjs';
+// Also draws the lost duckling, giant mum, and her big webbed footprints as ready-made pictures.
+import {N,DUCK} from './world.mjs';
+import {COLORS,INK,PAPER,YELLOW,disc,poly,slab,star} from './look.mjs';
 import {stamp} from './stamp.mjs';
 import {play} from './sound.mjs';
 
@@ -8,13 +9,14 @@ const clamp=x=>Math.min(1,Math.max(0,x)),arc=x=>4*x*(1-x);
 const BILL='#ff8123',DOWN='#ffe44c';
 
 // A 32-unit duck, centred on its tummy and facing right.
-export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=false,open=false,bow=0}){
+export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=false,open=false,bow=0,salute=false}){
   c.save();
   c.scale(size*face/32,size/32);
-  c.rotate(tilt+step*.1);
+  c.rotate(salute?0:tilt+step*.1);
   c.lineCap=c.lineJoin='round';
   for(const s of [-1,1]){
-    const x=-1+s*(4.5+step*2),y=14.5-Math.max(0,step*s)*3;
+    const st=salute?0:step;
+    const x=-1+s*(4.5+st*2),y=14.5-Math.max(0,st*s)*3;
     disc(c,x,y,4.4,3.2,INK);disc(c,x,y,2.7,1.7,BILL);
   }
   if(bow){
@@ -30,9 +32,16 @@ export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=
   c.fillStyle=DOWN;c.fill();
   c.beginPath();c.moveTo(-13,3);c.quadraticCurveTo(-3,12,8,3);
   c.bezierCurveTo(9,13,-10,16,-13,3);c.fillStyle='#ffb126';c.fill();
-  c.save();c.translate(-4,4);c.rotate(cheer?1.1+step*.5:step*.26);
-  disc(c,-2,0,6,3.8,'#df861d');disc(c,-2,-1,5.7,3.4,YELLOW);
-  disc(c,-4,-2,2.4,.95,'#fff6a4');c.restore();
+  if(salute){
+    // Little wing raised crisply to the brow in a proud salute!
+    c.save();c.translate(3,-5);c.rotate(-1.05);
+    disc(c,1,0,6.2,3.4,INK);disc(c,1,0,4.8,2.3,YELLOW);
+    disc(c,2,-.6,2,.8,'#fff6a4');c.restore();
+  }else{
+    c.save();c.translate(-4,4);c.rotate(cheer?1.1+step*.5:step*.26);
+    disc(c,-2,0,6,3.8,'#df861d');disc(c,-2,-1,5.7,3.4,YELLOW);
+    disc(c,-4,-2,2.4,.95,'#fff6a4');c.restore();
+  }
 
   if(open||cheer){
     disc(c,11,-1,5.3,4,INK);disc(c,11,0,3.6,1.9,BILL);
@@ -49,7 +58,7 @@ export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=
     if(huff){c.lineWidth=2;c.beginPath();c.moveTo(0,-10);c.lineTo(5,-7);c.stroke();}
   }
   if(bucket){
-    c.save();c.translate(1,-11);c.rotate(.19+step*.09);
+    c.save();c.translate(1,-11);c.rotate(.19+(salute?0:step*.09));
     poly(c,INK,-10,1,-7,-10,6,-10,9,1);
     poly(c,'#2699cb',-7,-1,-5.5,-8,4.5,-8,6.5,-1);
     slab(c,-4.5,-7,3,5,1,'#93f5f2');
@@ -67,10 +76,160 @@ export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=
 const STEPS=4;
 export function waddle(c,o,scale){
   if(o.huff||o.bow)return duck(c,o);
-  const {size,face=1,step=0,bucket=false,open=false,cheer=false,tilt=0}=o,n=Math.round(step*STEPS);
-  c.save();c.scale(size*face,size);c.rotate(tilt);
-  stamp(c,'duck'+n+(bucket?'b':'')+(cheer?'c':open?'o':''),scale,-.75,-.85,1.5,1.5,g=>duck(g,{size:1,step:n/STEPS,bucket,open,cheer}));
+  const {size,face=1,step=0,bucket=false,open=false,cheer=false,salute=false,tilt=0}=o,n=salute?0:Math.round(step*STEPS);
+  c.save();c.scale(size*face,size);c.rotate(salute?0:tilt);
+  stamp(c,'duck'+n+(bucket?'b':'')+(salute?'s':cheer?'c':open?'o':''),scale,-.75,-.85,1.5,1.5,g=>duck(g,{size:1,step:n/STEPS,bucket,open,cheer,salute}));
   c.restore();
+}
+
+// Giant mother duck (as big as a house!), drawn in a 64-unit box normalised to 1 unit.
+function mumArt(c,{pose='walk',step=0,rider=false}){
+  c.save();
+  c.scale(1/64,1/64);
+  c.lineCap=c.lineJoin='round';
+  const quack=pose==='quack',wink=pose==='wink',dive=pose==='dive';
+  // Giant orange webbed feet.
+  for(const s of [-1,1]){
+    const lift=dive?-10:quack?0:Math.max(0,step*s)*9;
+    const fx=dive?-28+s*4:-3+s*(11+step*6),fy=dive?16+s*4:33-lift;
+    c.save();c.translate(fx,fy);c.rotate(dive?.9:s*step*.18);
+    poly(c,INK,-11,-4,13,-9,16,0,13,9,-11,4);
+    poly(c,BILL,-8,-2,10,-6,12,0,10,6,-8,2);
+    c.restore();
+  }
+  // Plump mother-duck body with upturned tail and warm golden feathers.
+  c.beginPath();c.moveTo(-14,-6);
+  c.bezierCurveTo(-20,-39,24,-42,25,-12);
+  c.quadraticCurveTo(26,-1,19,5);
+  c.bezierCurveTo(27,30,-19,38,-31,14);
+  c.lineTo(-37,-1);c.quadraticCurveTo(-27,5,-14,-6);
+  c.closePath();
+  c.lineWidth=7;c.strokeStyle=INK;c.stroke();
+  c.fillStyle='#ffe860';c.fill();
+  // Warm golden belly shadow & creamy fluffy chest sheen.
+  c.beginPath();c.moveTo(-30,8);c.quadraticCurveTo(-7,27,18,8);
+  c.bezierCurveTo(21,29,-22,35,-30,8);c.fillStyle='#f6ac27';c.fill();
+  disc(c,8,-18,11,9,'#fff6be');
+  // Cute triple feather tuft on top of her head.
+  c.save();c.translate(-1,-34);
+  for(const [a,rx,ry] of [[-.55,5,9],[0,5.5,11],[.5,4.5,8]]){
+    c.save();c.rotate(a);disc(c,0,-4,rx+2.5,ry+2.5,INK);disc(c,0,-4,rx,ry,'#ffe860');c.restore();
+  }
+  c.restore();
+  // Expressive side wing.
+  c.save();c.translate(-9,8);c.rotate(quack?-.85:dive?-.55:wink?-.35:step*.28);
+  disc(c,-4,0,15.5,9.5,INK);disc(c,-4,0,13,7.5,'#e8921e');
+  disc(c,-4,-1.8,12.5,6.8,YELLOW);disc(c,-9,-4,5,2,'#fff7c0');
+  c.restore();
+  // Big grateful orange bill (wide open on QUACK!).
+  if(quack){
+    disc(c,27,-1,13,9.5,INK);disc(c,27,0,9.5,5.5,'#ff5978');
+    disc(c,29,-9.5,14,7.5,INK);disc(c,29,-9.5,10.5,4.2,BILL);
+  }else{
+    disc(c,27,-6,13.5,8,INK);disc(c,27,-6,10,4.6,BILL);
+    c.lineWidth=2.5;c.strokeStyle=INK;c.beginPath();c.moveTo(20,-5);c.quadraticCurveTo(27,-2,34,-6);c.stroke();
+  }
+  // Rosy cheek.
+  disc(c,2,-5,6,3.4,'#ff9473');
+  // Eye + cute lashes, or a big playful WINK!
+  if(wink){
+    c.lineWidth=4.2;c.strokeStyle=INK;c.beginPath();c.moveTo(4,-14);c.quadraticCurveTo(10,-21,16,-14);c.stroke();
+    c.lineWidth=2.8;c.beginPath();c.moveTo(2,-16);c.lineTo(0,-19);c.moveTo(16,-15);c.lineTo(19,-18);c.stroke();
+  }else{
+    disc(c,9,-15,5.5,6.4,INK);disc(c,10.5,-17.5,2.1,2.2,PAPER);
+    c.lineWidth=2.6;c.strokeStyle=INK;c.beginPath();c.moveTo(4,-20);c.lineTo(1,-23);c.moveTo(8,-21.5);c.lineTo(7,-25);c.stroke();
+  }
+  // Rescued duckling tucked safely on her back/head!
+  if(rider){
+    c.save();c.translate(-6,-37);
+    duck(c,{size:20,face:1,cheer:wink,open:dive});
+    c.restore();
+  }
+  c.restore();
+}
+// Giant mum drawn via cached ready-made pictures (at most ~8 stamps total).
+export function giantMum(c,{size=8,face=1,pose='walk',step=0,tilt=0,rider=false},scale){
+  const n=pose==='walk'?Math.round(step*2):0;
+  const key='mum_'+(pose==='walk'?'w'+n:pose)+(rider?'r':'');
+  c.save();c.scale(size*face,size);c.rotate(tilt);
+  stamp(c,key,Math.min(200,scale*size),-1.05,-1.05,2.1,1.9,g=>mumArt(g,{pose,step:n/2,rider}));
+  c.restore();
+}
+
+// Big webbed duck footprint pointing along +x, cached per colour as a ready-made picture.
+function footArt(c,color){
+  const rim=color?color.deep:'#9d7b47',mid=color?color.dark:'#c7a974',hi=color?color.light:'#fff3cf';
+  const shape=(pad,fill)=>{
+    c.fillStyle=fill;c.beginPath();
+    // Rounded heel back to left, three splayed webbed toes to the right.
+    c.moveTo(-1.7-pad,0);
+    c.quadraticCurveTo(-1.5-pad,-.85-pad,-.3,-.65-pad);
+    // Top splayed toe
+    c.quadraticCurveTo(.8,-1.8-pad,1.8+pad,-1.65-pad);
+    c.quadraticCurveTo(2.3+pad,-1.2,1.35,-.62);
+    // Concave web to middle toe
+    c.quadraticCurveTo(1.75,-.55,2.45+pad,-.35-pad*.5);
+    c.quadraticCurveTo(2.95+pad,0,2.45+pad,.35+pad*.5);
+    // Concave web to bottom splayed toe
+    c.quadraticCurveTo(1.75,.55,1.35,.62);
+    c.quadraticCurveTo(2.3+pad,1.2,1.8+pad,1.65+pad);
+    c.quadraticCurveTo(.8,1.8+pad,-.3,.65+pad);
+    c.quadraticCurveTo(-1.5-pad,.85+pad,-1.7-pad,0);
+    c.closePath();c.fill();
+  };
+  shape(.22,INK);
+  shape(0,rim);
+  c.save();c.scale(.86,.86);shape(0,mid);c.restore();
+  // Toe highlight ribs.
+  c.strokeStyle=hi;c.lineWidth=.22;c.lineCap='round';c.beginPath();
+  c.moveTo(-.6,0);c.lineTo(2.0,0);
+  c.moveTo(-.4,-.25);c.lineTo(1.45,-1.25);
+  c.moveTo(-.4,.25);c.lineTo(1.45,1.25);
+  c.stroke();
+}
+export function webbedFoot(c,colorId,dir,side,scale){
+  c.save();c.rotate(dir);c.scale(1,side);
+  stamp(c,'foot'+colorId,scale,-2.2,-2.2,5.5,4.4,g=>footArt(g,COLORS[colorId]));
+  c.restore();
+}
+
+// Smooth client-side state for giant mum & her rescued duckling at sub-tick `now`.
+export function mumState(m,now){
+  if(!m||now>=m.until)return null;
+  const face=Math.cos(m.dir)>=0?1:-1;
+  if(now<m.go){
+    const u=clamp(1-(m.go-now)/DUCK.warn);
+    // Rescued duckling begins hopping excitedly toward the beach.
+    const du=u*.22;
+    return {x:m.x0,y:m.y0,phase:'warn',u,dir:m.dir,face,pose:'quack',step:0,hop:arc(Math.min(1,u*2.4))*1.8,tilt:0,rider:false,
+      duckX:m.dx+(m.ex-m.dx)*du,duckY:m.dy+(m.ey-m.dy)*du,duckZ:Math.abs(Math.sin(now*.5))*.8};
+  }
+  if(now<m.atBeach){
+    const u=clamp((now-m.go)/Math.max(1,m.atBeach-m.go));
+    const x=m.x0+(m.ex-m.x0)*u,y=m.y0+(m.ey-m.y0)*u;
+    const dist=Math.hypot(m.ex-m.x0,m.ey-m.y0);
+    const phase=u*dist/DUCK.stride*Math.PI;
+    const step=Math.sin(phase);
+    // Little duckling scurries ahead to wait at the beach.
+    const du=clamp(.22+u*1.35);
+    return {x,y,phase:'walk',u,dir:m.dir,face,pose:'walk',step,hop:Math.abs(step)*.55,tilt:step*.08,rider:false,
+      duckX:m.dx+(m.ex-m.dx)*du,duckY:m.dy+(m.ey-m.dy)*du,duckZ:Math.abs(Math.sin(now*.65))*.7};
+  }
+  const u=clamp((now-m.atBeach)/Math.max(1,m.until-m.atBeach));
+  if(u<.25){
+    // Scoops up her duckling at the beach!
+    const s=u/.25;
+    return {x:m.ex,y:m.ey,phase:'dive',sub:'scoop',u,dir:m.dir,face,pose:'walk',step:0,hop:0,tilt:-.12*arc(s),rider:s>.75,
+      duckX:m.ex+(1-s)*Math.cos(m.dir)*2.2,duckY:m.ey+(1-s)*Math.sin(m.dir)*2.2,duckZ:s*5.2+arc(s)*1.6};
+  }
+  if(u<.6){
+    // Proudly gives you a wink with her duckling safely aboard!
+    return {x:m.ex,y:m.ey,phase:'dive',sub:'wink',u,dir:m.dir,face,pose:'wink',step:0,hop:0,tilt:0,rider:true};
+  }
+  // Leaps off the beach and dives into the sea!
+  const d=(u-.6)/.4,leap=d*7.5;
+  return {x:m.ex+Math.cos(m.dir)*leap,y:m.ey+Math.sin(m.dir)*leap,phase:'dive',sub:'plunge',u,plunge:d,dir:m.dir,face,
+    pose:'dive',step:0,hop:arc(Math.min(1,d*1.45))*4.2-Math.max(0,d-.55)*6,tilt:.55*face*d,rider:true};
 }
 
 // Walk backwards once, stopping after the eighth place even on very long trips.
@@ -110,7 +269,7 @@ function landing({x,y},runs){
 
 export class Parade{
   birds=[];divers=[];
-  follow(path,p,t,dt,tilt,calm,room){
+  follow(path,p,t,dt,tilt,calm,room,mum=null){
     if(!path){this.birds=[];this.trip=null;return;}
     if(this.trip!==p.trip){
       this.trip=p.trip;this.start=t;this.birds=[];
@@ -129,8 +288,10 @@ export class Parade{
       const offset=this.side*(1.18+step*.075);
       const ax=x+dy*offset-dx*lag,ay=y-(dx*offset+dy*lag)/tilt;
       const ease=Math.min(1,dt*22);
-      return {x:old?old.x+(ax-old.x)*ease:ax,y:old?old.y+(ay-old.y)*ease:ay,
-        face:Math.abs(dx)<.1?(old?.face??this.side):Math.sign(dx),born,bucket,step,trip};
+      const bx=old?old.x+(ax-old.x)*ease:ax,by=old?old.y+(ay-old.y)*ease:ay;
+      const salute=!!(mum&&mum.phase==='walk'&&Math.hypot(mum.x-bx,mum.y-by)<22);
+      const face=salute?(Math.sign(mum.x-bx)||old?.face||this.side):(Math.abs(dx)<.1?(old?.face??this.side):Math.sign(dx));
+      return {x:bx,y:by,face,born,bucket,step:salute?0:step,trip:salute?0:trip,salute};
     });
   }
   close(cells,t,sovereign){

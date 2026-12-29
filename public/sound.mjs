@@ -107,6 +107,27 @@ export const play={
   erupt(far=1){crunch(900,.9,.6*far);crunch(190,1.1,.6*far,.04);tone(170,34,.9,0,'sawtooth',.2*far);for(let i=0;i<6;i++)tone(500+i*90,1100+i*120,.22,.1+i*.09,'sine',.05*far);},
   burp(far=1){tone(150,62,.42,0,'sawtooth',.16*far);tone(110,48,.3,.1,'square',.05*far);tone(330,196,.6,.55,'triangle',.08*far);},
   drip(far=1){if(far<.05)return;crunch(800,.12,.2*far);tone(210,70,.14,0,'sine',.16*far);},
+  // The lost duckling and its giant grateful mum.
+  peep(far=1){if(far<.05)return;tone(1280,1720,.08,0,'sine',.1*far);tone(1420,1880,.09,.12,'sine',.11*far);},
+  bigQuack(far=1){
+    if(!audio||mute||far<.05)return;
+    const at=audio.currentTime,voice=audio.createOscillator(),bill=audio.createBiquadFilter();
+    voice.type='sawtooth';
+    voice.frequency.setValueAtTime(145,at);
+    voice.frequency.exponentialRampToValueAtTime(220,at+.06);
+    voice.frequency.exponentialRampToValueAtTime(112,at+.42);
+    bill.type='bandpass';bill.Q.value=2.4;
+    bill.frequency.setValueAtTime(640,at);
+    bill.frequency.exponentialRampToValueAtTime(340,at+.42);
+    const gain=fade(.34*far,at+.18,.26);
+    gain.gain.setValueAtTime(.0001,at);gain.gain.linearRampToValueAtTime(.34*far,at+.03);
+    voice.connect(bill);bill.connect(gain);voice.start(at);voice.stop(at+.45);
+    tone(95,38,.36,0,'sine',.36*far);crunch(260,.34,.38*far);
+  },
+  stomp(far=1){if(far<.05)return;tone(115,44,.16,0,'sine',.24*far);crunch(340,.14,.22*far);},
+  bonk(far=1){if(far<.05)return;tone(420,130,.18,0,'triangle',.22*far);tone(660,520,.14,.12,'sine',.1*far);tone(540,760,.16,.24,'sine',.1*far);},
+  wink(far=1){if(far<.05)return;tone(988,1319,.08,0,'sine',.1*far);tone(1568,2093,.16,.07,'triangle',.1*far);},
+  bigSplash(far=1){if(far<.05)return;crunch(1100,.65,.48*far);crunch(420,.8,.42*far,.08);tone(240,65,.45,0,'sine',.26*far);},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}
 };

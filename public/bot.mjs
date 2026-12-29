@@ -31,14 +31,23 @@ function threat(w,p){
     for(let i=0;i<p.points.length;i+=3)most=Math.min(most,(Math.hypot(q.x-p.points[i][0],q.y-p.points[i][1])-1)*pace);
   };
   for(const q of w.players.values())if(q!==p)see(q,1);
-  if(w.king)see({x:w.king.x,y:w.king.y},1.6);
+  if(w.king&&!(w.king.dizzy>w.time))see({x:w.king.x,y:w.king.y},1.6);
+  // Dodge giant mum's path when her dotted line warns or she is stomping across.
+  const m=w.mum;
+  if(m&&w.time<m.atBeach&&m.p!==p){
+    const ux=Math.cos(m.dir),uy=Math.sin(m.dir),ahead=Math.hypot(m.ex-m.x,m.ey-m.y);
+    for(let i=0;i<p.points.length;i+=3){
+      const px=p.points[i][0]-m.x,py=p.points[i][1]-m.y,proj=px*ux+py*uy;
+      if(proj>-4&&proj<ahead+2&&Math.abs(px*-uy+py*ux)<5.5)most=Math.min(most,Math.max(0,proj*.35));
+    }
+  }
   return most;
 }
 const inside=c=>{const d=Math.hypot(c[0]-MID,c[1]-MID);return d>RADIUS-1?[MID+(c[0]-MID)/d*(RADIUS-1),MID+(c[1]-MID)/d*(RADIUS-1)]:c;};
-// Around the volcano. Bots wait until it is up, so people who saw the smoke have a head start.
+// Around the volcano or lost duckling. Bots wait a moment so people get a head start.
 function rush(w,p,m){
-  const v=w.volcano;
-  if(!v||v.up>w.time||w.random()>.5||far(p,[v.x,v.y])>m.greed*2.5)return null;
+  const v=w.volcano&&w.volcano.up<=w.time?w.volcano:w.duck&&w.time-w.duck.born>3*HZ?w.duck:null;
+  if(!v||w.random()>.5||far(p,[v.x,v.y])>m.greed*2.5)return null;
   const a=Math.atan2(v.y-p.y,v.x-p.x),side=w.random()<.5?1:-1,r=4.5;
   return [side,0,-side].map(s=>a+s*Math.PI/2).map(b=>inside([v.x+Math.cos(b)*r,v.y+Math.sin(b)*r]));
 }
@@ -64,8 +73,8 @@ function plan(w,p,m){
     const mx=x+Math.cos(a)*deep*.5-Math.sin(a)*wide*.5,my=y+Math.sin(a)*deep*.5+Math.cos(a)*wide*.5;
     for(const it of w.items.values())if(Math.abs(it.x-mx)<deep*.5&&Math.abs(it.y-my)<deep*.5)score+=it.kind===CHEST?5:it.kind===COIN?.7:1.5;
     for(const q of w.players.values())if(q!==p){const d=Math.hypot(q.x-mx,q.y-my);if(d<18)score-=(18-d)*m.wary*.6;}
-    // A bubble gives a bot time to risk a loop around the King.
-    if(w.king&&Math.hypot(w.king.x-mx,w.king.y-my)<9)score+=p.bubble>w.time+4*HZ?12:-8*m.wary;
+    // A bubble or a dizzy King gives a bot time to risk a loop around him.
+    if(w.king&&Math.hypot(w.king.x-mx,w.king.y-my)<9)score+=p.bubble>w.time+4*HZ||w.king.dizzy>w.time?14:-8*m.wary;
     if(score>most){most=score;best=way;}
   }
   return best;
@@ -75,7 +84,7 @@ export function steer(w,p,m=p.mind){
   m.next=w.time+4+Math.floor(w.random()*3);
   let goal;
   // Somebody else was faster.
-  if(m.rush&&m.rush!==w.volcano){m.rush=null;m.plan=null;}
+  if(m.rush&&m.rush!==w.volcano&&m.rush!==w.duck){m.rush=null;m.plan=null;}
   if(p.out){
     const home=nearestHome(w,p),danger=threat(w,p);
     // Home before anybody gets to the tail, if it pays attention.
@@ -100,7 +109,7 @@ export function steer(w,p,m=p.mind){
   if(!goal){
     if(!p.out&&!m.plan){
       m.plan=rush(w,p,m);
-      m.rush=m.plan&&w.volcano;
+      m.rush=m.plan&&(w.volcano||w.duck);
       m.plan||=plan(w,p,m);
     }
     if(m.plan?.length&&far(p,m.plan[0])<1.6)m.plan.shift();

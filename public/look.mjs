@@ -182,16 +182,23 @@ function pupils(c){
     disc(c,x-.04,-.06,.045,.05,'#ffffff');
   }
 }
-function face(c,blink,open,dead,king,royal){
+function face(c,blink,open,dead,king,royal,dizzy=false){
   for(const x of [-.31,.31]){
     if(dead){
       c.lineWidth=.13;c.lineCap='round';c.strokeStyle=INK;c.beginPath();c.moveTo(x-.15,-.15);c.lineTo(x+.15,.15);c.moveTo(x+.15,-.15);c.lineTo(x-.15,.15);c.stroke();
+    }else if(dizzy){
+      const r=x<0?.33:.25;
+      disc(c,x,0,r,r,INK);disc(c,x,0,r-.06,r-.06,'#ffffff');
+      disc(c,x,0,r*.55,r*.55,INK);disc(c,x,0,r*.3,r*.3,'#ffffff');
+      disc(c,x,0,.07,.07,INK);
     }else{
       disc(c,x,0,.29,blink?.06:.33,INK);
       if(!blink)disc(c,x,0,.23,.27,'#ffffff');
     }
   }
-  if(king){
+  if(dizzy){
+    disc(c,0,.48,.22,.22,INK);disc(c,0,.51,.12,.12,'#ff84a4');
+  }else if(king){
     disc(c,-.16,.43,.22,.1,INK);disc(c,.16,.43,.22,.1,INK);
     if(!royal){disc(c,0,.56,.18,.17,'#ff84a4');disc(c,0,.56,.11,.1,INK);}
   }else if(open){disc(c,0,.45,.2,.15,INK);disc(c,0,.51,.11,.07,'#ff7d8c');}
@@ -200,7 +207,7 @@ function face(c,blink,open,dead,king,royal){
 
 // One crown, the same size on the little blob as on the big King.
 export const ROYAL_SCALE=1.9;
-export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,royal=king,hatHeight=royal?.16:1,mood='',scale=0}){
+export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,royal=king,dizzy=false,hatHeight=royal?.16:1,mood='',scale=0}){
   const w=Math.sin(t*11)*.055*go,sx=1+w,top=-1.62*(1-w),lean=Math.cos(dir)*.16*go;
   const body=(g,fill)=>{
     c.fillStyle=fill;c.beginPath();
@@ -217,13 +224,13 @@ export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,royal
   c.save();c.translate(-.46+lean*.5,-1.04);c.rotate(-.5);disc(c,0,0,.15,.3,color.light);c.restore();
   disc(c,-.66,-.55,.09,.12,color.light);
   const ex=Math.cos(dir)*.3+lean*.5,ey=-.8+Math.sin(dir)*.2,px=Math.cos(dir)*.1,py=Math.sin(dir)*.1;
-  const blink=mood!=='dead'&&(t+(hat||0)*.7)%3.4<.12;
+  const blink=!dizzy&&mood!=='dead'&&(t+(hat||0)*.7)%3.4<.12;
   c.save();c.translate(ex,ey);
   const open=mood==='yum'||mood==='brave';
   if(scale&&!king&&mood!=='dead'){
     stamp(c,'face'+(open?'open':'smile')+(blink?'blink':''),scale,-.64,-.36,1.28,1,g=>face(g,blink,open,false));
-  }else face(c,blink,open,mood==='dead',king,royal);
-  if(!blink&&mood!=='dead'){
+  }else face(c,blink,open,mood==='dead',king,royal,dizzy);
+  if(!blink&&!dizzy&&mood!=='dead'){
     c.save();c.translate(px,py);
     if(scale)stamp(c,'pupils',scale,-.47,-.17,.94,.34,pupils);
     else pupils(c);

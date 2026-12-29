@@ -2,7 +2,7 @@
 import {N,MID,RADIUS,KING,GOLD,SLIME} from './world.mjs';
 import {Ground,TILT,THICK,shore} from './ground.mjs';
 import {turn} from './stamp.mjs';
-import {Parade} from './ducks.mjs';
+import {Parade,waddle,giantMum,webbedFoot,mumState} from './ducks.mjs';
 import {Preview} from './preview.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,disc,poly,slab,outline,blob,thing,coronet,star,text,setGlass,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
 import {play} from './sound.mjs';
@@ -54,9 +54,13 @@ export class View{
   ground=new Ground();
   // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
   dust=1;seen=0;era=0;
-  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
-  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];if(x!==undefined){this.x=x;this.y=y;}}
+  footprint(x,y,dir,side,colorId){
+    this.footprints.push({x,y,dir,side,colorId,t:0});
+    if(this.footprints.length>28)this.footprints.shift();
+  }
   // A second splat in midair redirects the same crown.
   toss(to,from,x,y,until){
     const start=this.flight?.pos??{x,y,z:from?2.3:3.6};
@@ -163,6 +167,8 @@ export class View{
     }
     this.ground.draw(c,this.lands,{x:X,y:Y,k,ratio,ox,oy,still:k===goal},canvas.width,canvas.height);
     const lift=THICK/TILT;
+    // Where the server is by now, in ticks, but smooth.
+    const now=island.show+3,mp=mumState(island.mum,now);
     // Keep every tail (including its danger flash) visible over the parade.
     const me=island.players.get(island.you),trail=me&&island.tail(me),mineColor=me&&COLORS[me.id];
     if(ui.mode==='play'&&me&&trail)this.preview.update(island,me,trail,this.lands.get(me.id)?.box);
@@ -170,12 +176,14 @@ export class View{
     if(mineColor){
       this.preview.drawArea(c,ground,mineColor,t,this.calm);
       this.preview.drawLine(c,ground,mineColor,t,this.calm);
-      // Small ring under the feet of rivals and the Slop King currently inside your loop.
+      // Small ring under the feet of rivals, the Slop King, volcano or lost duckling currently inside your loop.
       if(this.preview.active&&this.preview.count){
         ground();
         const k=island.king;
         const v=island.volcano;
+        const d=island.duck;
         if(v&&this.preview.catches(v.x,v.y))this.preview.drawRing(c,v.x,v.y,mineColor,t,this.calm,true);
+        if(d&&this.preview.catches(d.x,d.y))this.preview.drawRing(c,d.x,d.y,mineColor,t,this.calm,true);
         if(k&&this.preview.catches(k.sx,k.sy))this.preview.drawRing(c,k.sx,k.sy,mineColor,t,this.calm,true);
         for(const p of island.players.values())if(p.id!==island.you&&!(p.flags&8)&&seen(p.sx,p.sy,2)&&this.preview.catches(p.sx,p.sy)){
           this.preview.drawRing(c,p.sx,p.sy,mineColor,t,this.calm,false);
@@ -192,7 +200,50 @@ export class View{
       c.globalAlpha=1;
     }
     this.flashes=this.flashes.filter(f=>f.t<1);
-    this.parade.follow(trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*k));
+    // Giant mum's webbed footprints (ready-made stamped pictures on the ground).
+    for(const f of this.footprints){
+      f.t+=dt;
+      if(f.t>=9||!seen(f.x,f.y,4))continue;
+      const pop=this.calm?1:Math.min(1,.7+f.t*3),fade=f.t>7?Math.max(0,1-(f.t-7)/2):1;
+      ground(0,-lift);
+      c.translate(f.x,f.y);c.scale(pop,pop);
+      c.globalAlpha=.88*fade;
+      webbedFoot(c,f.colorId,f.dir,f.side,k*ratio);
+      c.globalAlpha=1;
+    }
+    this.footprints=this.footprints.filter(f=>f.t<9);
+    // Dotted line showing everybody giant mum's straight path (1 second warning + ahead while walking).
+    if(mp&&(mp.phase==='warn'||mp.phase==='walk')){
+      const m=island.mum,ux=Math.cos(m.dir),uy=Math.sin(m.dir),rem=Math.hypot(m.ex-mp.x,m.ey-mp.y);
+      const step=2.6,shift=this.calm?0:(t*7)%step,strong=mp.phase==='warn';
+      const dotCol=COLORS[m.id]?.light||YELLOW;
+      ground(0,-lift);
+      for(const [alpha,r,fill] of [[strong?.78:.48,strong?.62:.46,INK],[strong?.98:.68,strong?.42:.3,strong?YELLOW:dotCol]]){
+        c.globalAlpha=alpha;c.fillStyle=fill;c.beginPath();
+        for(let s=2+shift;s<rem;s+=step){
+          const dx=mp.x+ux*s,dy=mp.y+uy*s;
+          if(!seen(dx,dy,2))continue;
+          c.moveTo(dx+r,dy);c.ellipse(dx,dy,r,r,0,0,2*Math.PI);
+        }
+        c.fill();
+      }
+      c.globalAlpha=1;
+    }
+    // Enormous splash rings in the sea after mum dives in.
+    for(const s of this.splashes){
+      s.t+=dt*.85;
+      if(s.t>=1||!seen(s.x,s.y,14))continue;
+      ground();
+      for(let i=0;i<3;i++){
+        const u=Math.max(0,s.t-i*.14)/.86;
+        if(u<=0||u>=1)continue;
+        c.globalAlpha=(1-u)*.9;c.strokeStyle=i===1?'#8ee6ea':PAPER;c.lineWidth=.55*(1-u*.5);
+        c.beginPath();c.ellipse(s.x,s.y,1.6+u*10.5,1.6+u*10.5,0,0,2*Math.PI);c.stroke();
+      }
+      c.globalAlpha=1;
+    }
+    this.splashes=this.splashes.filter(s=>s.t<1);
+    this.parade.follow(trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*k),mp);
     this.parade.draw(c,stand,t,this.calm,k*ratio);
     // Tails.
     for(const p of island.players.values()){
@@ -215,9 +266,33 @@ export class View{
     }
     const {king}=island;
     if(king&&seen(king.sx,king.sy,6))up.push({x:king.sx,y:king.sy,king});
-    // Where the server is by now, in ticks, but smooth.
-    const now=island.show+3,hill=island.volcano;
+    const hill=island.volcano;
     if(hill&&seen(hill.x,hill.y,8))up.push({x:hill.x,y:hill.y,hill});
+    const lost=island.duck;
+    if(lost&&seen(lost.x,lost.y,6))up.push({x:lost.x,y:lost.y,lost});
+    if(mp){
+      const m=island.mum;
+      if(!mp.rider&&mp.duckX!==undefined&&seen(mp.duckX,mp.duckY,6))up.push({x:mp.duckX,y:mp.duckY,chick:mp});
+      if(seen(mp.x,mp.y,12))up.push({x:mp.x,y:mp.y,mum:mp});
+      if(mp.sub==='wink'&&!m.winked){
+        m.winked=true;
+        if(ui.mode==='play'||ui.mode==='over'){
+          const far=Math.max(0,1-Math.hypot(mp.x-X,mp.y-Y)/42);
+          if(far>.05)play.wink(far);
+        }
+      }
+      if(mp.sub==='plunge'&&mp.plunge>=.72&&!m.splashed){
+        m.splashed=true;
+        this.splashes.push({x:mp.x,y:mp.y,t:0});
+        this.splash(mp.x,mp.y,PAPER,34,2.0);
+        this.splash(mp.x,mp.y,'#8ee6ea',26,1.7);
+        const far=Math.max(0,1-Math.hypot(mp.x-X,mp.y-Y)/48);
+        if(far>.05&&(ui.mode==='play'||ui.mode==='over')){
+          this.shake=Math.max(this.shake,.55*far);
+          play.bigSplash(far);
+        }
+      }
+    }
     for(const o of this.craters){o.t+=dt*1.4;if(o.t<1&&seen(o.x,o.y,5))up.push({x:o.x,y:o.y,crater:o});}
     this.craters=this.craters.filter(o=>o.t<1);
     const lead=ui.table[0];
@@ -248,13 +323,47 @@ export class View{
         stand(o.x,o.y,2);
         volcano(c,{t:this.calm?0:t,rise:color?left*(1+(this.calm?0:Math.sin(u*30)*.25)):left,rage:color?1:0,sad:!color,color});
         if(!color){stand(o.x,o.y,2,3*left+u*2);c.globalAlpha=1-u;disc(c,0,0,.3+u*.5,.26+u*.42,'#6f6385');c.globalAlpha=1;}
+      }else if(o.lost){
+        ground();
+        ring(c,o.x,o.y,2.8,-t*.7);
+        c.globalAlpha=.22;disc(c,o.x,o.y+.25,.9,.65,INK);c.globalAlpha=1;
+        const peep=(t*1.2)%1<.26,face=Math.sin(t*1.5)>=0?1:-1,hop=this.calm?0:peep?Math.abs(Math.sin(t*16))*.35:0;
+        stand(o.x,o.y,1,hop+.45);
+        waddle(c,{size:1.35,face,step:0,open:peep},k*1.35*ratio);
+      }else if(o.chick){
+        ground();
+        c.globalAlpha=.2;disc(c,o.x,o.y+.2,.75,.55,INK);c.globalAlpha=1;
+        stand(o.x,o.y,1,o.chick.duckZ+.45);
+        waddle(c,{size:1.25,face:o.chick.face,step:this.calm?0:Math.sin(t*22),cheer:true},k*1.25*ratio);
+      }else if(o.mum){
+        const mp=o.mum,diving=mp.sub==='plunge';
+        const fade=diving?Math.max(0,1-Math.max(0,mp.plunge-.68)/.32):1;
+        if(fade>0){
+          ground();
+          c.globalAlpha=.24*fade;disc(c,o.x,o.y+.5,3.7,2.7,INK);c.globalAlpha=fade;
+          stand(o.x,o.y,1,3.2+(this.calm?0:mp.hop));
+          giantMum(c,{size:8.2,face:mp.face,pose:mp.pose,step:this.calm?0:mp.step,tilt:this.calm?0:mp.tilt,rider:mp.rider},k*ratio);
+          if(mp.sub==='wink'){
+            const s=this.calm?.6:.5+.3*Math.sin(t*14);
+            star(c,mp.face*2.4,-2.2,s);
+          }
+          c.globalAlpha=1;
+        }
       }else if(o.king){
+        const dizzy=king.dizzy>now;
         ground();
         // Loop here.
-        ring(c,o.x,o.y,KING.r*1.75,t*.5);
-        c.globalAlpha=.22;disc(c,o.x,o.y+.3,KING.r*1.1,KING.r*.95,INK);c.globalAlpha=1;
-        stand(o.x,o.y,KING.r*.92,Math.abs(Math.sin(t*3.2))*.35);
-        blob(c,{color:KINGLY,dir:king.sd,t:t*.6,king:true,royal:!this.flight,scale:k*KING.r*.92*ratio});
+        ring(c,o.x,o.y,KING.r*1.75,t*(dizzy?1.4:.5));
+        c.globalAlpha=.22;disc(c,o.x,o.y+.3,KING.r*(dizzy?1.25:1.1),KING.r*.95,INK);c.globalAlpha=1;
+        stand(o.x,o.y,KING.r*.92,dizzy?0:Math.abs(Math.sin(t*3.2))*.35);
+        if(dizzy)c.scale(1.16,.84);
+        blob(c,{color:KINGLY,dir:king.sd,t:t*.6,go:dizzy?0:1,king:true,royal:!this.flight,dizzy,scale:k*KING.r*.92*ratio});
+        if(dizzy){
+          for(let i=0;i<3;i++){
+            const a=(this.calm?0:t*5)+i*2.094;
+            star(c,Math.cos(a)*1.2,-2.25+Math.sin(a)*.28,.32);
+          }
+        }
       }else{
         const {p}=o,color=COLORS[p.id],mine=p.id===island.you,home=!(p.flags&1);
         ground();c.globalAlpha=.24;disc(c,o.x,o.y+.25,1.35,1.25,INK);c.globalAlpha=1;
@@ -342,8 +451,18 @@ export class View{
       stand(pos.x,pos.y,1.22,pos.z);
       c.rotate(spin);coronet(c,0,ROYAL_SCALE,k*1.22*ratio);
     }
-    // Names, and words that float up.
+    // Names, "peep!" bubble, and words that float up.
     c.setTransform(ratio,0,0,ratio,ox*ratio,oy*ratio);
+    if(lost&&seen(lost.x,lost.y,4)){
+      const bob=this.calm?0:Math.sin(t*4)*.2;
+      const [bx,by]=this.put(lost.x,lost.y,2.45+bob);
+      const bw=52,bh=22;
+      slab(c,bx-bw/2-2,by-bh/2-2,bw+4,bh+4,11,INK);
+      poly(c,INK,bx-6,by+bh/2,bx+6,by+bh/2,bx,by+bh/2+8);
+      slab(c,bx-bw/2,by-bh/2,bw,bh,9,PAPER);
+      poly(c,PAPER,bx-4,by+bh/2-1,bx+4,by+bh/2-1,bx,by+bh/2+5);
+      text(c,'peep!',bx,by+1,13,INK,'center',0,0,1);
+    }
     const size=Math.round(Math.max(10,Math.min(15,k*.62))*2)/2;
     for(const o of up)if(o.p&&o.p.id!==island.you){
       const [x,y]=this.put(o.x,o.y,-1.35);

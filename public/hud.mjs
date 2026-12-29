@@ -2,7 +2,7 @@
 import {MID,RADIUS,VOTE,KING,HZ,COIN} from './world.mjs';
 import {COLORS,KINGLY,HATS,INK,PAPER,YELLOW,blob,thing,coronet,star,disc,poly,slab,volcano,text,wide} from './look.mjs';
 import {Plate,stamp} from './stamp.mjs';
-import {waddle} from './ducks.mjs';
+import {waddle,mumState} from './ducks.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
 export const DARES=[
@@ -13,7 +13,7 @@ export const PRIZE=80;
 function ventIcon(c,scale,rise=1){
   stamp(c,'vent'+rise,scale,-1.6,-1.8,3.2,2.4,g=>volcano(g,{rise}));
 }
-export const causes={cut:n=>n+' cut your tail',loop:n=>n+' looped you whole',land:n=>n+' took all your land',king:()=>'The Slop King stepped on your tail',left:()=>'You left the island',away:()=>'You fell asleep'};
+export const causes={cut:n=>n+' cut your tail',loop:n=>n+' looped you whole',land:n=>n+' took all your land',king:()=>'The Slop King stepped on your tail',mum:n=>n?n+'\'s giant duck stomped your tail':'A giant duck stomped your tail',left:()=>'You left the island',away:()=>'You fell asleep'};
 
 export class Hud{
   buttons=[];faces=new Map();board=new Plate();chart=new Plate();charted='';chartAt=0;
@@ -225,6 +225,23 @@ export class Hud{
       if(!ui.view.calm){const u=ui.t*.8%1;c.globalAlpha=1-u;c.strokeStyle='#ff4f29';c.lineWidth=2;c.beginPath();c.ellipse(X,Y,s*(.6+u*2),s*(.5+u*1.7),0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
       c.setTransform(s*ui.r,0,0,s*ui.r,X*ui.r,(Y+s*.6)*ui.r);ventIcon(c,s*ui.r,island.n<hill.up?.6:1);this.flat();
     }
+    const lost=island.duck;
+    if(lost){
+      const X=x0+(lost.x-MID)*k,Y=y0+(lost.y-MID)*k*.86;
+      if(!ui.view.calm){const u=ui.t*.9%1;c.globalAlpha=1-u;c.strokeStyle=YELLOW;c.lineWidth=2;c.beginPath();c.ellipse(X,Y,3+u*8,(3+u*8)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
+      dot(lost.x,lost.y,small?3:4,YELLOW);
+    }
+    const mp=mumState(island.mum,island.show+3);
+    if(mp){
+      const m=island.mum;
+      if(mp.phase==='warn'||mp.phase==='walk'){
+        c.strokeStyle=YELLOW;c.lineWidth=small?1.5:2;c.globalAlpha=.8;c.beginPath();
+        c.moveTo(x0+(mp.x-MID)*k,y0+(mp.y-MID)*k*.86);
+        c.lineTo(x0+(m.ex-MID)*k,y0+(m.ey-MID)*k*.86);
+        c.stroke();c.globalAlpha=1;
+      }
+      dot(mp.x,mp.y,small?4:5.2,YELLOW);
+    }
     // Everybody sees where the slop is flying.
     for(const b of ui.view.lava){const u=Math.min(1,Math.max(0,(island.show+3-b.from)/(b.to-b.from)));dot(b.x0+(b.x-b.x0)*u,b.y0+(b.y-b.y0)*u,1.6+Math.sin(u*Math.PI)*1.6,b.color.main);}
     if(me)dot(me.sx,me.sy,small?3:4,'#ffffff');
@@ -241,6 +258,7 @@ export class Hud{
     if(!me)return;
     if(target&&target!==me)this.arrow(target.sx,target.sy,wearer?COLORS[wearer.id].main:YELLOW,()=>coronet(c,.53,1.05,ui.r*(small?17:21)*.75));
     if(hill)this.arrow(hill.x,hill.y,'#ff9626',()=>{c.save();c.scale(.6,.6);c.translate(0,.75);ventIcon(c,ui.r*(small?17:21)*.45);c.restore();});
+    if(lost)this.arrow(lost.x,lost.y,YELLOW,()=>waddle(c,{size:1.45,face:1,open:true},ui.r*(small?17:21)*1.08));
     const foe=island.players.get(ui.nemesis);
     if(foe&&foe!==wearer)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
     const power=me.flags&2?['HOT SAUCE: RUN!','#ff9626']:me.flags&4?['BUBBLE: YOUR TAIL IS SAFE','#a8f0ff']:null;
