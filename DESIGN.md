@@ -11,6 +11,7 @@ A live land grab for everybody on the site at once. Leave your patch, drag a tai
 - Chests hold one of three things: Hot Sauce (faster, 9 s), a bubble (your tail can't be cut, 12 s) or a big splash of land.
 - A volcano comes about once a minute: 5 seconds of smoke, then 40 seconds to loop it (looping the smoke counts, too). It rains ten splats of land for whoever does, about 1.5% of the island, near and far. Falling slop takes land from rivals, but never their last bit, never a newcomer's patch, and nobody gets splatted by it. Bots only go once it is up, so people have a head start.
 - Coins only buy hats, and hats only look good.
+- The star marks the biggest patch. Loop the Slop King for 60 coins and his crown. Until he whistles it back 35 seconds later, the wearer gets bows from their ducklings and extra attention from nearby bots. Splat the wearer to take the crown and 25 bonus coins on top of the usual 10. Transfers keep the original deadline and give no ballot credit. If the wearer leaves or has no surviving killer, the King keeps the crown for his return.
 
 ## Ballot
 

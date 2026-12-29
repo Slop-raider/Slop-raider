@@ -6,8 +6,8 @@ import {Island} from '../public/link.mjs';
 import {steer} from '../public/bot.mjs';
 
 // A real hall, a real client, and a line with a delay in both directions.
-function online({delay=60,warm=300}={}){
-  const hall=new Hall({warm}),post=[],me={now:1000,hall,ends:[],off:0};
+function online({delay=60,warm=300,random}={}){
+  const hall=new Hall({warm,random}),post=[],me={now:1000,hall,ends:[],off:0};
   const later=f=>post.push([me.now+delay,f]);
   const s=me.s={name:'ME',id:'me',send(m){const text=JSON.stringify(m);later(()=>hear(JSON.parse(text)));}};
   s.all=s.send;
@@ -29,7 +29,11 @@ function online({delay=60,warm=300}={}){
   return me;
 }
 test('the browser walks ahead without ever being put right, and sees the same island',()=>{
-  const me=online(),mind={wary:.9,greed:10,nasty:.2,shake:.05,plan:null,next:0,chase:null};
+  // Repeat a run with crown transfers and constant walking speed. Random Hot
+  // Sauce requires a correction when the first speed change reaches the client.
+  let seed=12;
+  const random=()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+  const me=online({random}),mind={wary:.9,greed:10,nasty:.2,shake:.05,plan:null,next:0,chase:null};
   me.hall.play(me.s);
   for(let i=0;i<20;i++){
     me.run(180,()=>me.s.blob?steer(me.s.arena.world,me.s.blob,mind):0);
@@ -41,6 +45,8 @@ test('the browser walks ahead without ever being put right, and sees the same is
   me.s.arena.flush();
   const tick=me.hall.tick;me.hall.tick=()=>{};me.run(20);me.hall.tick=tick;
   assert.deepEqual(me.island.owner,world.owner);
+  assert.equal(me.island.crown,world.crown?.id||0);
+  assert.equal(me.island.kingAt,world.kingAt);
   assert.deepEqual([...me.island.players.keys()].sort(),[...world.players.keys()].sort());
   assert.deepEqual([...me.island.items.keys()].sort(),[...world.items.keys()].sort());
   for(const p of world.players.values())assert.equal(me.island.land[p.id],p.land);

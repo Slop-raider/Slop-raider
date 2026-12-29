@@ -82,6 +82,24 @@ export const play={
   alarm(){tone(1175,1175,.055,0,'square',.05);tone(1568,1568,.055,.08,'square',.05);},
   clang(){tone(1320,1250,.25,0,'square',.04);tone(1980,1900,.2,.01,'square',.025);},
   crown(){chord([1047,1319,1568,2093],.05,.24,'triangle',.09);},
+  // A puff of brass as the rim hits, then a soft wobble.
+  toot(level=1){
+    if(!audio||mute)return;
+    const at=audio.currentTime;
+    for(const [multiple,wave,vol] of [[1,'sawtooth',.085],[2,'triangle',.11],[3,'sine',.04]]){
+      const horn=audio.createOscillator(),gain=fade(vol*level,at+.18,.22);
+      horn.type=wave;
+      gain.gain.setValueAtTime(.0001,at);gain.gain.linearRampToValueAtTime(vol*level,at+.02);
+      horn.frequency.setValueAtTime(244*multiple,at);
+      for(const [delay,hz] of [[.055,403],[.12,389],[.18,397],[.35,330]])
+        horn.frequency.exponentialRampToValueAtTime(hz*multiple,at+delay);
+      horn.connect(gain);horn.start(at);horn.stop(at+.4);
+    }
+  },
+  whistle(){
+    tone(1020,1910,.17,0,'sine',.12);tone(1790,980,.36,.13,'sine',.115);
+    crunch(3200,.24,.055);
+  },
   king(){tone(110,55,.7,0,'sawtooth',.12);crunch(300,.6,.4);chord([523,659,784,1047,1319,1568],.08,.5,'triangle',.1);},
   // The volcano: far off, rising, blowing up and giving up.
   rumble(far=1){for(let i=0;i<4;i++)crunch(150-i*12,.5,.5*far,i*.34);tone(52,38,1.7,0,'sawtooth',.13*far);},

@@ -64,7 +64,8 @@ function plan(w,p,m){
     const mx=x+Math.cos(a)*deep*.5-Math.sin(a)*wide*.5,my=y+Math.sin(a)*deep*.5+Math.cos(a)*wide*.5;
     for(const it of w.items.values())if(Math.abs(it.x-mx)<deep*.5&&Math.abs(it.y-my)<deep*.5)score+=it.kind===CHEST?5:it.kind===COIN?.7:1.5;
     for(const q of w.players.values())if(q!==p){const d=Math.hypot(q.x-mx,q.y-my);if(d<18)score-=(18-d)*m.wary*.6;}
-    if(w.king&&Math.hypot(w.king.x-mx,w.king.y-my)<9)score-=8*m.wary;
+    // A bubble gives a bot time to risk a loop around the King.
+    if(w.king&&Math.hypot(w.king.x-mx,w.king.y-my)<9)score+=p.bubble>w.time+4*HZ?12:-8*m.wary;
     if(score>most){most=score;best=way;}
   }
   return best;
@@ -84,13 +85,12 @@ export function steer(w,p,m=p.mind){
     const {v,until}=m.chase;
     if(w.players.get(v.id)!==v||!v.out||w.time>until||w.safe(v))m.chase=null;
   }
-  if(!goal&&!m.chase&&w.random()<m.nasty*.25){
-    for(const v of w.players.values()){
-      if(v===p||!v.out||w.safe(v)||Math.hypot(v.x-p.x,v.y-p.y)>26)continue;
-      // Real people get some time to learn first.
-      if(!v.bot&&w.time-v.born<25*HZ)continue;
-      m.chase={v,until:w.time+3*HZ};break;
-    }
+  if(!goal&&!m.chase){
+    // Four times as eager to chase the crown, with the same grace for beginners.
+    const roll=w.random(),near=v=>v!==p&&v.out&&!w.safe(v)&&
+      (v.bot||w.time-v.born>=25*HZ)&&Math.hypot(v.x-p.x,v.y-p.y)<=26;
+    const v=w.crown&&roll<m.nasty&&near(w.crown)?w.crown:roll<m.nasty*.25?w.alive.find(near):null;
+    if(v)m.chase={v,until:w.time+3*HZ};
   }
   if(!goal&&m.chase){
     let most=22;

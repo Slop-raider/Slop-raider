@@ -1,6 +1,6 @@
 // Everything on the glass. Draws the menus and tells the page where its buttons are.
-import {MID,RADIUS,VOTE,KING,COIN} from './world.mjs';
-import {COLORS,HATS,INK,PAPER,YELLOW,blob,thing,crown,disc,poly,slab,volcano} from './look.mjs';
+import {MID,RADIUS,VOTE,KING,HZ,COIN} from './world.mjs';
+import {COLORS,KINGLY,HATS,INK,PAPER,YELLOW,blob,thing,crown,star,disc,poly,slab,volcano} from './look.mjs';
 import {text} from './view.mjs';
 import {duck} from './ducks.mjs';
 
@@ -55,22 +55,24 @@ export class Hud{
     if(ui.toast&&ui.t<ui.toastEnd){
       const a=Math.min(1,(ui.toastEnd-ui.t)*3,(ui.t-ui.toastAt)*8),y=ui.mode==='play'?(ui.w<700?148:44):26;
       c.globalAlpha=Math.max(0,a);
-      text(c,ui.toast,ui.w/2,y+(1-a)*-10,ui.w<700?18:26,ui.toastColor||PAPER,'center',7,ui.w-30);
+      const room=ui.mode==='play'&&ui.w>=700?ui.w-480:ui.w-30;
+      text(c,ui.toast,ui.w/2,y+(1-a)*-10,ui.w<700?18:26,ui.toastColor||PAPER,'center',7,room);
       c.globalAlpha=1;
     }
   }
-  // Shows the whole game in three seconds, without words.
+  // Loop the King, then catch his crown.
   lesson(x,y,w,h){
-    const {c,ui}=this,u=ui.t*.27%1,cx=x+w*.5,cy=y+h*.52,rx=w*.31,ry=h*.27,color=COLORS[ui.color];
+    const {c,ui}=this,u=ui.t*.21%1,cx=x+w*.5,cy=y+h*.56,rx=w*.31,ry=h*.26,color=COLORS[ui.color];
     slab(c,x-3,y-3,w+6,h+6,18,INK);slab(c,x,y,w,h,15,'#f8edcf');
     c.save();c.beginPath();c.rect(x+4,y+4,w-8,h-8);c.clip();
     c.fillStyle='#f0dfb4';c.beginPath();
     for(let j=0;j<h/20;j++)for(let i=0;i<w/20;i++)if((i+j)%2===0)c.rect(x+i*20,y+j*20,20,20);
     c.fill();c.restore();
-    const done=u>.72,walk=Math.min(1,u/.72),a=n=>Math.PI-n*2*Math.PI;
+    const done=u>.65,walk=Math.min(1,u/.65),a=n=>Math.PI-n*2*Math.PI;
+    const fly=Math.min(1,Math.max(0,(u-.65)/.14)),royal=fly===1;
     const px=n=>cx+Math.cos(a(n))*rx,py=n=>cy-Math.sin(a(n))*-ry;
     if(done){
-      const pop=Math.max(0,1-(u-.72)*9);
+      const pop=Math.max(0,1-fly*2);
       disc(c,cx,cy+5,rx+7,ry+7,color.dark);disc(c,cx,cy-pop*5,rx+7,ry+7,pop?color.light:color.main);
     }
     disc(c,cx-rx,cy+5,25,19,color.dark);disc(c,cx-rx,cy,25,19,color.main);
@@ -81,23 +83,27 @@ export class Hud{
         for(let i=1;i<=30;i++)c.lineTo(px(walk*i/30),py(walk*i/30)+dy);
         c.stroke();
       }
-      this.item(cx+rx*.25,cy+6,14,2);this.item(cx-rx*.3,cy-4,12,0);this.item(cx-rx*.08,cy+15,12,1);
+      this.item(cx+rx*.57,cy+7,13,0);this.item(cx-rx*.57,cy+7,13,0);
+      this.figure(cx,cy+15,24,{color:KINGLY,dir:a(walk),king:true});
     }else{
-      const f=Math.min(1,(u-.72)*5);
+      if(!royal){
+        c.save();c.translate(cx-rx*fly,cy-20-20*Math.sin(fly*Math.PI));
+        c.rotate(-.25*Math.sin(fly*Math.PI));crown(c,0,26);c.restore();
+      }
       c.globalAlpha=Math.min(1,(1-u)*12);
-      text(c,'YOURS!',cx,cy-2-f*4,Math.max(8,24*Math.min(1,f*2)),PAPER,'center',6);
+      text(c,'YOURS!',cx+13,cy+3,Math.max(8,23*Math.min(1,fly*2)),YELLOW,'center',6);
       c.globalAlpha=1;
     }
     // A little preview of the procession, then a staggered dive into the loop.
     const count=Math.min(4,Math.floor(walk/.1)),size=Math.min(w/14,h/7);
     for(let i=0;i<count;i++){
-      const n=walk-.1*(i+1),dive=Math.max(0,(u-.78-i*.04)*12);
+      const n=walk-.1*(i+1),dive=Math.max(0,(u-.89-i*.015)*16);
       if(dive>=1)continue;
       const step=ui.view.calm?0:Math.sin(ui.t*17-i*2);
       this.chick(px(n),py(n)-size*(.52+Math.abs(step)*.1-.5*dive),size*(1-dive),
-        {face:n<.5?1:-1,step,bucket:i===count-1,cheer:done,tilt:dive});
+        {face:n<.5?1:-1,step,bucket:i===count-1,cheer:dive>0,bow:done&&!dive?Math.sin(fly*Math.PI*.65):0,tilt:dive});
     }
-    this.figure(px(done?0:walk),py(done?0:walk)+3,15,{color,dir:done?.4:a(walk)*-1-Math.PI/2+Math.PI,hat:ui.hat,mood:done?'yum':'brave'});
+    this.figure(px(done?0:walk),py(done?0:walk)+3,15,{color,dir:done?.4:a(walk)*-1-Math.PI/2+Math.PI,hat:ui.hat,royal,mood:done?'yum':'brave'});
   }
   title(){
     const {c,ui}=this,{w,h}=ui,low=h<560,s=Math.min(1,w/430,h/(low?470:760)),m=w/2;
@@ -112,7 +118,7 @@ export class Hud{
       this.chick(mx-face*158*s,y+(42-Math.abs(step)*4)*s,54*s,{face,step,bucket:face===-1,open:step>.8});
     }
     text(c,'RAIDER',mx,y+104*s-bob,70*s,YELLOW,'center',18*s);
-    text(c,'LOOP IT AND IT\'S YOURS',mx,y+160*s,20*s,PAPER,'center',6*s);
+    text(c,'LOOP THE KING. STEAL HIS CROWN!',mx,y+160*s,18*s,PAPER,'center',6*s,360*s);
     y+=186*s;
     if(side){this.lesson(mx-130*s,y,260*s,Math.min(150*s,h-y-14));y=h/2-150*s;}
     else{this.lesson(m-135*s,y,270*s,150*s);y+=172*s;}
@@ -149,13 +155,23 @@ export class Hud{
     const mine=island.percent(island.you),lx=small?12:20,ly=small?12:18,bw=small?142:210;
     text(c,pct(mine),lx,ly+(small?20:28),small?36:52,COLORS[island.you]?.light||PAPER,'left',8);
     let words='LOOP THE KING FOR AN IDEA',part=0;
-    if(!ui.voted){words=(ui.guest?'GOAL: ':'VOTE AT ')+VOTE+'%';part=Math.min(1,Math.max(mine,ui.peak)/VOTE);}else part=ui.crowned?1:0;
-    if(ui.crowned)words='KING LOOPED!';
+    if(!ui.voted){words=(ui.guest?'GOAL: ':'VOTE AT ')+VOTE+'%';part=Math.min(1,Math.max(mine,ui.peak)/VOTE);}else part=ui.loopedKing?1:0;
+    if(ui.loopedKing&&ui.voted)words='KING LOOPED!';
     const by=ly+(small?44:62);
     slab(c,lx-2,by-2,bw+4,small?18:22,9,INK);
     if(part>.04)slab(c,lx,by,bw*part,small?14:18,7,ui.voted?YELLOW:'#2fc45c');
     text(c,words,lx+bw/2,by+(small?7.5:9.5),small?10:12,PAPER,'center',3,bw-10);
     this.money(lx,by+(small?32:40),island.run.c,small?16:20);
+    const wearer=island.players.get(island.crown);
+    if(wearer){
+      const seconds=Math.max(0,Math.ceil((island.kingAt-island.n)/HZ)),y=by+(small?60:77),s=small?.69:1;
+      c.save();c.translate(lx,y);c.scale(s,s);
+      slab(c,0,-17,205,34,13,INK);
+      c.save();c.translate(22,0);crown(c,9,16);c.restore();
+      text(c,wearer===me?'GUARD IT!':'SPLAT +'+KING.bounty,43,0,16,YELLOW,'left',0,107);
+      text(c,seconds+'s',193,0,16,seconds<=5?'#ff8ba6':PAPER,'right',0);
+      c.restore();
+    }
     // Who is ahead.
     const table=ui.table,rows=table.slice(0,small?4:6),at=table.indexOf(me);
     if(at>=rows.length)rows[rows.length-1]=me;
@@ -165,9 +181,10 @@ export class Hud{
       const y=ry+6+rh*(i+.5),own=p===me,fs=small?11.5:14.5;
       if(own){c.globalAlpha=.24;slab(c,rx+4,y-rh/2+1,rw-8,rh-2,7,'#ffffff');c.globalAlpha=1;}
       const place=table.indexOf(p)+1;
-      if(place===1){c.setTransform(rh*.33*ui.r,0,0,rh*.33*ui.r,(rx+rh*.62)*ui.r,(y+rh*.18)*ui.r);crown(c,0);this.flat();}
+      if(place===1)star(c,rx+rh*.62,y,rh*.51);
       else text(c,String(place),rx+rh*.62,y,fs,PAPER,'center',0);
-      disc(c,rx+rh*1.42,y,rh*.24,rh*.24,COLORS[p.id].main);
+      if(p===wearer){c.save();c.translate(rx+rh*1.42,y);crown(c,rh*.24,rh*.44);c.restore();}
+      else disc(c,rx+rh*1.42,y,rh*.24,rh*.24,COLORS[p.id].main);
       text(c,own?'YOU':p.name,rx+rh*1.95,y,fs,own?YELLOW:PAPER,'left',0,rw-rh*1.95-(small?50:66)-(p.bot?small?20:26:0));
       if(p.bot)text(c,'BOT',rx+rw-(small?48:62),y,small?7.5:9,'#a89bc9','right',0);
       text(c,pct(island.percent(p.id)),rx+rw-10,y,fs,PAPER,'right',0);
@@ -179,7 +196,6 @@ export class Hud{
     for(const [id,{path}] of ui.view.lands){c.fillStyle=COLORS[id].main;c.fill(path);}
     this.flat();
     const dot=(x,y,r,color)=>{const X=x0+(x-MID)*k,Y=y0+(y-MID)*k*.86;disc(c,X,Y,r+1.8,r+1.8,INK);disc(c,X,Y,r,r,color);};
-    if(island.king){c.setTransform(mr*.13*ui.r,0,0,mr*.13*ui.r,(x0+(island.king.sx-MID)*k)*ui.r,(y0+(island.king.sy-MID)*k*.86+4)*ui.r);crown(c,0);this.flat();}
     const hill=island.volcano;
     if(hill){
       const s=mr*.17,X=x0+(hill.x-MID)*k,Y=y0+(hill.y-MID)*k*.86;
@@ -189,15 +205,21 @@ export class Hud{
     // Everybody sees where the slop is flying.
     for(const b of ui.view.lava){const u=Math.min(1,Math.max(0,(island.show+3-b.from)/(b.to-b.from)));dot(b.x0+(b.x-b.x0)*u,b.y0+(b.y-b.y0)*u,1.6+Math.sin(u*Math.PI)*1.6,b.color.main);}
     if(me)dot(me.sx,me.sy,small?3:4,'#ffffff');
+    const target=wearer||island.king;
+    if(target){
+      const {x,y}=ui.view.flight?.pos??{x:target.sx,y:target.sy};
+      c.save();c.translate(x0+(x-MID)*k,y0+(y-MID)*k*.86);
+      crown(c,target===me?-5:5,small?9:13);c.restore();
+    }
     // Small buttons in the corner.
     const bs=small?38:42;
     this.button('leave','Leave',12,h-bs-18,bs,bs,{color:'#7d58d8',icon:(x,y)=>{c.strokeStyle=PAPER;c.lineWidth=4;c.lineCap='round';c.beginPath();c.moveTo(x-7,y-7);c.lineTo(x+7,y+7);c.moveTo(x+7,y-7);c.lineTo(x-7,y+7);c.stroke();}});
     this.button('sound',ui.mute?'Sound on':'Sound off',12+bs+12,h-bs-18,bs,bs,{color:'#7d58d8',icon:(x,y)=>this.speaker(x,y)});
     if(!me)return;
-    if(island.king)this.arrow(island.king.sx,island.king.sy,YELLOW,()=>crown(c,.45,.95));
+    if(target&&target!==me)this.arrow(target.sx,target.sy,wearer?COLORS[wearer.id].main:YELLOW,()=>crown(c,.53,1.05));
     if(hill)this.arrow(hill.x,hill.y,'#ff9626',()=>{c.save();c.scale(.6,.6);c.translate(0,.75);volcano(c,{});c.restore();});
     const foe=island.players.get(ui.nemesis);
-    if(foe)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
+    if(foe&&foe!==wearer)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
     const power=me.flags&2?['HOT SAUCE: RUN!','#ff9626']:me.flags&4?['BUBBLE: YOUR TAIL IS SAFE','#a8f0ff']:null;
     if(power&&!ui.hint)text(c,power[0],w/2,h-(small?112:50),small?15:19,power[1],'center',6,w-40);
     if(ui.danger>0)text(c,'GO HOME!',w/2,h/2-(small?92:116),(small?24:32)*(1+.06*Math.sin(ui.t*20)),'#ff6f93','center',8);

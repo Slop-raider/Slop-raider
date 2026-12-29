@@ -2,7 +2,8 @@
 import {N,MID,RADIUS,KING,GOLD,SLIME} from './world.mjs';
 import {Parade} from './ducks.mjs';
 import {Preview} from './preview.mjs';
-import {COLORS,KINGLY,INK,PAPER,YELLOW,FONT,disc,poly,slab,outline,blob,thing,crown,volcano,heap,smoke} from './look.mjs';
+import {COLORS,KINGLY,INK,PAPER,YELLOW,FONT,disc,poly,slab,outline,blob,thing,crown,star,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
+import {play} from './sound.mjs';
 
 export const TILT=.8; // The ground is seen at an angle.
 const THICK=.55;
@@ -11,7 +12,33 @@ export class View{
   preview=new Preview();
   lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');}
-  reset(island,x,y){this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.flight=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];if(x!==undefined){this.x=x;this.y=y;}}
+  // A second splat in midair redirects the same crown.
+  toss(to,from,x,y,until){
+    const start=this.flight?.pos??{x,y,z:from?2.3:3.6};
+    this.flight=until?{to,start,pos:start,age:0}:null;
+  }
+  fly(ui,dt){
+    const f=this.flight,{island,t}=ui;
+    if(!f)return;
+    const target=f.to?island.players.get(f.to):island.king;
+    if(!target||island.crown!==f.to){this.flight=null;return;}
+    const {x,y,z}=f.start,dx=target.sx-x,dy=target.sy-y;
+    f.duration??=this.calm?.12:.62+Math.min(.76,Math.hypot(dx,dy)*.012);
+    f.age+=dt;
+    const u=Math.min(1,f.age/f.duration),ease=u*u*(3-2*u);
+    const height=f.to?1.22*(target.hat?1.8:1.52)+((target.flags&1)?.12:THICK):3.5;
+    f.pos={x:x+dx*ease,y:y+dy*ease,z:z+(height-z)*ease+4*u*(1-u)*5};
+    if(u<1){
+      f.spin=Math.sin(u*Math.PI*2)*.38;
+      f.press=this.calm?0:Math.max(0,1-(1-u)*14);
+      return;
+    }
+    this.flight=null;
+    target.landed=t;
+    if(ui.mode==='play'||ui.mode==='over')play.toot(f.to===island.you?1:.55);
+    if(!this.calm&&f.to&&f.to===island.you)this.shake=Math.max(.45,this.shake);
+  }
   // From the island to the glass, in CSS pixels.
   put(x,y,z=0){return [(x-this.x)*this.k+this.w/2,(y-this.y)*this.k*TILT+this.h/2-z*this.k];}
   splash(x,y,color,n=14,force=1){
@@ -54,6 +81,7 @@ export class View{
   draw(ui,dt){
     const {c,canvas}=this,{island}=ui,ratio=this.ratio=canvas.width/ui.w,t=ui.t;
     this.w=ui.w;this.h=ui.h;
+    this.fly(ui,dt);
     this.refresh(island);
     // Bigger land, wider view.
     const goal=Math.sqrt(ui.w*ui.h/1450)*(ui.mode==='play'||ui.mode==='over'?1:.86)/(1+Math.min(.45,island.percent(ui.eye)*.012));
@@ -196,7 +224,7 @@ export class View{
         for(let i=0;i<8;i++){const a=t*.5+i*Math.PI/4;c.beginPath();c.ellipse(o.x,o.y,KING.r*1.75,KING.r*1.75,0,a,a+.45);c.stroke();}
         c.globalAlpha=.22;disc(c,o.x,o.y+.3,KING.r*1.1,KING.r*.95,INK);c.globalAlpha=1;
         stand(o.x,o.y,KING.r*.92,Math.abs(Math.sin(t*3.2))*.35);
-        blob(c,{color:KINGLY,dir:king.sd,t:t*.6,king:true});
+        blob(c,{color:KINGLY,dir:king.sd,t:t*.6,king:true,royal:!this.flight});
       }else{
         const {p}=o,color=COLORS[p.id],mine=p.id===island.you,home=!(p.flags&1);
         ground();c.globalAlpha=.24;disc(c,o.x,o.y+.25,1.35,1.25,INK);c.globalAlpha=1;
@@ -204,11 +232,35 @@ export class View{
         stand(o.x,o.y,grow,home?THICK:.12);
         // Hot Sauce burns behind the back, not in the face.
         if(p.flags&2)for(let i=0;i<3;i++){const u=(t*2.4+i/3)%1;c.globalAlpha=1-u;poly(c,i%2?'#ff9626':'#ff4f29',-.85+i*.85-.16,.1-u*.2,-.85+i*.85,-1.3-u*1.1,-.85+i*.85+.16,.1-u*.2);c.globalAlpha=1;}
-        blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,mood:home?'':'brave'});
+        const royal=island.crown===p.id&&!this.flight;
+        const released=t-p.released,landed=t-p.landed;
+        const press=royal?1:this.flight?.to===p.id?this.flight.press:0;
+        let hatHeight=1-.8*press;
+        if(!this.calm){
+          if(!royal&&released<.65)hatHeight=1-.8*Math.exp(-released*7)*Math.cos(released*21);
+          if(royal&&landed<.35){
+            const squash=.2*Math.sin(Math.PI*landed/.35)**2;
+            c.scale(1+squash,1-squash);
+          }
+        }
+        blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,mood:home?'':'brave'});
+        if(royal){
+          if(!this.calm&&landed<.54){
+            const u=landed/.54;
+            for(let i=0;i<7;i++){
+              const a=i*Math.PI/6,d=2.2+u*1.6;
+              star(c,Math.cos(a)*d,-2-Math.sin(a)*d,.31*(1-u*u));
+            }
+          }
+          for(const side of [-1,1]){
+            const r=this.calm?.13:.12+.09*Math.sin(t*7+side*2);
+            disc(c,side*1.72,-2.36,r,r*.27,PAPER);disc(c,side*1.72,-2.36,r*.27,r*1.25,PAPER);
+          }
+        }
         if(p.flags&12){
           c.globalAlpha=.2;disc(c,0,-.66,1.62,1.62,'#ffffff');c.globalAlpha=.9;
-          c.strokeStyle='#ffffff';c.lineWidth=.11;c.beginPath();c.ellipse(0,-.66,1.62,1.62,0,0,2*Math.PI);c.stroke();
-          c.lineWidth=.16;c.beginPath();c.ellipse(0,-.66,1.3,1.3,0,3.5,4.4);c.stroke();c.globalAlpha=1;
+          c.strokeStyle='#ffffff';c.lineWidth=.11;c.beginPath();c.ellipse(0,-.66,1.62,1.62,0,royal?5.7:0,royal?10:2*Math.PI);c.stroke();
+          c.lineWidth=.16;c.beginPath();c.ellipse(0,-.66,1.3,1.3,0,3.5,royal?3.85:4.4);c.stroke();c.globalAlpha=1;
         }
       }
     }
@@ -238,6 +290,16 @@ export class View{
       disc(c,0,0,b.r*b.life*1.25,(b.z?b.r:b.r*.5)*b.life*1.25,b.color);
     }
     this.bits=this.bits.filter(b=>b.life>0);
+    if(this.flight&&!this.calm){
+      const {start,pos,spin}=this.flight;
+      for(let i=1;i<=5;i++){
+        const u=.022*i;
+        stand(pos.x+(start.x-pos.x)*u,pos.y+(start.y-pos.y)*u,1,pos.z+Math.sin(i*3+t*18)*.4);
+        star(c,0,0,.4-i*.05);
+      }
+      stand(pos.x,pos.y,1.22,pos.z);
+      c.rotate(spin);crown(c,0,ROYAL_SCALE);
+    }
     // Names, and words that float up.
     c.setTransform(ratio,0,0,ratio,ox*ratio,oy*ratio);
     const size=Math.max(10,Math.min(15,k*.62));

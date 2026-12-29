@@ -17,6 +17,7 @@ export class Island{
     }
     for(const [id,kind,x,y] of m.items)this.items.set(id,{id,kind,x,y,fx:x,fy:y,at:-99});
     this.royal(m.k);
+    this.crown=m.crown||0;this.kingAt=m.kingAt;
     if(m.v)this.smoke(...m.v);
     this.dirty=new Set(Array.from({length:32},(_,i)=>i+1));
     if(m.t!=='sync'){this.seq=0;this.pending=[];this.unsent=[];this.run={c:0,k:0};}
@@ -90,6 +91,10 @@ export class Island{
       case 'smoke':this.smoke(...a);break;
       case 'erupt':case 'burp':this.volcano=null;break;
       case 'king':what=this.king&&{...this.king};break;
+      case 'crown':
+        this.crown=id;
+        if(a[4])this.kingAt=a[4];
+        break;
     }
     this.onevent(type,a,what);
   }

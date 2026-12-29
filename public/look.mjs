@@ -64,9 +64,32 @@ export function outline(mine,[l,t,r,b]=[0,0,N-1,N-1]){
 }
 
 function crown(c,y,s=1){
-  poly(c,INK,-.72*s,y+.08*s,-.86*s,y-.86*s,-.34*s,y-.5*s,0,y-1.06*s,.34*s,y-.5*s,.86*s,y-.86*s,.72*s,y+.08*s);
-  poly(c,YELLOW,-.62*s,y,-.74*s,y-.68*s,-.32*s,y-.36*s,0,y-.86*s,.32*s,y-.36*s,.74*s,y-.68*s,.62*s,y);
-  disc(c,0,y-.2*s,.13*s,.13*s,'#ff4f79');
+  c.save();c.translate(0,y);c.scale(s,s);
+  poly(c,INK,-.72,.05,-.91,-.97,-.37,-.63,0,-1.2,.37,-.63,.91,-.97,.72,.05);
+  poly(c,YELLOW,-.63,-.06,-.76,-.77,-.33,-.48,0,-1,.33,-.48,.76,-.77,.63,-.06);
+  poly(c,'#fff686',-.76,-.77,-.33,-.48,0,-1,-.28,-.35,-.65,-.42);
+  slab(c,-.78,-.31,1.56,.42,.13,INK);
+  slab(c,-.69,-.22,1.38,.24,.06,'#fa9125');
+  slab(c,-.69,-.22,1.38,.13,.06,'#ffeb53');
+  for(const sign of [-1,0,1]){
+    const x=sign*.83,y=sign?-.85:-1.1;
+    disc(c,x,y,.135,.135,INK);disc(c,x,y,.078,.078,YELLOW);
+    if(sign){disc(c,sign*.46,-.14,.11,.11,INK);disc(c,sign*.46,-.14,.068,.068,'#56efff');}
+  }
+  poly(c,INK,0,-.63,.29,-.27,0,.1,-.29,-.27);
+  poly(c,'#fc3166',0,-.5,.18,-.27,0,-.04,-.18,-.27);
+  disc(c,-.044,-.32,.055,.064,PAPER);
+  c.restore();
+}
+export function star(c,x,y,r){
+  for(const [color,size] of [[INK,1],[YELLOW,.72]]){
+    const points=[];
+    for(let i=0;i<10;i++){
+      const a=i*Math.PI/5,d=r*size*(i%2?.54:1);
+      points.push(x+Math.sin(a)*d,y-Math.cos(a)*d);
+    }
+    poly(c,color,...points);
+  }
 }
 // Each hat sits at the top of a blob with radius 1; y is up when negative.
 export const HATS=[
@@ -86,8 +109,9 @@ export const HATS=[
   {name:'UNICORN',price:2500,draw(c){['#ff4f79','#ff9626',YELLOW,'#2fc45c','#3f8cff'].forEach((h,i)=>disc(c,-.82+i*.13,.5-i*.2,.3,.3,h));poly(c,INK,-.26,.12,.32,-1.62,.42,.12);poly(c,'#fff3b8',-.13,.05,.28,-1.36,.31,.05);poly(c,'#e6b93a',-.06,-.2,.3,-.36,.3,-.2,-.09,-.04);poly(c,'#e6b93a',.06,-.6,.29,-.74,.3,-.6,.02,-.46);}}
 ];
 
-// A blob with radius 1 that stands at 0,0. o: {color,dir,t,go,hat,lead,king,mood}
-export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,mood=''}){
+// One crown, the same size on the little blob as on the big King.
+export const ROYAL_SCALE=1.9;
+export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,royal=king,hatHeight=royal?.16:1,mood=''}){
   const w=Math.sin(t*11)*.055*go,sx=1+w,top=-1.62*(1-w),lean=Math.cos(dir)*.16*go;
   const body=(g,fill)=>{
     c.fillStyle=fill;c.beginPath();
@@ -119,16 +143,21 @@ export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,mood=
     if(king)poly(c,INK,x-s*.3,ey-.36,x+s*.02-s*.02,ey-.3,x+s*-.22,ey-.08);
   }
   const my=ey+.45;
-  if(king){disc(c,ex-.16,my-.02,.22,.1,INK);disc(c,ex+.16,my-.02,.22,.1,INK);}
+  if(king){
+    disc(c,ex-.16,my-.02,.22,.1,INK);disc(c,ex+.16,my-.02,.22,.1,INK);
+    if(!royal){disc(c,ex,my+.11,.18,.17,'#ff84a4');disc(c,ex,my+.11,.11,.1,INK);}
+  }
   else if(mood==='yum'||mood==='brave'){disc(c,ex,my,.2,.15,INK);disc(c,ex,my+.06,.11,.07,'#ff7d8c');}
   else{c.lineWidth=.09;c.lineCap='round';c.strokeStyle=INK;c.beginPath();c.ellipse(ex,my-.08,.16,.12,0,.35,Math.PI-.35);c.stroke();}
   c.save();
   c.translate(lean,top+.17);c.rotate(lean*.6);
-  if(king)crown(c,0,1);
-  else{
+  if(!king){
+    c.save();c.scale(1+(1-hatHeight)*.56,hatHeight);
     HATS[hat]?.draw(c,t);
-    if(lead)crown(c,(hat?[0,-1.35,-1.25,-1.4,-1,-1.25,-.75,-1.05,-.95,-.9,-1.05,-1.2,-.85,-1.4][hat]:0),.72);
+    c.restore();
+    if(lead&&!royal)star(c,-.97,-.28,.47);
   }
+  if(royal)crown(c,king?0:hat?-.35:-.07,king?1:ROYAL_SCALE);
   c.restore();
 }
 export function thing(c,kind,t){

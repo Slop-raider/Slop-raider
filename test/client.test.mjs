@@ -31,11 +31,11 @@ test('a first game: watch, press Play, learn to loop, earn coins, lose, buy a ha
   assert.ok(p.ui.peak>2,'owned '+p.ui.peak);
   const [arena]=p.hall.arenas,s=arena.people[0],killer=arena.world.alive.find(b=>b.bot);
   s.blob.coins+=40;killer.spared=1e9; // Nobody else may get it first.
-  const {coins}=s.blob;
+  const {coins}=s.blob,lostCrown=arena.world.crown===s.blob;
   arena.world.splat(s.blob,killer,'cut');
   await p.run(60);
   assert.equal(p.ui.mode,'over');assert.equal(p.ui.wallet,coins);assert.ok(p.ui.record);
-  assert.equal(p.ui.cause,killer.name+' cut your tail');
+  assert.equal(p.ui.cause,killer.name+' cut your tail'+(lostCrown?' and stole your crown!':''));
   assert.match(p.status.textContent,/You owned/);
   p.click('share');await p.run(5);
   assert.match(p.copied[0],/^I owned .*Slop Island.*https:\/\/slopraider.com\/#join=[a-z0-9]{8}$/);
@@ -49,10 +49,10 @@ test('a first game: watch, press Play, learn to loop, earn coins, lose, buy a ha
   assert.equal(p.ui.mode,'play');assert.equal(p.ui.island.players.get(p.ui.island.you).hat,1);
   assert.equal(p.ui.nemesis,killer.id);
   // Revenge is sweet.
-  const had=p.ui.wallet;
+  const had=p.ui.wallet,bounty=arena.world.crown===killer?25:0;
   arena.world.splat(killer,arena.people[0].blob,'cut');
   await p.run(6);
-  assert.equal(p.ui.wallet,had+35);assert.match(p.ui.toast,/REVENGE/);
+  assert.equal(p.ui.wallet,had+35+bounty);assert.match(p.ui.toast,/REVENGE/);
   p.key('Escape');await p.run(10);
   assert.equal(p.ui.mode,'title');assert.equal(p.hall.players,0);
   p.close();

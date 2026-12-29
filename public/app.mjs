@@ -1,4 +1,4 @@
-import {N,HZ,LAND,VOTE,COIN,SLIME,CHEST,GOLD,POWERS} from './world.mjs';
+import {N,HZ,LAND,VOTE,KING,COIN,SLIME,CHEST,GOLD,POWERS,at} from './world.mjs';
 import {Arena} from './arena.mjs';
 import {Island} from './link.mjs';
 import {View,TILT} from './view.mjs';
@@ -14,7 +14,7 @@ const authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1',muteKey='slopr
 const purse=read(purseKey,{}),whole=n=>Number.isInteger(n)&&n>=0?n:0;
 const ui={mode:'title',t:0,w:1,h:1,r:1,island:null,view:null,table:[],look:null,eye:0,color:1+Math.floor(Math.random()*6),
   wallet:whole(purse.coins),owned:[0,...(Array.isArray(purse.owned)?purse.owned.filter(i=>HATS[i]&&i):[])],hat:0,
-  best:Number(read(bestKey,0))||0,mute:!!read(muteKey,false),dare:null,nemesis:0,danger:0,hint:'',peak:0,voted:false,crowned:false,
+  best:Number(read(bestKey,0))||0,mute:!!read(muteKey,false),dare:null,nemesis:0,danger:0,hint:'',peak:0,voted:false,loopedKing:false,
   toast:'',toastAt:0,toastEnd:0,hover:'',down:'',stick:null,end:null,endAt:0,cause:'',earned:'',from:'title'};
 if(ui.owned.includes(purse.hat))ui.hat=purse.hat;
 const keep=()=>save(purseKey,{coins:ui.wallet,owned:ui.owned.filter(i=>i),hat:ui.hat});
@@ -134,11 +134,23 @@ function ask(){
   asked=ui.t;
   say({t:'play',join:joinCode(),hat:ui.hat});
 }
+let homecoming=null;
 function hear(m){
   heardAt=performance.now();
   if(m.a!==undefined)return earn(m);
   switch(m.t){
-    case undefined:if(island.owner)island.apply(m);return;
+    case undefined:{
+      if(!island.owner)return;
+      island.apply(m);
+      // Land arrives just before the crown won by that same loop.
+      const wearer=island.you&&island.crown===island.you&&island.players.get(island.you);
+      // Crossing only a protected patch can bring the ducks home with no new land.
+      if(!homecoming&&wearer&&!(wearer.flags&1)&&view.parade.birds.length&&!document.hidden)
+        homecoming=[at(wearer.x,wearer.y),1];
+      if(homecoming)view.parade.close(homecoming,ui.t,wearer);
+      homecoming=null;
+      return;
+    }
     case 'auth':sync(m);ui.guest=false;return;
     case 'guest':ui.guest=true;return;
     case 'reward':
@@ -152,6 +164,7 @@ function hear(m){
     case 'full':if(ui.mode==='join'||ui.waiting){ui.waiting=false;if(ui.mode==='join')ui.mode='title';notify('THE ISLAND IS FULL. TRY AGAIN IN A MOMENT');}return;
     case 'watch':case 'sync':
       island.load(m);
+      view.flight=null;
       if(m.t==='watch')view.reset(island);
       return;
     case 'start':
@@ -167,7 +180,7 @@ function begin(m){
   // That blob may be somebody else by now.
   const foe=island.players.get(ui.nemesis);
   if(!foe||foe.name!==ui.foeName)ui.nemesis=0;
-  Object.assign(ui,{mode:'play',waiting:false,color:m.you,eye:m.you,want:me.dir,peak:0,voted:false,crowned:false,counted:0,danger:0,earned:'',shared:false,first:false,loops:0,hintEnd:0,stick:null});
+  Object.assign(ui,{mode:'play',waiting:false,color:m.you,eye:m.you,want:me.dir,peak:0,voted:false,loopedKing:false,counted:0,danger:0,earned:'',shared:false,first:false,loops:0,hintEnd:0,stick:null});
   acc=0;
   play.start();
   status.textContent='Playing';
@@ -190,6 +203,7 @@ function finish(end){
   ui.record=end.top>ui.best;
   if(ui.record){ui.best=end.top;save(bestKey,ui.best);}
   Object.assign(ui,{mode:'over',end,endAt:ui.t,stick:null,hint:'',danger:0,nemesis:end.id||0,foeName:end.by,cause:(causes[end.how]||causes.cut)(end.by||'Somebody')});
+  if(end.crowned&&end.by)ui.cause+=' and stole your crown!';
   if(last)ui.look=[last.x,last.y];
   ui.eye=0;
   held.clear();
@@ -219,7 +233,7 @@ function event(type,a,what){
       if(id!==you&&!loud(p.x,p.y))return;
       const n=view.flash(cells,COLORS[id]);
       if(id!==you)return;
-      if(loop)view.parade.close(cells,ui.t);
+      if(loop)homecoming=cells;
       const share=n/LAND*100;
       view.say(p.sx??p.x,p.sy??p.y,'+'+(share>=10?share.toFixed(0):Math.max(.1,share).toFixed(1))+'%',COLORS[id].light,Math.min(1.7,.9+share*.12));
       play.land(share);buzz(Math.min(40,10+share*6));
@@ -233,7 +247,8 @@ function event(type,a,what){
       if(by===you&&you){
         const revenge=id===ui.nemesis&&what.name===ui.foeName;
         view.say(what.x,what.y,how==='loop'?'SWALLOWED!':'SPLAT!',YELLOW,1.5);
-        notify(revenge?'REVENGE! '+what.name+' IS GONE. +25 COINS':'YOU '+(how==='cut'?'SPLATTED ':'SWALLOWED ')+what.name+'! +10 COINS',YELLOW);
+        if(island.crown===id)notify((revenge?'REVENGE! ':'')+'CROWN STOLEN! +'+KING.bounty+' BONUS COINS',YELLOW,3);
+        else notify(revenge?'REVENGE! '+what.name+' IS GONE. +25 COINS':'YOU '+(how==='cut'?'SPLATTED ':'SWALLOWED ')+what.name+'! +10 COINS',YELLOW);
         if(revenge){ui.wallet+=25;keep();}
         view.shake=.8;play.splat();play.kill();buzz(60);
         dared('cut');if(how==='loop')dared('loop');
@@ -258,9 +273,19 @@ function event(type,a,what){
     }
     case 'king':
       if(what)view.splash(what.x,what.y,KINGLY.main,60,1.6);
-      if(a[0]===you&&you){ui.crowned=true;notify('YOU LOOPED THE SLOP KING! +60 COINS',YELLOW,4);view.shake=1;play.king();buzz(100);dared('king');}
-      else if(ui.mode==='play')notify(name(a[0])+' LOOPED THE SLOP KING');
+      if(a[0]===you&&you){ui.loopedKing=true;notify('KING LOOPED! HIS CROWN IS YOURS! +'+KING.worth,YELLOW,4);view.shake=1;play.king();buzz(100);dared('king');}
       return;
+    case 'crown':{
+      const [to,from,x,y,until]=a;
+      view.toss(to,from,x,y,until);
+      if(!until)return;
+      if(!to){
+        const former=island.players.get(from);
+        if(former)former.released=ui.t;
+        if(you)play.whistle();
+      }else if(you&&to!==you)notify(name(to)+' HAS THE CROWN! SPLAT FOR +'+KING.bounty,YELLOW,3);
+      return;
+    }
     // Everybody hears the volcano, wherever they are.
     case 'smoke':
       if(ui.mode!=='play')return;
@@ -285,7 +310,12 @@ function event(type,a,what){
       view.sink(...a);
       if(ui.mode==='play'){if(loud(...a))view.say(...a,'BURP...',PAPER,1.1);play.burp(.35+.65*loud(...a));notify('NOBODY LOOPED THE VOLCANO. BURP...');}
       return;
-    case 'kingin':if(ui.mode==='play'){notify('THE SLOP KING IS HERE. LOOP HIM!',YELLOW);play.crown();}return;
+    case 'kingin':
+      if(you){
+        notify(view.flight?'THE KING CALLED HIS CROWN BACK!':'LOOP THE SLOP KING TO STEAL HIS CROWN!',YELLOW);
+        if(!view.flight)play.crown();
+      }
+      return;
     case 'clang':if((a[0]===you||a[1]===you)&&you&&ui.t>clangAt){clangAt=ui.t+.4;play.clang();}
   }
 }

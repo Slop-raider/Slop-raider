@@ -1,13 +1,13 @@
 // The parade is local to the player. Its only map is the polyline already drawn on screen.
 import {N} from './world.mjs';
-import {INK,PAPER,YELLOW,disc,poly,slab} from './look.mjs';
+import {INK,PAPER,YELLOW,disc,poly,slab,star} from './look.mjs';
 import {play} from './sound.mjs';
 
 const clamp=x=>Math.min(1,Math.max(0,x)),arc=x=>4*x*(1-x);
 const BILL='#ff8123',DOWN='#ffe44c';
 
 // A 32-unit duck, centred on its tummy and facing right.
-export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=false,open=false}){
+export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=false,open=false,bow=0}){
   c.save();
   c.scale(size*face/32,size/32);
   c.rotate(tilt+step*.1);
@@ -15,6 +15,9 @@ export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=
   for(const s of [-1,1]){
     const x=-1+s*(4.5+step*2),y=14.5-Math.max(0,step*s)*3;
     disc(c,x,y,4.4,3.2,INK);disc(c,x,y,2.7,1.7,BILL);
+  }
+  if(bow){
+    c.translate(0,10);c.rotate(bow*.93);c.translate(0,-10);
   }
   // One continuous outline from the upturned tail to the crown.
   c.beginPath();c.moveTo(-6,-2);
@@ -36,7 +39,9 @@ export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=
   const by=cheer||open?-4:-2.6;
   disc(c,12,by,5.6,3.4,INK);disc(c,12,by,4,1.8,BILL);
   disc(c,-1,-2,2.5,1.4,'#ff9870');
-  if(cheer){
+  if(bow){
+    c.lineWidth=2;c.beginPath();c.moveTo(1,-6);c.quadraticCurveTo(3,-3,6,-6);c.stroke();
+  }else if(cheer){
     c.lineWidth=2;c.beginPath();c.moveTo(1,-5);c.quadraticCurveTo(3,-9,5,-5);c.stroke();
   }else{
     disc(c,3,-6,2.4,2.85,INK);disc(c,3.7,-7,.85,.9,PAPER);
@@ -117,10 +122,12 @@ export class Parade{
         face:Math.abs(dx)<.1?(old?.face??this.side):Math.sign(dx),born,bucket,step,trip};
     });
   }
-  close(cells,t){
+  close(cells,t,sovereign){
     if(!this.birds.length||!cells.length)return;
     play.cheer(this.birds.length);
-    this.birds.forEach((b,i)=>this.divers.push({...b,...landing(b,cells),at:t+.32+i*.09}));
+    this.birds.forEach((b,i)=>this.divers.push({...b,...landing(b,cells),
+      face:sovereign?Math.sign(sovereign.x-b.x)||b.face:b.face,
+      salute:!!sovereign,at:t+(sovereign?1.12+i*.055:.32+i*.09)}));
     this.birds=[];this.trip=null;
   }
   draw(c,stand,t,calm){
@@ -139,7 +146,12 @@ export class Parade{
     this.divers=this.divers.filter(d=>{
       const u=clamp((t-d.at)/.35),s=(t-d.at-.35)/.32;
       if(s>=1)return false;
-      if(s<0){
+      if(d.salute&&t<d.at){
+        const left=d.at-t,bow=calm?.7:Math.min(clamp((1.05-left)*4),clamp(left*4));
+        stand(d.x,d.y,1,.6);
+        duck(c,{...d,size:1.28,step:0,bow});
+        if(bow>.55)star(c,0,-1,.29*bow);
+      }else if(s<0){
         const x=d.x+(d.tx-d.x)*u,y=d.y+(d.ty-d.y)*u;
         const jump=calm?0:u>0?arc(u)*1.15:Math.abs(Math.sin((t-d.at)*11))*.35;
         stand(x,y,1,.6+jump);

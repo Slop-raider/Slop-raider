@@ -4,7 +4,7 @@ export const VOTE=5; // Percent of the island that earns a vote.
 export const COIN=0,SLIME=1,CHEST=2,GOLD=3;
 export const WORTH=[2,4,10,25];
 export const POWERS=['sauce','bubble','splash'];
-export const KING={r:2.5,pace:3.1,worth:60,away:35*HZ};
+export const KING={r:2.5,pace:3.1,worth:60,away:35*HZ,bounty:25};
 // It smokes, stands there and sinks again. Whoever loops it gets so many splats of land.
 export const VOLCANO={smoke:5*HZ,stay:40*HZ,every:60*HZ,blobs:10};
 const CRUMB=12; // Cells that slop from the sky always leave to a rival.
@@ -41,7 +41,7 @@ export function runs(cells){
 }
 
 export class World{
-  time=0;ids=0;items=new Map();players=new Map();king=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];
+  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   #seen=new Uint8Array(N*N);
@@ -126,7 +126,12 @@ export class World{
     const share=percent(p.land),killer=by&&this.players.get(by.id)===by?by:null;
     if(killer){killer.kills++;killer.coins+=10;}
     this.emit('splat',p.id,killer?.id||0,how);
-    p.end={how,by:killer};
+    const crowned=this.crown===p;
+    if(crowned){
+      if(killer)killer.coins+=KING.bounty;
+      this.passCrown(p,killer);
+    }
+    p.end={how,by:killer,crowned};
     if(how!=='left')for(let i=0,n=Math.min(12,3+Math.floor(share/2));i<n;i++){
       const a=this.random()*2*Math.PI,d=1+this.random()*4;
       this.put(COIN,p.x+Math.cos(a)*d,p.y+Math.sin(a)*d);
@@ -168,6 +173,7 @@ export class World{
         this.king=null;this.kingAt=this.time+KING.away;
         p.kings++;p.coins+=KING.worth;
         this.emit('king',p.id);
+        this.passCrown(king,p);
       }
     }
     for(const v of robbed)if(v.land<=0)this.splat(v,p,'land');
@@ -342,6 +348,12 @@ export class World{
       return !v||v===p||v.land-bite.get(v.id)>=CRUMB;
     }),false,true);
   }
+  // Only a loop starts the clock. The King has no seat, and a departure
+  // without a living killer leaves the crown off the board until he returns.
+  passCrown(from,to){
+    this.crown=to?.id?to:null;
+    this.emit('crown',to?.id||0,from.id||0,from.x,from.y,to?this.kingAt:0);
+  }
   // The King strolls past people's borders and tramples the tails in his way.
   reign(){
     let {king}=this;
@@ -349,6 +361,7 @@ export class World{
       if(this.time<this.kingAt)return;
       const [x,y]=this.home();
       this.king={x,y,dir:0,goal:null,until:0};
+      if(this.crown)this.passCrown(this.crown,this.king);
       return this.emit('kingin');
     }
     if(!king.goal||king.until<this.time||Math.hypot(king.goal[0]-king.x,king.goal[1]-king.y)<2){
