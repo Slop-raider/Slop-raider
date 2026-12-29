@@ -1,7 +1,7 @@
 // Everything on the glass. Draws the menus and tells the page where its buttons are.
 import {MID,RADIUS,VOTE,KING,HZ,COIN} from './world.mjs';
 import {COLORS,KINGLY,HATS,INK,PAPER,YELLOW,blob,thing,coronet,star,disc,poly,slab,volcano,text,wide} from './look.mjs';
-import {Plate} from './stamp.mjs';
+import {Plate,stamp} from './stamp.mjs';
 import {waddle} from './ducks.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
@@ -9,6 +9,10 @@ export const DARES=[
   {id:'cut',goal:3,words:'Splat 3 rivals'},{id:'chest',goal:4,words:'Loop 4 treasure chests'},{id:'share',goal:8,words:'Own 8% of the island'},
   {id:'slime',goal:15,words:'Loop 15 slimes'},{id:'loop',goal:1,words:'Swallow a rival whole'},{id:'king',goal:1,words:'Loop the Slop King'},{id:'coin',goal:40,words:'Loop 40 coin piles'}];
 export const PRIZE=80;
+// The map and the direction marker share just two volcano poses.
+function ventIcon(c,scale,rise=1){
+  stamp(c,'vent'+rise,scale,-1.6,-1.8,3.2,2.4,g=>volcano(g,{rise}));
+}
 export const causes={cut:n=>n+' cut your tail',loop:n=>n+' looped you whole',land:n=>n+' took all your land',king:()=>'The Slop King stepped on your tail',left:()=>'You left the island',away:()=>'You fell asleep'};
 
 export class Hud{
@@ -219,7 +223,7 @@ export class Hud{
     if(hill){
       const s=mr*.17,X=x0+(hill.x-MID)*k,Y=y0+(hill.y-MID)*k*.86;
       if(!ui.view.calm){const u=ui.t*.8%1;c.globalAlpha=1-u;c.strokeStyle='#ff4f29';c.lineWidth=2;c.beginPath();c.ellipse(X,Y,s*(.6+u*2),s*(.5+u*1.7),0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
-      c.setTransform(s*ui.r,0,0,s*ui.r,X*ui.r,(Y+s*.6)*ui.r);volcano(c,{rise:island.n<hill.up?.6:1});this.flat();
+      c.setTransform(s*ui.r,0,0,s*ui.r,X*ui.r,(Y+s*.6)*ui.r);ventIcon(c,s*ui.r,island.n<hill.up?.6:1);this.flat();
     }
     // Everybody sees where the slop is flying.
     for(const b of ui.view.lava){const u=Math.min(1,Math.max(0,(island.show+3-b.from)/(b.to-b.from)));dot(b.x0+(b.x-b.x0)*u,b.y0+(b.y-b.y0)*u,1.6+Math.sin(u*Math.PI)*1.6,b.color.main);}
@@ -236,7 +240,7 @@ export class Hud{
     this.button('sound',ui.mute?'Sound on':'Sound off',12+bs+12,h-bs-18,bs,bs,{color:'#7d58d8',icon:(x,y)=>this.speaker(x,y)});
     if(!me)return;
     if(target&&target!==me)this.arrow(target.sx,target.sy,wearer?COLORS[wearer.id].main:YELLOW,()=>coronet(c,.53,1.05,ui.r*(small?17:21)*.75));
-    if(hill)this.arrow(hill.x,hill.y,'#ff9626',()=>{c.save();c.scale(.6,.6);c.translate(0,.75);volcano(c,{});c.restore();});
+    if(hill)this.arrow(hill.x,hill.y,'#ff9626',()=>{c.save();c.scale(.6,.6);c.translate(0,.75);ventIcon(c,ui.r*(small?17:21)*.45);c.restore();});
     const foe=island.players.get(ui.nemesis);
     if(foe&&foe!==wearer)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
     const power=me.flags&2?['HOT SAUCE: RUN!','#ff9626']:me.flags&4?['BUBBLE: YOUR TAIL IS SAFE','#a8f0ff']:null;

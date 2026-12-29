@@ -5,12 +5,15 @@ import {N} from '../public/world.mjs';
 import {outline} from '../public/look.mjs';
 import {stamps} from '../public/stamp.mjs';
 import {Pace,PIXELS} from '../public/pace.mjs';
+import {tailPath} from '../public/view.mjs';
 
 const dice=seed=>()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
 test('a phone paints little in each frame, and its pictures stay few',async t=>{
   const p=await open({width:390,height:844,ratio:3,touch:true,random:dice(7),storage:{slopraider_loops_v1:true}});
   t.after(()=>p.close());
   await p.join();
+  assert.equal(p.ui.r,1.5);
+  assert.ok(p.canvas.width*p.canvas.height<=750000);
   const [arena]=p.hall.arenas,ways=['ArrowUp','ArrowRight','ArrowDown','ArrowLeft'];
   let paints=0,pieces=0,frames=0,ground=p.view.ground.paints,made=p.made();
   for(let i=0;i<10;i++){
@@ -19,17 +22,52 @@ test('a phone paints little in each frame, and its pictures stay few',async t=>{
     p.key(way);
     await p.run(60,()=>{
       frames++;
+      assert.equal(p.ctx.ops.some(([name])=>name==='fillRect'),false,'sea is already in the ground');
       for(const [name,path] of p.ctx.ops)if(/^(fill|stroke|clip|fillRect|fillText|strokeText|drawImage)$/.test(name)){paints++;if(Array.isArray(path))pieces+=path.length;}
     });
     p.key(way,'keyup');
   }
   assert.equal(p.ui.mode,'play');
-  assert.ok(paints/frames<290,'paints: '+paints/frames);
-  assert.ok(pieces/frames<900,'pieces of path: '+pieces/frames);
+  assert.ok(paints/frames<130,'paints: '+paints/frames);
+  assert.ok(pieces/frames<180,'pieces of path: '+pieces/frames);
   ground=p.view.ground.paints-ground;
   assert.ok(ground>3&&ground<frames/8,'the ground was painted '+ground+' times in '+frames+' frames');
   assert.ok(p.made()-made<frames/3,'new pictures: '+(p.made()-made));
   assert.ok(stamps().area<8e6&&stamps().count<450);
+});
+test('phone rotation and quality changes keep controls and camera in CSS pixels',async t=>{
+  const p=await open({width:390,height:844,ratio:3,touch:true,random:dice(12)});
+  t.after(()=>p.close());
+  await p.join();
+  p.pointer('pointerdown',100,200,'touch',7);
+  for(const [w,h,level] of [[844,390,1],[390,844,3],[390,844,0]]){
+    p.ui.pace.level=level;
+    globalThis.innerWidth=w;globalThis.innerHeight=h;
+    p.win.dispatchEvent(new Event('resize'));
+    p.pointer('pointermove',140,200,'touch',7);
+    await p.run(1);
+    assert.equal(p.canvas.width,Math.round(w*1.5*PIXELS[level]));
+    assert.equal(p.canvas.height,Math.round(h*1.5*PIXELS[level]));
+    assert.deepEqual(p.view.put(p.view.x,p.view.y),[w/2,h/2]);
+    assert.equal(p.ui.stick.dx,40);
+    assert.equal(p.ui.want,0);
+    assert.ok(p.view.ground.canvas.ctx.ops.some(([op,color])=>op==='fillStyle'&&color==='#2fb5cf'));
+  }
+});
+test('long tails keep bends, reversals and crossings without drawing the hidden stretch',t=>{
+  const original=globalThis.Path2D;
+  t.after(()=>{globalThis.Path2D=original;});
+  globalThis.Path2D=class{
+    ops=[];
+    moveTo(x,y){this.ops.push(['move',x,y]);}
+    lineTo(x,y){this.ops.push(['line',x,y]);}
+  };
+  const run=Array.from({length:101},(_,i)=>[i,4]);
+  assert.deepEqual(tailPath(run,10,0,90,10).ops,[['move',9,4],['line',91,4]]);
+  assert.equal(tailPath(run,0,5,50,10),null);
+  const turns=[[0,4],[100,4],[102,7],[50,7],[50,8],[50,6]];
+  assert.deepEqual(tailPath(turns,10,0,90,10).ops,[
+    ['move',0,4],['line',100,4],['move',102,7],['line',50,7],['line',50,8],['line',50,6]]);
 });
 test('the ground picture covers the whole screen and is where the camera says, also when it shakes',async t=>{
   const p=await open({width:390,height:844,ratio:3,touch:true,random:dice(11),storage:{slopraider_loops_v1:true}});
@@ -96,6 +134,13 @@ test('slow frames cost pixels only as long as that helps',()=>{
   let sharp=0,all=0;
   go(saver,240,l=>{all++;if(!l)sharp++;return 1/30;});
   assert.ok(sharp/all>.8,'sharp '+sharp/all);
+  // Some devices miss every other refresh until the very lowest setting.
+  const heavy=new Pace();
+  go(heavy,5,l=>l===3?1/60:1/30);
+  assert.equal(heavy.level,3);
+  // A suddenly busy scene overrides a previous battery-saver estimate.
+  go(saver,4,l=>l?1/60:1/20);
+  assert.equal(saver.level,1);
   // It was only busy for a moment.
   const moment=new Pace();
   go(moment,8,fill);assert.ok(moment.level);

@@ -6,7 +6,13 @@ import {sheet} from './stamp.mjs';
 
 export const TILT=.8; // The ground is seen at an angle.
 export const THICK=.55;
+export function shore(c,swell){
+  disc(c,MID,MID+1.6,RADIUS+6+swell,RADIUS+6+swell,'#45c6db');
+  disc(c,MID,MID+1.6,RADIUS+3.4-swell,RADIUS+3.4-swell,'#8ee6ea');
+  disc(c,MID,MID+1.7,RADIUS+1.5,RADIUS+1.5,'#b98a4c');
+}
 export class Ground{
+  cacheSea=false;
   old=true;paints=0;px=0;x0=0;y0=0;X=null;Y=null;
   // Does this box of cells show in the picture?
   touches([l,t,r,b]){
@@ -44,12 +50,18 @@ export class Ground{
   }
   paint(lands,w,h){
     this.old=false;this.paints++;
-    const canvas=this.canvas??=sheet(w,h),c=this.c??=canvas.getContext('2d'),{px,x0,y0}=this;
+    const canvas=this.canvas??=sheet(w,h),c=this.c??=canvas.getContext('2d',{alpha:!this.cacheSea}),{px,x0,y0}=this;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);
     c.globalAlpha=1;c.lineCap=c.lineJoin='round';
     const ground=(dx,dy)=>c.setTransform(px,0,0,px*TILT,(dx-x0)*px,(dy-y0)*px*TILT);
     const x1=x0+w/px,y1=y0+h/px/TILT;
+    // On touch screens, include the water in the opaque picture. Otherwise the beach
+    // costs up to four screen-sized fills underneath the sand on every single frame.
+    if(this.cacheSea){
+      c.fillStyle='#2fb5cf';c.fillRect(0,0,w,h);
+      ground(0,0);shore(c,0);
+    }
     ground(0,0);
     disc(c,MID,MID,RADIUS+1.4,RADIUS+1.4,'#f8edcf');
     // Checkered sand.

@@ -3,21 +3,29 @@ import {N,KING,isle} from './world.mjs';
 import {INK,PAPER,YELLOW,outline,disc} from './look.mjs';
 
 // Exact Euclidean nearest owned cell and closest border point on that cell.
-export function nearestHome(owner,id,px,py){
+export function nearestHome(owner,id,px,py,box){
   const cx=Math.max(0,Math.min(N-1,Math.floor(px))),cy=Math.max(0,Math.min(N-1,Math.floor(py)));
+  const [l,t,right,bottom]=box??[0,0,N-1,N-1];
   let best=Infinity,gx=-1,gy=-1,hx=px,hy=py;
   const check=(x,y)=>{
-    if(x<0||y<0||x>=N||y>=N||owner[y*N+x]!==id)return;
+    if(owner[y*N+x]!==id)return;
     const tx=px<x?x:px>x+1?x+1:px,ty=py<y?y:py>y+1?y+1:py;
     const d2=(tx-px)*(tx-px)+(ty-py)*(ty-py);
     if(d2<best){best=d2;gx=x;gy=y;hx=tx;hy=ty;}
   };
-  let maxR=N;
-  for(let r=0;r<=maxR;r++){
-    if(!r)check(cx,cy);
-    else{
-      for(let i=-r;i<=r;i++){check(cx+i,cy-r);check(cx+i,cy+r);}
-      for(let i=-r+1;i<=r-1;i++){check(cx-r,cy+i);check(cx+r,cy+i);}
+  // Only visit the parts of each ring that intersect the player's land bounds.
+  // Keep the original visit order so equidistant cells still break ties the same way.
+  let maxR=Math.max(cx-l,right-cx,cy-t,bottom-cy);
+  for(let r=Math.max(0,l-cx,cx-right,t-cy,cy-bottom);r<=maxR;r++){
+    const up=cy-r>=t&&cy-r<=bottom,down=r>0&&cy+r>=t&&cy+r<=bottom;
+    if(up||down)for(let x=Math.max(l,cx-r);x<=Math.min(right,cx+r);x++){
+      if(up)check(x,cy-r);
+      if(down)check(x,cy+r);
+    }
+    const left=cx-r>=l&&cx-r<=right,east=cx+r>=l&&cx+r<=right;
+    if(left||east)for(let y=Math.max(t,cy-r+1);y<=Math.min(bottom,cy+r-1);y++){
+      if(left)check(cx-r,y);
+      if(east)check(cx+r,y);
     }
     if(best===0)break;
     if(best<Infinity){
@@ -50,6 +58,11 @@ export class Preview{
   #mask=new Uint32Array(N*N);
   #stack=new Int32Array(N*N);
   #gen=0;
+  #filled=0;
+  #walls=0;
+  #version=-1;
+  #spared=0;
+  #id=0;
   #box=[N,N,0,0];
   #boxKey='';
   #key='';
@@ -64,12 +77,12 @@ export class Preview{
     this.active=false;this.count=0;this.path=null;this.from=null;this.home=null;this.dist=0;this.#key='';
   }
 
-  has(cell){return this.active&&this.count>0&&cell>=0&&cell<N*N&&this.#mask[cell]===this.#gen;}
+  has(cell){return this.active&&this.count>0&&cell>=0&&cell<N*N&&this.#mask[cell]===this.#filled;}
 
   catches(x,y){
     if(!this.active||!this.count)return false;
     const gx=Math.floor(x),gy=Math.floor(y);
-    return gx>=0&&gy>=0&&gx<N&&gy<N&&this.#mask[gy*N+gx]===this.#gen;
+    return gx>=0&&gy>=0&&gx<N&&gy<N&&this.#mask[gy*N+gx]===this.#filled;
   }
 
   #bump(){
@@ -91,11 +104,12 @@ export class Preview{
     return this.#box=[l,t,r,b];
   }
 
-  update(island,me,trail){
+  update(island,me,trail,box){
     const px=me?.sx??me?.x,py=me?.sy??me?.y;
     if(!me||!trail||!trail.length||!island.land[me.id]||!Number.isFinite(px)||!Number.isFinite(py)){this.clear();return;}
     const {owner}=island,id=me.id;
-    const home=nearestHome(owner,id,px,py);
+    box??=this.#ownedBox(owner,id,island.ver);
+    const home=nearestHome(owner,id,px,py,box);
     if(!home){this.clear();return;}
     this.from=[px,py];this.home=[home.x,home.y];this.dist=home.dist;
 
@@ -107,10 +121,14 @@ export class Preview{
     this.#key=key;
 
     const gen=this.#bump(),wall=this.#wall,seen=this.#seen,mask=this.#mask,stack=this.#stack;
-    let [l,t,r,d]=this.#ownedBox(owner,id,island.ver);
+    let [l,t,r,d]=box;
     const wallCells=[];
+    // New samples along a trail often cover exactly the same cells. Compare
+    // unique cells against the previous wall before flooding or tracing again.
+    let same=this.active&&gen>1&&this.#id===id&&this.#version===island.ver&&this.#spared===spared;
     const markWall=c=>{
       if(owner[c]===id||wall[c]===gen)return;
+      if(wall[c]!==gen-1)same=false;
       wall[c]=gen;wallCells.push(c);
       const x=c%N,y=(c-x)/N;
       if(x<l)l=x;if(x>r)r=x;if(y<t)t=y;if(y>d)d=y;
@@ -121,7 +139,7 @@ export class Preview{
     const touches=owner[sy*N+sx]===id||(sx>0&&owner[sy*N+sx-1]===id)||(sx+1<N&&owner[sy*N+sx+1]===id)||
       (sy>0&&owner[(sy-1)*N+sx]===id)||(sy+1<N&&owner[(sy+1)*N+sx]===id);
     if(!touches){
-      const start=nearestHome(owner,id,trail[0][0],trail[0][1]);
+      const start=nearestHome(owner,id,trail[0][0],trail[0][1],box);
       if(start&&start.dist<=3.5)lineCells(start.gx+.5,start.gy+.5,trail[0][0],trail[0][1],markWall);
     }
 
@@ -129,6 +147,8 @@ export class Preview{
     const last=trail[trail.length-1];
     lineCells(last[0],last[1],home.gx+.5,home.gy+.5,markWall);
 
+    if(same&&wallCells.length===this.#walls)return;
+    this.#walls=wallCells.length;this.#version=island.ver;this.#id=id;this.#spared=spared;this.#filled=gen;
     if(!wallCells.length){this.active=true;this.count=0;this.path=null;return;}
 
     l=Math.max(0,l-1);t=Math.max(0,t-1);r=Math.min(N-1,r+1);d=Math.min(N-1,d+1);

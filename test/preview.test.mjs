@@ -55,6 +55,39 @@ test('lineCells produces a 4-connected path from start to end with no diagonal l
   }
 });
 
+test('bounding the home search skips empty water and preserves the nearest point and ties',()=>{
+  const owner=new Uint8Array(N*N),box=[14,68,21,79];
+  for(let y=68;y<=79;y++)for(let x=14;x<=21;x++)if((x+y)%3)owner[y*N+x]=1;
+  for(const [x,y] of [[120.5,75],[15.5,70.5],[14,68],[75,125],[3.1,74.9],[40,11],[14.5,3]]){
+    let reads=0;
+    const bounded=new Proxy(owner,{get:(a,k)=>{reads++;return a[k];}});
+    assert.deepEqual(nearestHome(bounded,1,x,y,box),nearestHome(owner,1,x,y));
+    assert.ok(reads<=8*12,'visited '+reads+' cells');
+  }
+});
+
+test('unchanged walls reuse the preview until a cell changes hands',t=>{
+  const original=globalThis.Path2D;
+  t.after(()=>{globalThis.Path2D=original;});
+  globalThis.Path2D=FakePath;
+  const island=makeIsland(1,[at(70,75)]),preview=new Preview();
+  const {me}=island;
+  me.sx=75.5;me.sy=75.5;
+  const trail=[[71.5,75.5],[me.sx,me.sy]];
+  preview.update(island,me,trail);
+  const path=preview.path,cell=at(73,75);
+  for(const x of [72,73,74]){
+    trail.splice(-1,0,[x,75.5]);
+    preview.update(island,me,trail);
+    assert.equal(preview.path,path);
+    assert.ok(preview.has(cell)&&preview.catches(73,75));
+  }
+  island.owner[cell]=1;island.land[1]++;island.ver++;
+  preview.update(island,me,trail);
+  assert.notEqual(preview.path,path);
+  assert.equal(preview.has(cell),false);
+});
+
 test('Preview fills the straight-home capture area, skips spared patches, and tracks growth',()=>{
   const prevPath=globalThis.Path2D;
   globalThis.Path2D=FakePath;

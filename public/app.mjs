@@ -42,9 +42,14 @@ setMute(ui.mute);
 const view=ui.view=new View(canvas),hud=new Hud();
 view.calm=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const phone=!!globalThis.matchMedia?.('(pointer:coarse)').matches,pace=ui.pace=new Pace();
+view.ground.cacheSea=phone;
 function resize(){
   ui.w=Math.max(1,innerWidth);ui.h=Math.max(1,innerHeight);
-  const most=Math.min(globalThis.devicePixelRatio||1,2),r=Math.min(most,Math.sqrt((phone?1.7e6:2.6e6)/(ui.w*ui.h)))*PIXELS[pace.level],w=Math.round(ui.w*r),h=Math.round(ui.h*r);
+  // Start with a smaller backing store on high-density phones, including the first few
+  // seconds before Pace has any measurements. Input and camera stay in CSS pixels.
+  const most=Math.min(globalThis.devicePixelRatio||1,phone?1.5:2);
+  const r=Math.min(most,Math.sqrt((phone?.95e6:2.6e6)/(ui.w*ui.h)))*PIXELS[pace.level];
+  const w=Math.max(1,Math.round(ui.w*r)),h=Math.max(1,Math.round(ui.h*r));
   view.dust=DUST[pace.level]*(phone?.7:1);
   // Even the same size again would cost a whole new canvas.
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
@@ -490,13 +495,19 @@ function teach(me){
 }
 let alarmAt=0;
 function watchOut(me){
-  let most=99;
+  const close=p=>{
+    if((p.sx-me.sx)**2+(p.sy-me.sy)**2>=1600)return false;
+    for(let i=0;i<me.points.length;i+=2){
+      const q=me.points[i];
+      if((p.sx-q[0])**2+(p.sy-q[1])**2<6.5**2)return true;
+    }
+    return false;
+  };
+  ui.danger=0;
   if(me.flags&1&&!(me.flags&12)){
-    const foes=[...island.players.values()].filter(p=>p!==me);
-    if(island.king)foes.push(island.king);
-    for(const p of foes)if(Math.hypot(p.sx-me.sx,p.sy-me.sy)<40)for(let i=0;i<me.points.length;i+=2)most=Math.min(most,Math.hypot(p.sx-me.points[i][0],p.sy-me.points[i][1]));
+    if(island.king&&close(island.king))ui.danger=1;
+    else for(const p of island.players.values())if(p!==me&&close(p)){ui.danger=1;break;}
   }
-  ui.danger=most<6.5?1:0;
   if(ui.danger&&ui.t>alarmAt){alarmAt=ui.t+.7;play.alarm();}
 }
 

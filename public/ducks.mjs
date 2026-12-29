@@ -66,10 +66,10 @@ export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=
 // A duck on its way, from a small set of pictures. scale: real pixels in one unit.
 const STEPS=4;
 export function waddle(c,o,scale){
-  if(o.cheer||o.huff||o.bow)return duck(c,o);
-  const {size,face=1,step=0,bucket=false,open=false,tilt=0}=o,n=Math.round(step*STEPS);
+  if(o.huff||o.bow)return duck(c,o);
+  const {size,face=1,step=0,bucket=false,open=false,cheer=false,tilt=0}=o,n=Math.round(step*STEPS);
   c.save();c.scale(size*face,size);c.rotate(tilt);
-  stamp(c,'duck'+n+(bucket?'b':'')+(open?'o':''),scale,-.75,-.85,1.5,1.5,g=>duck(g,{size:1,step:n/STEPS,bucket,open}));
+  stamp(c,'duck'+n+(bucket?'b':'')+(cheer?'c':open?'o':''),scale,-.75,-.85,1.5,1.5,g=>duck(g,{size:1,step:n/STEPS,bucket,open,cheer}));
   c.restore();
 }
 
@@ -166,7 +166,7 @@ export class Parade{
         const x=d.x+(d.tx-d.x)*u,y=d.y+(d.ty-d.y)*u;
         const jump=calm?0:u>0?arc(u)*1.15:Math.abs(Math.sin((t-d.at)*11))*.35;
         stand(x,y,1,.6+jump);
-        duck(c,{...d,size:1.18*(1-u**4),step:calm?0:Math.sin(t*30),cheer:true,tilt:calm?0:1.8*u*u});
+        waddle(c,{...d,size:1.18*(1-u**4),step:calm?0:Math.sin(t*30),cheer:true,tilt:calm?0:1.8*u*u},scale*1.18);
         if(!u){
           const h=-1-jump*.35;
           disc(c,-.1,h,.14,.14,'#ff4273');disc(c,.1,h,.14,.14,'#ff4273');

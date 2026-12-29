@@ -165,14 +165,38 @@ export const HATS=[
   {name:'SPROUT',price:150,draw(c){slab(c,-.09,-.74,.18,.84,.08,'#2a7d3c');c.save();c.translate(0,-.68);c.rotate(-.5);disc(c,-.42,0,.46,.25,INK);disc(c,-.42,0,.37,.17,'#5fdc5a');c.rotate(1);disc(c,.42,0,.46,.25,INK);disc(c,.42,0,.37,.17,'#8bf071');c.restore();}},
   {name:'TOP HAT',price:220,draw(c){slab(c,-1,-.14,2,.3,.14,INK);slab(c,-.62,-1.24,1.24,1.2,.12,INK);slab(c,-.53,-1.15,1.06,1.04,.08,'#4a3a7a');slab(c,-.53,-.42,1.06,.24,.02,'#ff4f79');}},
   {name:'VIKING',price:300,draw(c){poly(c,INK,-.55,-.02,-1.22,-.36,-1.3,-1.12,-.86,-.62,-.42,-.5);poly(c,INK,.55,-.02,1.22,-.36,1.3,-1.12,.86,-.62,.42,-.5);poly(c,PAPER,-.58,-.14,-1.12,-.42,-1.2,-.88,-.84,-.52,-.46,-.42);poly(c,PAPER,.58,-.14,1.12,-.42,1.2,-.88,.84,-.52,.46,-.42);disc(c,0,-.14,.74,.62,INK);disc(c,0,-.16,.64,.52,'#aab4cc');slab(c,-.74,-.14,1.48,.28,.1,INK);slab(c,-.66,-.08,1.32,.16,.06,'#d9a520');}},
-  {name:'PROPELLER',price:400,draw(c,t){disc(c,0,-.05,.7,.52,INK);disc(c,0,-.08,.61,.43,'#3f8cff');poly(c,YELLOW,-.2,.24,-.12,-.5,.12,-.5,.2,.24);slab(c,-.06,-.86,.12,.4,.04,INK);const w=.2+.62*Math.abs(Math.cos(t*14));disc(c,-w*.55,-.88,w*.6,.13,INK);disc(c,w*.55,-.88,w*.6,.13,'#ff4f79');}},
+  {name:'PROPELLER',animated:true,price:400,draw(c,t){disc(c,0,-.05,.7,.52,INK);disc(c,0,-.08,.61,.43,'#3f8cff');poly(c,YELLOW,-.2,.24,-.12,-.5,.12,-.5,.2,.24);slab(c,-.06,-.86,.12,.4,.04,INK);const w=.2+.62*Math.abs(Math.cos(t*14));disc(c,-w*.55,-.88,w*.6,.13,INK);disc(c,w*.55,-.88,w*.6,.13,'#ff4f79');}},
   {name:'PIRATE',price:550,draw(c){poly(c,INK,-1.08,.12,-.98,-.34,-.4,-.9,.4,-.9,.98,-.34,1.08,.12);poly(c,'#40315f',-.92,.02,-.84,-.28,-.34,-.78,.34,-.78,.84,-.28,.92,.02);disc(c,0,-.44,.22,.2,PAPER);disc(c,-.08,-.45,.06,.06,INK);disc(c,.08,-.45,.06,.06,INK);slab(c,-.12,-.3,.24,.13,.03,PAPER);slab(c,-.94,-.04,1.88,.1,.03,YELLOW);}},
-  {name:'HALO',price:700,draw(c,t){c.lineWidth=.32;c.strokeStyle=INK;const y=-.62+Math.sin(t*3)*.07;c.beginPath();c.ellipse(0,y,.66,.24,0,0,7);c.stroke();c.lineWidth=.17;c.strokeStyle='#fff07a';c.beginPath();c.ellipse(0,y,.66,.24,0,0,7);c.stroke();}},
+  {name:'HALO',animated:true,price:700,draw(c,t){c.lineWidth=.32;c.strokeStyle=INK;const y=-.62+Math.sin(t*3)*.07;c.beginPath();c.ellipse(0,y,.66,.24,0,0,7);c.stroke();c.lineWidth=.17;c.strokeStyle='#fff07a';c.beginPath();c.ellipse(0,y,.66,.24,0,0,7);c.stroke();}},
   {name:'SHARK',price:900,draw(c){poly(c,INK,-.72,.2,-.3,-.62,.62,-1.26,.4,-.5,.72,.2);poly(c,'#7f96b8',-.54,.1,-.2,-.54,.42,-1,.28,-.46,.54,.1);poly(c,'#a9bdd8',-.54,.1,-.2,-.54,.42,-1,-.06,-.36,-.2,.1);}},
-  {name:'UFO',price:1200,draw(c,t){const y=-.72+Math.sin(t*4)*.08;disc(c,0,y-.2,.5,.46,INK);disc(c,0,y-.22,.4,.37,'#a8f0ff');disc(c,0,y,1.08,.36,INK);disc(c,0,y-.02,.98,.27,'#b9b4d6');for(let i=-1;i<2;i++)disc(c,i*.55,y+.03,.12,.09,(Math.floor(t*6)+i)%3?'#5fdc5a':YELLOW);}},
+  {name:'UFO',animated:true,price:1200,draw(c,t){const y=-.72+Math.sin(t*4)*.08;disc(c,0,y-.2,.5,.46,INK);disc(c,0,y-.22,.4,.37,'#a8f0ff');disc(c,0,y,1.08,.36,INK);disc(c,0,y-.02,.98,.27,'#b9b4d6');for(let i=-1;i<2;i++)disc(c,i*.55,y+.03,.12,.09,(Math.floor(t*6)+i)%3?'#5fdc5a':YELLOW);}},
   {name:'DONUT',price:1600,draw(c){disc(c,0,-.24,1.02,.54,INK);disc(c,0,-.22,.93,.45,'#d9964a');disc(c,0,-.32,.86,.37,'#ff7fc4');disc(c,0,-.34,.3,.13,INK);for(let i=0;i<9;i++)slab(c,Math.cos(i*.7)*.58-.05,-.33+Math.sin(i*.7)*.23-.03,.13,.06,.02,['#ffffff',YELLOW,'#3f8cff'][i%3]);}},
   {name:'UNICORN',price:2500,draw(c){['#ff4f79','#ff9626',YELLOW,'#2fc45c','#3f8cff'].forEach((h,i)=>disc(c,-.82+i*.13,.5-i*.2,.3,.3,h));poly(c,INK,-.26,.12,.32,-1.62,.42,.12);poly(c,'#fff3b8',-.13,.05,.28,-1.36,.31,.05);poly(c,'#e6b93a',-.06,-.2,.3,-.36,.3,-.2,-.09,-.04);poly(c,'#e6b93a',.06,-.6,.29,-.74,.3,-.6,.02,-.46);}}
 ];
+
+// Two small pictures shared by the whole crowd. The pupils move independently
+// so a change of heading never makes a new picture.
+function pupils(c){
+  for(const x of [-.31,.31]){
+    disc(c,x,0,.13,.15,INK);
+    disc(c,x-.04,-.06,.045,.05,'#ffffff');
+  }
+}
+function face(c,blink,open,dead,king,royal){
+  for(const x of [-.31,.31]){
+    if(dead){
+      c.lineWidth=.13;c.lineCap='round';c.strokeStyle=INK;c.beginPath();c.moveTo(x-.15,-.15);c.lineTo(x+.15,.15);c.moveTo(x+.15,-.15);c.lineTo(x-.15,.15);c.stroke();
+    }else{
+      disc(c,x,0,.29,blink?.06:.33,INK);
+      if(!blink)disc(c,x,0,.23,.27,'#ffffff');
+    }
+  }
+  if(king){
+    disc(c,-.16,.43,.22,.1,INK);disc(c,.16,.43,.22,.1,INK);
+    if(!royal){disc(c,0,.56,.18,.17,'#ff84a4');disc(c,0,.56,.11,.1,INK);}
+  }else if(open){disc(c,0,.45,.2,.15,INK);disc(c,0,.51,.11,.07,'#ff7d8c');}
+  else{c.lineWidth=.09;c.lineCap='round';c.strokeStyle=INK;c.beginPath();c.ellipse(0,.37,.16,.12,0,.35,Math.PI-.35);c.stroke();}
+}
 
 // One crown, the same size on the little blob as on the big King.
 export const ROYAL_SCALE=1.9;
@@ -194,31 +218,26 @@ export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,royal
   disc(c,-.66,-.55,.09,.12,color.light);
   const ex=Math.cos(dir)*.3+lean*.5,ey=-.8+Math.sin(dir)*.2,px=Math.cos(dir)*.1,py=Math.sin(dir)*.1;
   const blink=mood!=='dead'&&(t+(hat||0)*.7)%3.4<.12;
-  for(const s of [-1,1]){
-    const x=ex+s*.31;
-    if(mood==='dead'){
-      c.lineWidth=.13;c.lineCap='round';c.strokeStyle=INK;c.beginPath();c.moveTo(x-.15,ey-.15);c.lineTo(x+.15,ey+.15);c.moveTo(x+.15,ey-.15);c.lineTo(x-.15,ey+.15);c.stroke();
-      continue;
-    }
-    disc(c,x,ey,.29,blink?.06:.33,INK);
-    if(blink)continue;
-    disc(c,x,ey,.23,.27,'#ffffff');
-    disc(c,x+px,ey+py,.13,.15,INK);
-    disc(c,x+px-.04,ey+py-.06,.045,.05,'#ffffff');
-    if(king)poly(c,INK,x-s*.3,ey-.36,x+s*.02-s*.02,ey-.3,x+s*-.22,ey-.08);
+  c.save();c.translate(ex,ey);
+  const open=mood==='yum'||mood==='brave';
+  if(scale&&!king&&mood!=='dead'){
+    stamp(c,'face'+(open?'open':'smile')+(blink?'blink':''),scale,-.64,-.36,1.28,1,g=>face(g,blink,open,false));
+  }else face(c,blink,open,mood==='dead',king,royal);
+  if(!blink&&mood!=='dead'){
+    c.save();c.translate(px,py);
+    if(scale)stamp(c,'pupils',scale,-.47,-.17,.94,.34,pupils);
+    else pupils(c);
+    c.restore();
+    if(king)for(const s of [-1,1])poly(c,INK,s*.01,-.36,s*.31,-.3,s*.09,-.08);
   }
-  const my=ey+.45;
-  if(king){
-    disc(c,ex-.16,my-.02,.22,.1,INK);disc(c,ex+.16,my-.02,.22,.1,INK);
-    if(!royal){disc(c,ex,my+.11,.18,.17,'#ff84a4');disc(c,ex,my+.11,.11,.1,INK);}
-  }
-  else if(mood==='yum'||mood==='brave'){disc(c,ex,my,.2,.15,INK);disc(c,ex,my+.06,.11,.07,'#ff7d8c');}
-  else{c.lineWidth=.09;c.lineCap='round';c.strokeStyle=INK;c.beginPath();c.ellipse(ex,my-.08,.16,.12,0,.35,Math.PI-.35);c.stroke();}
+  c.restore();
   c.save();
   c.translate(lean,top+.17);c.rotate(lean*.6);
   if(!king){
     c.save();c.scale(1+(1-hatHeight)*.56,hatHeight);
-    HATS[hat]?.draw(c,t);
+    const style=HATS[hat];
+    if(hat&&style&&scale&&!style.animated)stamp(c,'hat'+hat,scale,-1.34,-1.66,2.68,2.5,g=>style.draw(g));
+    else style?.draw(c,t);
     c.restore();
     if(lead&&!royal)star(c,-.97,-.28,.47);
   }
@@ -260,10 +279,7 @@ function still(c,kind){
     disc(c,-.17,-.2,.09,.13,INK);disc(c,.23,-.2,.09,.13,INK);
   }
 }
-// A small volcano on 0,0, with its rim 1.5 above. rise: how far it is out of the ground. rage: 0 to 1.
-export function volcano(c,{t=0,rise=1,rage=0,sad=false,color}){
-  const w=Math.sin(t*(5+rage*34))*(.02+rage*.025),lava=color?.main||'#ff7b1c',glow=color?.light||YELLOW;
-  c.save();c.scale(1+w+(1-Math.min(1,rise))*.15,Math.max(.02,rise-w));
+function mountain(c,lava,glow){
   const body=(g,fill,x=0,s=1)=>{
     c.fillStyle=fill;c.beginPath();c.moveTo(-1.4-g,.16);
     c.quadraticCurveTo(-.72-g,-.3,-.55-g,-1.5-g);c.lineTo(x+(.55+g)*s,-1.5-g);c.quadraticCurveTo(x+(.72+g)*s,-.3,x+(1.4+g)*s,.16);
@@ -272,6 +288,13 @@ export function volcano(c,{t=0,rise=1,rage=0,sad=false,color}){
   body(.13,INK);body(0,'#70435c');body(0,'#a3647a',-.3,.72);
   disc(c,0,-1.5,.7,.25,INK);disc(c,0,-1.5,.56,.16,lava);disc(c,-.08,-1.53,.3,.07,glow);
   for(const [x,len] of [[-.4,.42],[-.08,.24],[.32,.56]]){slab(c,x-.03,-1.44,.24,len+.05,.12,INK);slab(c,x+.02,-1.46,.15,len,.08,lava);}
+}
+// A small volcano on 0,0, with its rim 1.5 above. rise: how far it is out of the ground. rage: 0 to 1.
+export function volcano(c,{t=0,rise=1,rage=0,sad=false,color,scale=0}){
+  const w=Math.sin(t*(5+rage*34))*(.02+rage*.025),lava=color?.main||'#ff7b1c',glow=color?.light||YELLOW;
+  c.save();c.scale(1+w+(1-Math.min(1,rise))*.15,Math.max(.02,rise-w));
+  if(scale&&!color)stamp(c,'mountain',scale,-1.6,-1.8,3.2,2.4,g=>mountain(g,lava,glow));
+  else mountain(c,lava,glow);
   // It would like to be looped.
   for(const s of [-1,1]){
     const x=s*.3,y=-.62;
