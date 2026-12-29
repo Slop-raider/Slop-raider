@@ -172,7 +172,7 @@ export class Preview{
 
     this.active=true;
     this.count=count;
-    this.path=count?outline((x,y)=>x>=pl&&x<=pr&&y>=pt&&y<=pb&&mask[y*N+x]===gen,[pl,pt,pr,pb]).path:null;
+    this.path=count?outline(mask,gen,[pl,pt,pr,pb]).path:null;
   }
 
   drawArea(c,ground,color,t,calm){
@@ -200,10 +200,10 @@ export class Preview{
     // Anchor dot right where the shortest path touches your land.
     c.globalAlpha=.68;disc(c,x1,y1,.44,.44,INK);
     c.globalAlpha=.96;disc(c,x1,y1,.28,.28,color.light);
-    for(let s=1.3+shift;s<d-.4;s+=step){
-      const x=x0+ux*s,y=y0+uy*s;
-      c.globalAlpha=.62;disc(c,x,y,.32,.32,INK);
-      c.globalAlpha=.96;disc(c,x,y,.2,.2,PAPER);
+    for(const [alpha,r,fill] of [[.62,.32,INK],[.96,.2,PAPER]]){
+      c.globalAlpha=alpha;c.fillStyle=fill;c.beginPath();
+      for(let s=1.3+shift;s<d-.4;s+=step){const x=x0+ux*s,y=y0+uy*s;c.moveTo(x+r,y);c.ellipse(x,y,r,r,0,0,2*Math.PI);}
+      c.fill();
     }
     c.globalAlpha=1;
   }

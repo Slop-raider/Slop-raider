@@ -1,6 +1,6 @@
 import http from 'node:http';
 import {readFile,readdir} from 'node:fs/promises';
-import {timingSafeEqual} from 'node:crypto';
+import {createHash,timingSafeEqual} from 'node:crypto';
 import {VOTE} from './public/world.mjs';
 import {Hall,plainName} from './hall.mjs';
 import {accept,frame} from './socket.mjs';
@@ -12,7 +12,8 @@ const goal=`Own ${VOTE}% of the island → Vote · Loop the Slop King → Idea`;
 const LINES=400, PER_ADDRESS=32;
 const assets=new Map();
 for(const file of (await readdir(new URL('./public/',import.meta.url))).filter(f=>/^[\w-]+\.(mjs|html)$/.test(f))){
-  assets.set('/'+file,await readFile(new URL('./public/'+file,import.meta.url)));
+  const body=await readFile(new URL('./public/'+file,import.meta.url));
+  assets.set('/'+file,{body,tag:'"'+createHash('sha1').update(body).digest('base64url')+'"'});
 }
 assets.set('/',assets.get('/index.html'));
 
@@ -162,8 +163,12 @@ async function request(req,res){
   if(req.method==='GET'){
     if(path==='/health')return send(res,200,{status:'ok',online_players:hall.players});
     if(assets.has(path)){
+      // Browsers keep the files, but ask every time whether they are still the right ones.
+      const {body,tag}=assets.get(path);
+      res.setHeader('Cache-Control','no-cache');res.setHeader('ETag',tag);
+      if(String(req.headers['if-none-match']||'').split(/\s*,\s*/).some(t=>t.replace(/^W\//,'')===tag)){res.writeHead(304);return res.end();}
       res.writeHead(200,{'Content-Type':path.endsWith('.mjs')?'text/javascript; charset=utf-8':'text/html; charset=utf-8'});
-      return res.end(assets.get(path));
+      return res.end(body);
     }
   }
   if(req.method!=='POST'||path!=='/internal/rename')return send(res,404,{error:'not found'});

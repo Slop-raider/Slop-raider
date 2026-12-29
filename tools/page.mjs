@@ -4,8 +4,8 @@
 import {writeFileSync} from 'node:fs';
 import {Hall,plainName} from '../hall.mjs';
 
-const calls=['moveTo','lineTo','quadraticCurveTo','bezierCurveTo','ellipse','rect','closePath','beginPath','save','restore','setTransform','translate','rotate','scale','fillRect'];
-const counts={moveTo:2,lineTo:2,quadraticCurveTo:4,bezierCurveTo:6,ellipse:7,rect:4,setTransform:6,translate:2,rotate:1,scale:2,fillRect:4};
+const calls=['moveTo','lineTo','quadraticCurveTo','bezierCurveTo','ellipse','rect','closePath','beginPath','save','restore','setTransform','translate','rotate','scale','fillRect','clearRect'];
+const counts={moveTo:2,lineTo:2,quadraticCurveTo:4,bezierCurveTo:6,ellipse:7,rect:4,setTransform:6,translate:2,rotate:1,scale:2,fillRect:4,clearRect:4};
 function check(name,args){
   if(args.length!==(counts[name]??args.length)||args.some(a=>!Number.isFinite(a)))throw Error('Bad numbers for '+name+' '+args);
   if(name==='ellipse'&&(args[2]<0||args[3]<0))throw Error('Negative radius '+args);
@@ -32,7 +32,31 @@ class Context{
         this.state[name]=v;this.ops.push([name,v]);
       }});
   }
+  drawImage(img,...a){
+    if(!(img instanceof Sheet)||a.length!==2&&a.length!==4)throw Error('Bad picture');
+    if(!img.width||!img.height)throw Error('An empty picture');
+    check('drawImage',a);
+    if(img.ctx?.depth)throw Error('A save without a restore in a picture');
+    this.ops.push(['drawImage',img,...a]);
+  }
   measureText(words){return {width:String(words).length*parseFloat(this.state.font.slice(4))*.72};}
+}
+// A canvas that isn't on the page. A new size or a clean sweep starts it afresh, as in a browser.
+class Sheet{
+  static made=0;
+  #size=[300,150];
+  constructor(){Sheet.made++;}
+  getContext(){
+    if(!this.ctx){
+      this.ctx=new Context();this.ctx.canvas=this;
+      const {clearRect}=this.ctx;
+      this.ctx.clearRect=(...a)=>{clearRect(...a);const {state}=this.ctx;this.ctx.ops=Object.entries(state);};
+    }
+    return this.ctx;
+  }
+  #to(i,n){if(!Number.isInteger(n)||n<0||n>8192)throw Error('Bad size '+n);this.#size[i]=n;if(this.ctx){this.ctx.ops=[];this.ctx.state={};this.ctx.depth=0;}}
+  get width(){return this.#size[0];} set width(n){this.#to(0,n);}
+  get height(){return this.#size[1];} set height(n){this.#to(1,n);}
 }
 export async function open({storage={},width=1280,height=720,ratio=1,hash='',online=true,touch=false,random,warm=600}={}){
   const buttons=new Map(),store=new Map(Object.entries(storage).map(([k,v])=>[k,JSON.stringify(v)])),errors=[],synced=[],copied=[],sent=[],sockets=[];
@@ -67,7 +91,7 @@ export async function open({storage={},width=1280,height=720,ratio=1,hash='',onl
   }
   const ctx=new Context(),main=new Element(),canvas=Object.assign(new Element(),{width:0,height:0,getContext:()=>ctx}),status=new Element(),win=new EventTarget(),doc=new EventTarget();
   win.parent={location:{hash},SlopBallot:{syncAuth:a=>synced.push(a),syncProgress:p=>synced.push(p)}};
-  Object.assign(doc,{hidden:false,body:main,querySelector:q=>({main,'#game':canvas,'#status':status})[q],createElement:()=>new Element()});
+  Object.assign(doc,{hidden:false,body:main,querySelector:q=>({main,'#game':canvas,'#status':status})[q],createElement:kind=>kind==='canvas'?new Sheet():new Element()});
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async words=>{copied.push(words);}}}});
   Object.assign(globalThis,{Path2D:Path,WebSocket:Socket,location:{href:'https://slopraider.com/game/',hash:''},window:win,document:doc,innerWidth:width,innerHeight:height,devicePixelRatio:ratio,
     localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},requestAnimationFrame:f=>frame=f,matchMedia:q=>({matches:touch&&q.includes('coarse')})});
@@ -95,7 +119,22 @@ export async function open({storage={},width=1280,height=720,ratio=1,hash='',onl
   page.pointer=(type,x,y,pointerType='mouse',pointerId=1)=>win.dispatchEvent(Object.assign(new Event(type),{clientX:x,clientY:y,pointerType,pointerId}));
   page.hide=on=>{doc.hidden=on;doc.dispatchEvent(new Event('visibilitychange'));};
   page.join=async(id='start')=>{page.click(id);for(let i=0;i<60&&page.ui.mode!=='play';i++)await page.run();};
-  page.shot=file=>writeFileSync(file,JSON.stringify({width:canvas.width,height:canvas.height,ops:ctx.ops}));
+  // Every word on the glass, also those in pictures.
+  page.words=(ops=ctx.ops)=>ops.flatMap(o=>o[0]==='fillText'?[o[1]]:o[0]==='drawImage'?page.words(o[1].ctx.ops):[]);
+  page.made=()=>Sheet.made;
+  page.shot=file=>{
+    const ids=new Map(),sheets=[];
+    const flat=ops=>ops.map(o=>{
+      if(o[0]!=='drawImage')return o;
+      let id=ids.get(o[1]);
+      if(id===undefined){
+        ids.set(o[1],id=sheets.length);sheets.push(null);
+        sheets[id]={width:o[1].width,height:o[1].height,ops:flat(o[1].ctx.ops)};
+      }
+      return ['drawImage',id,...o.slice(2)];
+    });
+    writeFileSync(file,JSON.stringify({width:canvas.width,height:canvas.height,ops:flat(ctx.ops),sheets}));
+  };
   page.close=()=>{Object.assign(console,{error:real.error,warn:real.warn});performance.now=real.now;View.prototype.draw=draw;};
   await import('../public/app.mjs?'+Math.random());
   await breathe();

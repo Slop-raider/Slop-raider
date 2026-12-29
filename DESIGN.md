@@ -24,6 +24,13 @@ Own 5% of the island → Vote. Loop the Slop King → Idea. Both count only on t
 - `public/link.mjs` the browser's copy. It walks ahead with the same `stride()` as the server.
 - `public/look.mjs`, `view.mjs`, `hud.mjs` drawing, `public/app.mjs` everything else.
 
+## Fast on a phone
+
+- What looks the same in the next frame is a picture, not paths. `ground.mjs` keeps the sand and all land as one picture a bit bigger than the screen, painted again about three times a second. `stamp.mjs` keeps words, coins, slimes, chests, ducks and the crown (`stamp`), and buttons, the table and the map (`Plate`). Only blobs, tails and effects are drawn afresh.
+- Never put something that changes every frame in a key: that paints a new picture each time. Words that swell or move use `grow` in `text()`.
+- `pace.mjs` takes away pixels and flying drops when frames are slow, gives them back later, and leaves a phone alone if fewer pixels don't help (battery savers allow 30 frames). Phones draw at most 60 frames a second.
+- On a 390x844 phone a frame of play went from about 490 paints and 16,600 pieces of path to about 180 and 150. `test/speed.test.mjs` guards that. These are counts from the pretend browser: nobody has timed it on a real phone yet.
+
 ## Checking
 
 - `node --test test/*.test.mjs`

@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-29-r34",
+  "round_number": 34,
+  "locked_at_utc": "2026-12-29T14:33:24Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_9eff786f9c4c",
+    "title": "Make it more performant on mobile",
+    "text": "Make it more performant on mobile",
+    "author_name": "Dot-F139"
+  },
+  "tally": {
+    "votes": 1,
+    "total_ballot_votes": 1,
+    "total_proposals": 4
+  },
+  "built_by": "opus"
+}

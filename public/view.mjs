@@ -1,18 +1,24 @@
 // The island and everybody on it.
 import {N,MID,RADIUS,KING,GOLD,SLIME} from './world.mjs';
+import {Ground,TILT,THICK} from './ground.mjs';
+import {turn} from './stamp.mjs';
 import {Parade} from './ducks.mjs';
 import {Preview} from './preview.mjs';
-import {COLORS,KINGLY,INK,PAPER,YELLOW,FONT,disc,poly,slab,outline,blob,thing,crown,star,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
+import {COLORS,KINGLY,INK,PAPER,YELLOW,disc,poly,slab,outline,blob,thing,coronet,star,text,setGlass,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
 import {play} from './sound.mjs';
 
-export const TILT=.8; // The ground is seen at an angle.
-const THICK=.55;
+export {TILT};
+const sizeOf=item=>item.kind===2?1.05:item.kind===GOLD?1.15:.85;
+const lit=new Uint8Array(N*N); // Scratch paper for the outline of new land.
 export class View{
   parade=new Parade();
   preview=new Preview();
+  ground=new Ground();
+  // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
+  dust=1;seen=0;era=0;
   lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];shake=0;x=MID;y=MID;k=20;calm=false;
-  constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');}
-  reset(island,x,y){this.flight=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];if(x!==undefined){this.x=x;this.y=y;}}
+  constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];if(x!==undefined){this.x=x;this.y=y;}}
   // A second splat in midair redirects the same crown.
   toss(to,from,x,y,until){
     const start=this.flight?.pos??{x,y,z:from?2.3:3.6};
@@ -42,22 +48,24 @@ export class View{
   // From the island to the glass, in CSS pixels.
   put(x,y,z=0){return [(x-this.x)*this.k+this.w/2,(y-this.y)*this.k*TILT+this.h/2-z*this.k];}
   splash(x,y,color,n=14,force=1){
-    if(this.calm)n=Math.ceil(n/3);
+    n=Math.ceil(this.calm?n/3:n*this.dust);
     for(let i=0;i<n;i++){
       const a=Math.random()*2*Math.PI,v=(2+Math.random()*7)*force;
       this.bits.push({x,y,z:.6,vx:Math.cos(a)*v,vy:Math.sin(a)*v,vz:4+Math.random()*8*force,r:.14+Math.random()*.3,color,life:1});
     }
-    if(this.bits.length>260)this.bits.splice(0,this.bits.length-260);
+    const most=Math.ceil(260*this.dust);
+    if(this.bits.length>most)this.bits.splice(0,this.bits.length-most);
   }
   say(x,y,text,color=PAPER,big=1){this.words.push({x,y,text,color,big,t:0});if(this.words.length>12)this.words.shift();}
   flash(cells,color){
-    const set=new Set();
-    let l=N,t=N,r=0,b=0;
+    let l=N,t=N,r=0,b=0,n=0;
     for(let i=0;i<cells.length;i+=2)for(let c=cells[i],end=c+cells[i+1];c<end;c++){
-      set.add(c);const x=c%N,y=(c-x)/N;l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+      if(!lit[c]){lit[c]=1;n++;}
+      const x=c%N,y=(c-x)/N;l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
     }
-    this.flashes.push({...outline((x,y)=>x>=0&&x<N&&set.has(y*N+x),[l,t,r,b]),color,t:0});
-    return set.size;
+    this.flashes.push({...outline(lit,1,[l,t,r,b]),color,t:0});
+    for(let i=0;i<cells.length;i+=2)lit.fill(0,cells[i],cells[i]+cells[i+1]);
+    return n;
   }
   // Slop on its way through the air. blobs: [x,y,r,ticks...], n: the tick when it all began.
   erupt(x,y,blobs,color,n){
@@ -71,21 +79,33 @@ export class View{
   // What is left goes back into the ground. No color: a sad burp.
   sink(x,y,color){this.craters.push({x,y,color,t:0});}
   refresh(island){
-    for(const id of island.dirty){
-      if(!island.land[id]){this.lands.delete(id);continue;}
-      const {owner}=island;
-      this.lands.set(id,outline((x,y)=>x>=0&&y>=0&&x<N&&y<N&&owner[y*N+x]===id));
+    const {dirty,owner,land}=island,boxes=[];
+    if(!dirty.size)return;
+    for(const id of dirty)if(land[id])boxes[id]=[N,N,0,0];
+    for(let c=0,y=0;y<N;y++)for(let x=0;x<N;x++,c++){
+      const b=owner[c]&&boxes[owner[c]];
+      if(!b)continue;
+      if(x<b[0])b[0]=x;if(y<b[1])b[1]=y;if(x>b[2])b[2]=x;if(y>b[3])b[3]=y;
     }
-    island.dirty.clear();
+    for(const id of dirty){
+      const was=this.lands.get(id),box=boxes[id];
+      if(!was&&!box)continue;
+      if(box)this.lands.set(id,outline(owner,id,box));else this.lands.delete(id);
+      this.seen++;
+      if(was&&this.ground.touches(was.box)||box&&this.ground.touches(box))this.ground.old=true;
+    }
+    dirty.clear();
   }
   draw(ui,dt){
     const {c,canvas}=this,{island}=ui,ratio=this.ratio=canvas.width/ui.w,t=ui.t;
     this.w=ui.w;this.h=ui.h;
+    turn();setGlass(ratio);
     this.fly(ui,dt);
     this.refresh(island);
     // Bigger land, wider view.
     const goal=Math.sqrt(ui.w*ui.h/1450)*(ui.mode==='play'||ui.mode==='over'?1:.86)/(1+Math.min(.45,island.percent(ui.eye)*.012));
     this.k+=(goal-this.k)*Math.min(1,dt*3);
+    if(Math.abs(goal-this.k)<goal*.003)this.k=goal;
     const who=ui.look;
     if(who){const s=Math.min(1,dt*(ui.mode==='play'?14:2.5));this.x+=(who[0]-this.x)*s;this.y+=(who[1]-this.y)*s;}
     this.shake=Math.max(0,this.shake-dt*2.4);
@@ -96,45 +116,18 @@ export class View{
     const wide=ui.w/2/k+3,high=ui.h/2/k/TILT+4,seen=(x,y,m=0)=>Math.abs(x-X)<wide+m&&Math.abs(y-Y)<high+m;
     c.globalAlpha=1;c.lineCap='round';c.lineJoin='round';
     // The sea, with rings of foam.
-    c.setTransform(1,0,0,1,0,0);
-    c.fillStyle='#2fb5cf';c.fillRect(0,0,canvas.width,canvas.height);
-    ground();
     const far=Math.hypot(Math.abs(X-MID)+wide,Math.abs(Y-MID)+high);
     if(far>RADIUS-2){
+      c.setTransform(1,0,0,1,0,0);
+      c.fillStyle='#2fb5cf';c.fillRect(0,0,canvas.width,canvas.height);
+      ground();
       const swell=Math.sin(t*1.3)*.35;
       disc(c,MID,MID+1.6,RADIUS+6+swell,RADIUS+6+swell,'#45c6db');
       disc(c,MID,MID+1.6,RADIUS+3.4-swell,RADIUS+3.4-swell,'#8ee6ea');
       disc(c,MID,MID+1.7,RADIUS+1.5,RADIUS+1.5,'#b98a4c');
     }
-    disc(c,MID,MID,RADIUS+1.4,RADIUS+1.4,'#f8edcf');
-    // Checkered sand.
-    const T=5,x0=Math.floor((X-wide)/T),x1=Math.ceil((X+wide)/T),y0=Math.floor((Y-high)/T),y1=Math.ceil((Y+high)/T);
-    c.fillStyle='#f0dfb4';c.beginPath();
-    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if((x+y)%2===0){
-      const d=Math.hypot(x*T+T/2-MID,y*T+T/2-MID);
-      if(d<RADIUS-2.6)c.rect(x*T,y*T,T,T);
-    }
-    c.fill();
-    // Slop on the ground: first all the sides, then all the tops.
+    this.ground.draw(c,this.lands,{x:X,y:Y,k,ratio,ox,oy,still:k===goal},canvas.width,canvas.height);
     const lift=THICK/TILT;
-    for(const [id,{path}] of this.lands){
-      const color=COLORS[id];
-      c.fillStyle=color.deep;ground(0,.22);c.fill(path);
-      c.fillStyle=color.dark;ground(0,-lift*.35);c.fill(path);ground();c.fill(path);
-    }
-    for(const [id,{path,dots}] of this.lands){
-      const color=COLORS[id];
-      ground(0,-lift);
-      c.fillStyle=color.main;c.fill(path);
-      c.save();c.clip(path);
-      ground(0,-lift+.42);
-      c.strokeStyle=color.light;c.lineWidth=.42;c.stroke(path);
-      c.restore();
-      ground(0,-lift);
-      c.fillStyle=color.light;c.globalAlpha=.55;c.beginPath();
-      for(const [x,y,r] of dots)if(seen(x,y)){c.moveTo(x+r,y);c.ellipse(x,y,r,r,0,0,2*Math.PI);}
-      c.fill();c.globalAlpha=1;
-    }
     // Keep every tail (including its danger flash) visible over the parade.
     const me=island.players.get(island.you),trail=me&&island.tail(me),mineColor=me&&COLORS[me.id];
     if(ui.mode==='play'&&me&&trail)this.preview.update(island,me,trail);
@@ -165,17 +158,22 @@ export class View{
     }
     this.flashes=this.flashes.filter(f=>f.t<1);
     this.parade.follow(trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*k));
-    this.parade.draw(c,stand,t,this.calm);
+    this.parade.draw(c,stand,t,this.calm,k*ratio);
     // Tails.
-    const line=list=>{c.beginPath();c.moveTo(list[0][0],list[0][1]);for(let i=1;i<list.length;i++)c.lineTo(list[i][0],list[i][1]);c.stroke();};
     for(const p of island.players.values()){
       const list=p===me?trail:island.tail(p);
       if(!list||list.length<2)continue;
+      let l=N,r=0,top=N,low=0;
+      for(const [x,y] of list){if(x<l)l=x;if(x>r)r=x;if(y<top)top=y;if(y>low)low=y;}
+      if(l>X+wide||r<X-wide||top>Y+high||low<Y-high)continue;
+      const path=new Path2D();
+      path.moveTo(list[0][0],list[0][1]);
+      for(let i=1;i<list.length;i++)path.lineTo(list[i][0],list[i][1]);
       const color=COLORS[p.id],mine=p.id===island.you,hot=mine&&ui.danger>0&&Math.sin(t*22)>0;
-      ground(0,.3);c.strokeStyle=color.deep;c.lineWidth=1.3;line(list);
-      if(p.flags&4){ground(0,-.1);c.strokeStyle='#ffffff';c.lineWidth=1.75;c.globalAlpha=.75;line(list);c.globalAlpha=1;}
-      ground(0,-.1);c.strokeStyle=hot?'#ffffff':color.main;c.lineWidth=1.05;line(list);
-      ground(-.04,-.32);c.strokeStyle=hot?'#ff4f79':color.light;c.lineWidth=.24;line(list);
+      ground(0,.3);c.strokeStyle=color.deep;c.lineWidth=1.3;c.stroke(path);
+      if(p.flags&4){ground(0,-.1);c.strokeStyle='#ffffff';c.lineWidth=1.75;c.globalAlpha=.75;c.stroke(path);c.globalAlpha=1;}
+      ground(0,-.1);c.strokeStyle=hot?'#ffffff':color.main;c.lineWidth=1.05;c.stroke(path);
+      ground(-.04,-.32);c.strokeStyle=hot?'#ff4f79':color.light;c.lineWidth=.24;c.stroke(path);
     }
     // Everything that stands up, back to front.
     const up=[];
@@ -194,12 +192,15 @@ export class View{
     const lead=ui.table[0];
     for(const p of island.players.values())if(seen(p.sx,p.sy,2))up.push({x:p.sx,y:p.sy,p});
     up.sort((a,b)=>a.y-b.y);
+    // The shadows of all the little things at once.
+    ground();c.globalAlpha=.2;c.fillStyle=INK;c.beginPath();
+    for(const o of up)if(o.i){const s=sizeOf(o.i);c.moveTo(o.x+s*.95,o.y+.12);c.ellipse(o.x,o.y+.12,s*.95,s*.75,0,0,2*Math.PI);}
+    c.fill();c.globalAlpha=1;
     for(const o of up){
       if(o.i){
-        const s=o.i.kind===2?1.05:o.i.kind===GOLD?1.15:.85,born=o.i.kind===0||o.i.kind===2?Math.min(1,.2+o.u*1.1):1;
-        ground();c.globalAlpha=.2;disc(c,o.x,o.y+.12,s*.95,s*.75,INK);c.globalAlpha=1;
+        const s=sizeOf(o.i),born=o.i.kind===0||o.i.kind===2?Math.min(1,.2+o.u*1.1):1;
         stand(o.x,o.y,s*born,o.z+(o.i.kind===0?Math.sin(t*3+o.i.id)*.08+.1:.1));
-        thing(c,o.i.kind,t+o.i.id);
+        thing(c,o.i.kind,t+o.i.id,k*s*ratio);
       }else if(o.hill){
         // First only smoke and a trembling heap, then all of it.
         const wait=hill.up-now,out=Math.min(1,Math.max(0,-wait/12)),late=Math.max(0,1-(hill.until-now)/240);
@@ -224,7 +225,7 @@ export class View{
         for(let i=0;i<8;i++){const a=t*.5+i*Math.PI/4;c.beginPath();c.ellipse(o.x,o.y,KING.r*1.75,KING.r*1.75,0,a,a+.45);c.stroke();}
         c.globalAlpha=.22;disc(c,o.x,o.y+.3,KING.r*1.1,KING.r*.95,INK);c.globalAlpha=1;
         stand(o.x,o.y,KING.r*.92,Math.abs(Math.sin(t*3.2))*.35);
-        blob(c,{color:KINGLY,dir:king.sd,t:t*.6,king:true,royal:!this.flight});
+        blob(c,{color:KINGLY,dir:king.sd,t:t*.6,king:true,royal:!this.flight,scale:k*KING.r*.92*ratio});
       }else{
         const {p}=o,color=COLORS[p.id],mine=p.id===island.you,home=!(p.flags&1);
         ground();c.globalAlpha=.24;disc(c,o.x,o.y+.25,1.35,1.25,INK);c.globalAlpha=1;
@@ -243,7 +244,7 @@ export class View{
             c.scale(1+squash,1-squash);
           }
         }
-        blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,mood:home?'':'brave'});
+        blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,mood:home?'':'brave',scale:k*1.22*ratio});
         if(royal){
           if(!this.calm&&landed<.54){
             const u=landed/.54;
@@ -298,31 +299,23 @@ export class View{
         star(c,0,0,.4-i*.05);
       }
       stand(pos.x,pos.y,1.22,pos.z);
-      c.rotate(spin);crown(c,0,ROYAL_SCALE);
+      c.rotate(spin);coronet(c,0,ROYAL_SCALE,k*1.22*ratio);
     }
     // Names, and words that float up.
     c.setTransform(ratio,0,0,ratio,ox*ratio,oy*ratio);
-    const size=Math.max(10,Math.min(15,k*.62));
+    const size=Math.round(Math.max(10,Math.min(15,k*.62))*2)/2;
     for(const o of up)if(o.p&&o.p.id!==island.you){
       const [x,y]=this.put(o.x,o.y,-1.35);
-      text(c,o.p.name,x,y,size,o.p.id===ui.nemesis?'#ff9db1':PAPER,'center',3.5);
+      text(c,o.p.name,x,y,size,o.p.id===ui.nemesis?'#ff9db1':PAPER,'center',3.5,0,1);
     }
     for(const w of this.words){
       w.t+=dt*.8;
       if(w.t>=1)continue;
       const [x,y]=this.put(w.x,w.y,2.6+w.t*2.2),s=Math.min(1,w.t*9)*(1+.25*Math.max(0,1-w.t*7));
       c.globalAlpha=Math.min(1,(1-w.t)*3);
-      text(c,w.text,x,y,Math.max(8,22*w.big*s),w.color,'center',6);
+      text(c,w.text,x,y,22*w.big,w.color,'center',6,0,Math.max(8/22/w.big,s));
       c.globalAlpha=1;
     }
     this.words=this.words.filter(w=>w.t<1);
   }
 }
-export function text(c,words,x,y,size,color=PAPER,align='left',edge=5,most=0){
-  c.font='900 '+Math.round(size*10)/10+'px '+FONT;
-  if(most){const w=c.measureText(words).width;if(w>most){size*=most/w;c.font='900 '+Math.round(size*10)/10+'px '+FONT;}}
-  c.textAlign=align;c.textBaseline='middle';
-  if(edge){c.lineJoin='round';c.strokeStyle=INK;c.lineWidth=edge;c.strokeText(words,x,y);}
-  c.fillStyle=color;c.fillText(words,x,y);
-}
-export {crown,slab,disc,poly};

@@ -1,6 +1,7 @@
 // The parade is local to the player. Its only map is the polyline already drawn on screen.
 import {N} from './world.mjs';
 import {INK,PAPER,YELLOW,disc,poly,slab,star} from './look.mjs';
+import {stamp} from './stamp.mjs';
 import {play} from './sound.mjs';
 
 const clamp=x=>Math.min(1,Math.max(0,x)),arc=x=>4*x*(1-x);
@@ -59,6 +60,16 @@ export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=
     c.save();c.translate(-2,-9.5);c.rotate(-.8);
     disc(c,0,0,2.5,1.25,'#fff9b8');c.restore();
   }
+  c.restore();
+}
+
+// A duck on its way, from a small set of pictures. scale: real pixels in one unit.
+const STEPS=4;
+export function waddle(c,o,scale){
+  if(o.cheer||o.huff||o.bow)return duck(c,o);
+  const {size,face=1,step=0,bucket=false,open=false,tilt=0}=o,n=Math.round(step*STEPS);
+  c.save();c.scale(size*face,size);c.rotate(tilt);
+  stamp(c,'duck'+n+(bucket?'b':'')+(open?'o':''),scale,-.75,-.85,1.5,1.5,g=>duck(g,{size:1,step:n/STEPS,bucket,open}));
   c.restore();
 }
 
@@ -130,13 +141,13 @@ export class Parade{
       salute:!!sovereign,at:t+(sovereign?1.12+i*.055:.32+i*.09)}));
     this.birds=[];this.trip=null;
   }
-  draw(c,stand,t,calm){
+  draw(c,stand,t,calm,scale){
     for(const d of this.birds){
       const pop=clamp((t-d.born)*6),hop=calm?0:.32*arc(pop)+.09*Math.abs(d.step);
       stand(d.x,d.y,1);
       c.globalAlpha=.22;disc(c,0,.46,.51,.15,INK);c.globalAlpha=1;
       stand(d.x,d.y,1,hop-.26*d.trip);
-      duck(c,{...d,size:1.13*(calm?1:.55+.45*pop+.24*arc(pop)),open:pop<1,tilt:d.trip*1.14});
+      waddle(c,{...d,size:1.13*(calm?1:.55+.45*pop+.24*arc(pop)),open:pop<1,tilt:d.trip*1.14},scale*1.13);
       if(d.trip>.6){
         for(const s of [-1,1]){
           disc(c,s*.45,-.84,.05,.16,PAPER);disc(c,s*.45,-.84,.14,.05,PAPER);

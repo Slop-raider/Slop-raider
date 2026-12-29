@@ -4,6 +4,7 @@ import {Island} from './link.mjs';
 import {View,TILT} from './view.mjs';
 import {Hud,DARES,PRIZE,causes,pct} from './hud.mjs';
 import {HATS,COLORS,KINGLY,YELLOW,PAPER} from './look.mjs';
+import {Pace,PIXELS,DUST} from './pace.mjs';
 import {play,music,unlock,setMute,rest} from './sound.mjs';
 
 const main=document.querySelector('main'),canvas=document.querySelector('#game'),status=document.querySelector('#status');
@@ -40,11 +41,13 @@ function dared(id,n=1){
 setMute(ui.mute);
 const view=ui.view=new View(canvas),hud=new Hud();
 view.calm=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-let quality=1;
+const phone=!!globalThis.matchMedia?.('(pointer:coarse)').matches,pace=ui.pace=new Pace();
 function resize(){
   ui.w=Math.max(1,innerWidth);ui.h=Math.max(1,innerHeight);
-  const most=Math.min(globalThis.devicePixelRatio||1,2),r=Math.min(most,Math.sqrt(2.6e6/(ui.w*ui.h)))*quality;
-  canvas.width=Math.round(ui.w*r);canvas.height=Math.round(ui.h*r);
+  const most=Math.min(globalThis.devicePixelRatio||1,2),r=Math.min(most,Math.sqrt((phone?1.7e6:2.6e6)/(ui.w*ui.h)))*PIXELS[pace.level],w=Math.round(ui.w*r),h=Math.round(ui.h*r);
+  view.dust=DUST[pace.level]*(phone?.7:1);
+  // Even the same size again would cost a whole new canvas.
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   ui.r=canvas.width/ui.w;
 }
 resize();
@@ -497,15 +500,16 @@ function watchOut(me){
   if(ui.danger&&ui.t>alarmAt){alarmAt=ui.t+.7;play.alarm();}
 }
 
-let last=0,slow=0,errors=0;
+let last=0,errors=0;
 function frame(now){
   requestAnimationFrame(frame);
+  // Sixty a second is plenty on a phone, even if its screen can do 120: it stays cool, and that keeps it fast.
+  if(phone&&now-last<(ui.mode==='hats'?24:10))return;
   try{
-    const dt=Math.min(.1,Math.max(0,(now-last)/1000));
+    const pause=(now-last)/1000,dt=Math.min(.1,Math.max(0,(now-last)/1000));
     last=now;ui.t+=dt;
-    // Phones that can't keep up get fewer pixels.
-    slow=dt>.026?slow+1:Math.max(0,slow-.5);
-    if(slow>70&&quality>.55){quality*=.8;slow=0;resize();}
+    // Whoever can't keep up gets fewer pixels.
+    if(ui.mode!=='hats'&&pace.feed(pause))resize();
     if(local)local.arena.run(performance.now());
     if(line&&!resting&&performance.now()-heardAt>7000)hangUp();
     if(!line&&ui.t>retry&&!resting)connect();

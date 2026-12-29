@@ -1,5 +1,6 @@
 // Shapes, colours and hats. Everything is drawn with paths, so there is nothing to load.
 import {N,COIN,SLIME,CHEST,GOLD} from './world.mjs';
+import {sheet,stamp,recall,keep} from './stamp.mjs';
 
 export const INK='#2b1b4d',PAPER='#fff8e6',YELLOW='#ffd23f',FONT='"Arial Rounded MT Bold","Nunito","Trebuchet MS","DejaVu Sans",system-ui,sans-serif';
 const mix=(a,b,u)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-u)+parseInt(b.slice(i,i+2),16)*u).toString(16).padStart(2,'0')).join('');
@@ -22,45 +23,103 @@ export function slab(c,x,y,w,h,r,color){
   c.closePath();c.fill();
 }
 
-// The border of everything `mine` says yes to, as soft closed curves. bounds: [left,top,right,bottom].
-export function outline(mine,[l,t,r,b]=[0,0,N-1,N-1]){
-  const W=N+1,next=new Map(),path=new Path2D(),dots=[];
-  const add=(from,to)=>{const list=next.get(from);if(list)list.push(to);else next.set(from,[to]);};
-  for(let y=t;y<=b;y++)for(let x=l;x<=r;x++){
-    if(!mine(x,y))continue;
-    const v=y*W+x;
-    if(!mine(x,y-1))add(v,v+1);
-    if(!mine(x+1,y))add(v+1,v+W+1);
-    if(!mine(x,y+1))add(v+W+1,v+W);
-    if(!mine(x-1,y))add(v+W,v);
-    // A few lighter bubbles in the slop, always at the same places.
-    if((x*73856093^y*19349663)>>>0&&((x*73856093^y*19349663)>>>3)%23===0&&mine(x-1,y)&&mine(x+1,y)&&mine(x,y-1)&&mine(x,y+1))dots.push([x+.5,y+.5,.16+((x*31+y*17)%5)*.06]);
+// The border of all cells of the grid that hold `id`, as soft closed curves. The grid is N wide, and nobody
+// owns its outermost cells. box: [left,top,right,bottom] with all of them inside.
+const W=N+1,ways=new Int32Array(W*W*2).fill(-1),corners=[];
+let xs=new Float64Array(4096),ys=new Float64Array(4096);
+export function outline(grid,id,box){
+  const [l,t,r,b]=box,path=new Path2D(),dots=[];
+  const add=(from,to)=>{if(ways[from*2]<0){ways[from*2]=to;corners.push(from);}else ways[from*2+1]=to;};
+  for(let y=t;y<=b;y++)for(let x=l,c=y*N+l;x<=r;x++,c++){
+    if(grid[c]!==id)continue;
+    const v=y*W+x,up=grid[c-N]===id,right=grid[c+1]===id,down=grid[c+N]===id,left=grid[c-1]===id;
+    if(up&&right&&down&&left){
+      // A few lighter bubbles in the slop, always at the same places.
+      const h=x*73856093^y*19349663;
+      if((h>>>3)%23===0)dots.push([x+.5,y+.5,.16+((x*31+y*17)%5)*.06]);
+      continue;
+    }
+    if(!up)add(v,v+1);
+    if(!right)add(v+1,v+W+1);
+    if(!down)add(v+W+1,v+W);
+    if(!left)add(v+W,v);
   }
-  while(next.size){
-    const [start]=next.keys();
-    let at=start,way=0,p=[];
-    do{
-      const list=next.get(at);
-      let i=0;
-      // Where two corners touch, stay with the same cell: turn right.
-      if(list.length>1){const right=way===1?W:way===W?-1:way===-1?-W:1;i=Math.max(0,list.findIndex(to=>to-at===right));}
-      const [to]=list.splice(i,1);
-      if(!list.length)next.delete(at);
-      way=to-at;
-      p.push([(at%W+to%W)/2,(Math.floor(at/W)+Math.floor(to/W))/2]);
-      at=to;
-    }while(at!==start);
-    // Crumbs of a cell or two would shrink to nothing.
-    for(let pass=p.length>10?0:2;pass<2;pass++)p=p.map(([x,y],i)=>{
-      const a=p[(i+p.length-1)%p.length],b=p[(i+1)%p.length];
-      return [(a[0]+2*x+b[0])/4,(a[1]+2*y+b[1])/4];
-    });
-    const mid=i=>{const a=p[i%p.length],b=p[(i+1)%p.length];return [(a[0]+b[0])/2,(a[1]+b[1])/2];};
-    path.moveTo(...mid(0));
-    for(let i=1;i<=p.length;i++)path.quadraticCurveTo(...p[i%p.length],...mid(i));
-    path.closePath();
+  for(const start of corners){
+    // Where two corners touch, two curves start.
+    while(ways[start*2]>=0){
+      let at=start,way=0,n=0;
+      do{
+        let to=ways[at*2];
+        const other=ways[at*2+1];
+        // Stay with the same cell: turn right.
+        if(other>=0&&other-at===(way===1?W:way===W?-1:way===-1?-W:1)){to=other;ways[at*2+1]=-1;}
+        else{ways[at*2]=other;ways[at*2+1]=-1;}
+        way=to-at;
+        if(n+2>xs.length){const x=xs,y=ys;xs=new Float64Array(n*2+4);ys=new Float64Array(n*2+4);xs.set(x);ys.set(y);}
+        xs[n]=(at%W+to%W)/2;ys[n++]=(Math.floor(at/W)+Math.floor(to/W))/2;
+        at=to;
+      }while(at!==start);
+      // Crumbs of a cell or two would shrink to nothing.
+      for(let pass=n>10?0:2;pass<2;pass++)for(const p of [xs,ys]){
+        const first=p[0];
+        let before=p[n-1];
+        for(let i=0;i<n;i++){const now=p[i];p[i]=(before+2*now+(i+1<n?p[i+1]:first))/4;before=now;}
+      }
+      xs[n]=xs[0];ys[n]=ys[0];
+      path.moveTo((xs[0]+xs[1])/2,(ys[0]+ys[1])/2);
+      // Straight stretches become one line, however long they are.
+      let lineX=0,lineY=0,straight=false;
+      for(let i=1;i<=n;i++){
+        const j=i===n?1:i+1,x=xs[i],y=ys[i],X=(x+xs[j])/2,Y=(y+ys[j])/2;
+        if((x-xs[i-1])*(ys[j]-y)===(y-ys[i-1])*(xs[j]-x)){straight=true;lineX=X;lineY=Y;continue;}
+        if(straight){path.lineTo(lineX,lineY);straight=false;}
+        path.quadraticCurveTo(x,y,X,Y);
+      }
+      if(straight)path.lineTo(lineX,lineY);
+      path.closePath();
+    }
   }
-  return {path,dots};
+  corners.length=0;
+  return {path,dots,box};
+}
+
+// Words are pictures, too: outlined letters are the slowest thing there is to draw.
+let glass=1,ruler;
+const widths=new Map(),font=size=>'900 '+size+'px '+FONT;
+export const setGlass=ratio=>{glass=ratio;};
+export function wide(words,size){
+  const key=size+words;
+  let w=widths.get(key);
+  if(w===undefined){
+    ruler??=sheet(1,1).getContext('2d');
+    ruler.font=font(Math.round(size*10)/10);
+    if(widths.size>500)widths.clear();
+    widths.set(key,w=ruler.measureText(words).width);
+  }
+  return w;
+}
+// most: the widest it may get. grow: for words that swell or move, so that they need no new picture for it.
+export function text(c,words,x,y,size,color=PAPER,align='left',edge=5,most=0,grow=0){
+  size=Math.round(size*10)/10;
+  const key=['T',words,size,color,edge,Math.round(most),glass].join('|');
+  let s=recall(key);
+  if(!s){
+    let w=wide(words,size),fit=size;
+    if(most&&w>most){fit=Math.round(size*most/w*10)/10;w=Math.min(most,wide(words,fit));}
+    const pad=edge/2+fit*.15+2;
+    s=keep(key,(w+2*pad)*glass,(fit*1.6+edge+2)*glass,g=>{
+      const middle=g.canvas.height/2/glass,x=g.canvas.width/2/glass;
+      g.setTransform(glass,0,0,glass,0,0);
+      g.font=font(fit);g.textAlign='center';g.textBaseline='middle';
+      if(edge){g.strokeStyle=INK;g.lineWidth=edge;g.strokeText(words,x,middle);}
+      g.fillStyle=color;g.fillText(words,x,middle);
+    },{w});
+  }
+  const {canvas,w}=s,wideNow=canvas.width/glass,high=canvas.height/glass,by=grow||1;
+  let X=x+((align==='center'?0:align==='right'?-w/2:w/2)-wideNow/2)*by,Y=y-high/2*by;
+  // Letters that stand still are sharpest on whole pixels.
+  if(!grow){X=Math.round(X*glass)/glass;Y=Math.round(Y*glass)/glass;}
+  c.drawImage(canvas,X,Y,wideNow*by,high*by);
 }
 
 function crown(c,y,s=1){
@@ -79,6 +138,12 @@ function crown(c,y,s=1){
   poly(c,INK,0,-.63,.29,-.27,0,.1,-.29,-.27);
   poly(c,'#fc3166',0,-.5,.18,-.27,0,-.04,-.18,-.27);
   disc(c,-.044,-.32,.055,.064,PAPER);
+  c.restore();
+}
+// The same crown by way of a picture. scale: real pixels in one unit.
+export function coronet(c,y,s,scale){
+  c.save();c.translate(0,y);c.scale(s,s);
+  stamp(c,'crown',scale*s,-1.1,-1.35,2.2,1.65,g=>crown(g,0));
   c.restore();
 }
 export function star(c,x,y,r){
@@ -111,7 +176,7 @@ export const HATS=[
 
 // One crown, the same size on the little blob as on the big King.
 export const ROYAL_SCALE=1.9;
-export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,royal=king,hatHeight=royal?.16:1,mood=''}){
+export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,royal=king,hatHeight=royal?.16:1,mood='',scale=0}){
   const w=Math.sin(t*11)*.055*go,sx=1+w,top=-1.62*(1-w),lean=Math.cos(dir)*.16*go;
   const body=(g,fill)=>{
     c.fillStyle=fill;c.beginPath();
@@ -157,10 +222,27 @@ export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,royal
     c.restore();
     if(lead&&!royal)star(c,-.97,-.28,.47);
   }
-  if(royal)crown(c,king?0:hat?-.35:-.07,king?1:ROYAL_SCALE);
+  if(royal){
+    const y=king?0:hat?-.35:-.07,s=king?1:ROYAL_SCALE;
+    if(scale)coronet(c,y,s,scale);else crown(c,y,s);
+  }
   c.restore();
 }
-export function thing(c,kind,t){
+// Things on the sand. The pictures hold still, so what moves is added here. scale: real pixels in one unit.
+export function thing(c,kind,t,scale){
+  if(kind===COIN)return stamp(c,'coin',scale,-.85,-.5,1.7,1.1,g=>still(g,kind));
+  if(kind===CHEST){
+    stamp(c,'chest',scale,-1.05,-1.3,2.1,1.75,g=>still(g,kind));
+    const s=.5+.5*Math.sin(t*4);
+    disc(c,.7,-1.3,.05+.1*s,.2+.16*s,'#ffffff');disc(c,.7,-1.3,.2+.16*s,.05+.1*s,'#ffffff');
+    return;
+  }
+  const w=1+Math.sin(t*6)*.06;
+  c.save();c.scale(w,1/w);
+  stamp(c,'slime'+kind,scale,-1,-1.25,2,1.65,g=>still(g,kind));
+  c.restore();
+}
+function still(c,kind){
   if(kind===COIN){
     for(const [x,y] of [[-.34,.08],[.36,.1],[0,-.12]]){disc(c,x,y+.1,.42,.33,INK);disc(c,x,y+.05,.34,.25,'#d9920f');disc(c,x,y-.03,.34,.25,YELLOW);disc(c,x-.06,y-.07,.14,.08,'#fff3b8');}
   }else if(kind===CHEST){
@@ -169,13 +251,10 @@ export function thing(c,kind,t){
     slab(c,-.86,-.56,1.72,.13,0,INK);
     for(const x of [-.62,.42])slab(c,x,-1.12,.2,1.36,.03,YELLOW);
     slab(c,-.24,-.72,.48,.48,.1,INK);slab(c,-.16,-.64,.32,.32,.06,'#fff3b8');
-    const s=.5+.5*Math.sin(t*4);
-    disc(c,.7,-1.3,.05+.1*s,.2+.16*s,'#ffffff');disc(c,.7,-1.3,.2+.16*s,.05+.1*s,'#ffffff');
   }else{
-    const gold=kind===GOLD,w=1+Math.sin(t*6)*.06;
-    c.beginPath();
+    const gold=kind===GOLD;
     for(const [g,fill] of [[.12,INK],[0,gold?YELLOW:'#7be04d']]){
-      c.fillStyle=fill;c.beginPath();c.moveTo(-.72*w-g,.14+g);c.bezierCurveTo(-.8*w-g,-1.05/w-g,.8*w+g,-1.05/w-g,.72*w+g,.14+g);c.closePath();c.fill();
+      c.fillStyle=fill;c.beginPath();c.moveTo(-.72-g,.14+g);c.bezierCurveTo(-.8-g,-1.05-g,.8+g,-1.05-g,.72+g,.14+g);c.closePath();c.fill();
     }
     disc(c,-.3,-.42,.09,.15,gold?'#fff8d0':'#c8ffab');
     disc(c,-.17,-.2,.09,.13,INK);disc(c,.23,-.2,.09,.13,INK);

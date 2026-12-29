@@ -56,6 +56,17 @@ test('HTTP, sockets and the ballot contract, with rewards for what the server sa
     for(const [,name] of res.text.matchAll(/from '\.\/([\w-]+\.mjs)'/g))assert.equal((await get('/'+name)).status,200,name);
     assert.doesNotMatch(res.text,/from '\.\.|from 'node:/,file+' only needs what a browser has');
   }
+  // The page asks for all of them at once, and keeps what hasn't changed.
+  const index=(await get('/')).text;
+  for(const file of (await readdir(new URL('../public/',import.meta.url))).filter(f=>f.endsWith('.mjs')))assert.ok(index.includes('"./'+file+'"'),file+' is not preloaded');
+  const first=await web(site+'/app.mjs'),tag=first.headers.get('etag');
+  await first.text();
+  assert.equal(first.headers.get('cache-control'),'no-cache');
+  for(const [match,status] of [[tag,304],['W/'+tag,304],['"old", '+tag,304],['"old"',200]]){
+    const res=await web(site+'/app.mjs',{headers:{'If-None-Match':match}});
+    assert.equal(res.status,status,match);assert.equal((await res.text()).length>0,status===200);
+  }
+  assert.equal((await web(site+'/health')).headers.get('cache-control'),'no-store');
   for(const path of ['/server.mjs','/hall.mjs','/%2e%2e/server.mjs','/nope','/ws'])assert.equal((await get(path)).status,404);
 
   async function join(name,play=true){

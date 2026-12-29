@@ -144,7 +144,7 @@ test('a real loop draws a bow on the winning trip, then the whistle springs the 
   await page.run(65);
   assert.equal(page.view.flight,null);
   assert.equal(toot.mock.callCount(),1);
-  assert.ok(page.ctx.ops.some(o=>o[0]==='fillText'&&o[1]==='GUARD IT!'));
+  assert.ok(page.words().includes('GUARD IT!'));
   assert.ok(page.ctx.ops.some(o=>o[0]==='scale'&&o[1]>1.3&&o[2]<.21));
   delete w.reign;w.kingAt=w.time+1;w.home=()=>[120,80];
   await page.run(12);
