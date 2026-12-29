@@ -3,8 +3,10 @@ import {N,HZ,LAND,stride,turnTo} from './world.mjs';
 
 const LAG=4; // Ticks that others are shown late, so that they move smoothly.
 export class Island{
+  ver=0;
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
+    this.ver++;
     Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,you:m.you,best:m.best||[]});
     for(const [id,...list] of m.land)this.paint(id,list);
     for(const [id,name,bot,hat,x,y,dir,trip,flags,points] of m.p){
@@ -42,6 +44,7 @@ export class Island{
     if(this.king.past.length>12)this.king.past.shift();
   }
   paint(id,list){
+    this.ver++;
     for(let i=0;i<list.length;i+=2)for(let c=list[i],end=c+list[i+1];c<end;c++){
       const o=this.owner[c];
       if(o){this.land[o]--;this.dirty.add(o);}
@@ -72,6 +75,7 @@ export class Island{
       case 'splat':{
         what=this.players.get(id);
         if(!what)return;
+        this.ver++;
         for(let i=0;i<N*N;i++)if(this.owner[i]===id)this.owner[i]=0;
         what.lost=this.land[id];
         this.land[id]=0;this.dirty.add(id);

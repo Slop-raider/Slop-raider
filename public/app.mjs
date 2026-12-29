@@ -212,7 +212,7 @@ function event(type,a,what){
       if(id!==you)return;
       if(loop)view.parade.close(cells,ui.t);
       const share=n/LAND*100;
-      view.say(p.sx??p.x,p.sy??p.y,'+'+share.toFixed(1)+'%',COLORS[id].light,Math.min(1.7,.9+share*.12));
+      view.say(p.sx??p.x,p.sy??p.y,'+'+(share>=10?share.toFixed(0):Math.max(.1,share).toFixed(1))+'%',COLORS[id].light,Math.min(1.7,.9+share*.12));
       play.land(share);buzz(Math.min(40,10+share*6));
       ui.loops++;
       return;

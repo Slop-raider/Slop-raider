@@ -1,15 +1,17 @@
 // The island and everybody on it.
 import {N,MID,RADIUS,KING,GOLD,SLIME} from './world.mjs';
 import {Parade} from './ducks.mjs';
+import {Preview} from './preview.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,FONT,disc,poly,slab,outline,blob,thing,crown} from './look.mjs';
 
 export const TILT=.8; // The ground is seen at an angle.
 const THICK=.55;
 export class View{
   parade=new Parade();
+  preview=new Preview();
   lands=new Map();bits=[];words=[];flashes=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');}
-  reset(island,x,y){this.parade=new Parade();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];if(x!==undefined){this.x=x;this.y=y;}}
   // From the island to the glass, in CSS pixels.
   put(x,y,z=0){return [(x-this.x)*this.k+this.w/2,(y-this.y)*this.k*TILT+this.h/2-z*this.k];}
   splash(x,y,color,n=14,force=1){
@@ -94,6 +96,23 @@ export class View{
       for(const [x,y,r] of dots)if(seen(x,y)){c.moveTo(x+r,y);c.ellipse(x,y,r,r,0,0,2*Math.PI);}
       c.fill();c.globalAlpha=1;
     }
+    // Keep every tail (including its danger flash) visible over the parade.
+    const me=island.players.get(island.you),trail=me&&island.tail(me),mineColor=me&&COLORS[me.id];
+    if(ui.mode==='play'&&me&&trail)this.preview.update(island,me,trail);
+    else this.preview.clear();
+    if(mineColor){
+      this.preview.drawArea(c,ground,mineColor,t,this.calm);
+      this.preview.drawLine(c,ground,mineColor,t,this.calm);
+      // Small ring under the feet of rivals and the Slop King currently inside your loop.
+      if(this.preview.active&&this.preview.count){
+        ground();
+        const k=island.king;
+        if(k&&this.preview.catches(k.sx,k.sy))this.preview.drawRing(c,k.sx,k.sy,mineColor,t,this.calm,true);
+        for(const p of island.players.values())if(p.id!==island.you&&!(p.flags&8)&&seen(p.sx,p.sy,2)&&this.preview.catches(p.sx,p.sy)){
+          this.preview.drawRing(c,p.sx,p.sy,mineColor,t,this.calm,false);
+        }
+      }
+    }
     // Land that was just taken lights up and settles.
     for(const f of this.flashes){
       f.t+=dt*1.7;
@@ -104,8 +123,6 @@ export class View{
       c.globalAlpha=1;
     }
     this.flashes=this.flashes.filter(f=>f.t<1);
-    // Keep every tail (including its danger flash) visible over the parade.
-    const me=island.players.get(island.you),trail=me&&island.tail(me);
     this.parade.follow(trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*k));
     this.parade.draw(c,stand,t,this.calm);
     // Tails.
