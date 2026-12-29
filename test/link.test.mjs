@@ -31,7 +31,7 @@ function online({delay=60,warm=300,random}={}){
 test('the browser walks ahead without ever being put right, and sees the same island',()=>{
   // Repeat a run with crown transfers and constant walking speed. Random Hot
   // Sauce requires a correction when the first speed change reaches the client.
-  let seed=12;
+  let seed=30; // In this one a ghost haunts the walker for a while, too.
   const random=()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
   const me=online({random}),mind={wary:.9,greed:10,nasty:.2,shake:.05,plan:null,next:0,chase:null};
   me.hall.play(me.s);

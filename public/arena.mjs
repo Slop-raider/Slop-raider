@@ -32,7 +32,8 @@ export class Arena{
     return {t,you:s.blob?.id||0,n:w.time,land:[...lands].map(([id,list])=>[id,...list.slice(2)]),
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
       items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),v:this.volcano(),
-      d:this.duck(),m:this.mum(),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
+      d:this.duck(),m:this.mum(),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
+      h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
   }
   flags(p){
     const {world:w}=this;
@@ -76,7 +77,7 @@ export class Arena{
     const p=s.blob,{world:w}=this;
     s.blob=null;
     this.score(s,p);
-    const end={t:'end',how:p.end.how,by:p.end.by?.name,id:p.end.by?.id,bot:!!p.end.by?.bot,crowned:p.end.crowned,
+    const end={t:'end',how:p.end.how,by:p.end.by?.name,id:p.end.by?.id,bot:!!p.end.by?.bot,crowned:p.end.crowned,ghost:p.end.ghost||0,
       top:Math.round(p.top*10)/10,coins:p.coins,kills:p.kills,kings:p.kings,loot:p.loot,secs:Math.round((w.time-p.born)/HZ)};
     this.onend(s,end);
     s.send({...end,best:this.best()});

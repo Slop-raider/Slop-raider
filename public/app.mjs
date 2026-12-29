@@ -192,6 +192,8 @@ function begin(m){
   acc=0;
   play.start();
   status.textContent='Playing';
+  const spirit=island.ghosts.get(island.mine);
+  if(spirit&&spirit.until>island.n+2*HZ)notify('YOUR GHOST IS STILL HERE. LOOP IT!',PAPER,3.5);
   if(ui.guest)notify(local?'OFFLINE. NO BALLOT REWARDS':'NO BALLOT REWARDS RIGHT NOW');
 }
 function earn(m){
@@ -207,7 +209,7 @@ function finish(end){
   const last=island.me;
   // The personal end message can arrive before the island's splat broadcast.
   ui.survivors=end.how==='left'||end.how==='away'?0:view.parade.birds.length;
-  island.me=null;island.you=0;
+  island.me=null;island.you=0;island.mine=end.ghost||0;
   ui.record=end.top>ui.best;
   if(ui.record){ui.best=end.top;save(bestKey,ui.best);}
   Object.assign(ui,{mode:'over',end,endAt:ui.t,stick:null,hint:'',danger:0,nemesis:end.id||0,foeName:end.by,
@@ -243,6 +245,12 @@ function event(type,a,what){
       if(loop===3){
         const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+1.5;
         if(id===you||loud(x,y))view.flash(cells,COLORS[id]);
+        return;
+      }
+      // What a ghost takes, a few steps at a time.
+      if(loop===4){
+        const c=cells[0],x=c%N+.5,y=Math.floor(c/N)+.5;
+        if(loud(x,y))view.splash(x,y,COLORS[id].light,3,.5);
         return;
       }
       if(id!==you&&!loud(p.x,p.y))return;
@@ -370,6 +378,49 @@ function event(type,a,what){
         view.shake=Math.max(view.shake,.4*far);
         notify('THE SLOP KING IS DIZZY! LOOP HIM NOW!',YELLOW,3.5);
       }
+      return;
+    }
+    case 'ghost':{
+      const [,x,y,seat]=a,far=loud(x,y);
+      if(!far)return;
+      view.splash(x,y,COLORS[seat].light,8,.6);
+      if(ui.mode==='play')play.hmpf(far);
+      return;
+    }
+    case 'pop':
+      if(!what||!loud(what.x,what.y))return;
+      view.splash(what.x,what.y,PAPER,10,.7);
+      if(ui.mode==='play')play.poof(loud(what.x,what.y));
+      return;
+    case 'haunt':{
+      const [,by,to,,,,own]=a;
+      if(!what)return;
+      const far=loud(what.x,what.y);
+      if(far)view.splash(what.x,what.y,COLORS[by].light,14,.9);
+      if(!you)return;
+      if(by===you){
+        play.cheerUp();buzz(40);
+        view.say(what.x,what.y,own?'REVENGE!':'WHEEE!',COLORS[by].light,1.4);
+        notify((own?'SWEET REVENGE! YOUR GHOST':what.name+'\'S GHOST')+' HAUNTS '+name(to),COLORS[by].light,3.5);
+      }else if(to===you){
+        play.boo();buzz([60,40,60]);
+        notify('A GHOST IS AFTER YOUR LAND! GET OUT OF HOME','#ff9db1',3.5);
+      }else play.cheerUp(far*.7);
+      return;
+    }
+    // Nobody left to haunt.
+    case 'burst':{
+      const [,by,x,y]=a,far=loud(x,y);
+      if(far){view.splash(x,y,COLORS[by].main,30,1.3);if(ui.mode==='play')play.poof(far);}
+      if(by===you&&you){view.say(x,y,'POOF!',YELLOW,1.4);notify('THE GHOST BURST INTO LAND FOR YOU!',YELLOW,3);}
+      return;
+    }
+    case 'unhaunt':{
+      if(!what)return;
+      if(what.shown&&loud(what.sx,what.sy)){view.splash(what.sx,what.sy,PAPER,10,.7);if(ui.mode==='play')play.poof(loud(what.sx,what.sy));}
+      if(!you)return;
+      if(what.by===you&&a[1])notify('YOUR GHOST TOOK '+Math.max(.1,a[1]/LAND*100).toFixed(1)+'% FOR YOU',COLORS[you].light);
+      else if(what.to===you&&!island.haunter(you))notify('THE GHOST IS GONE. HOME SWEET HOME!','#8bf071');
       return;
     }
     case 'kingin':
@@ -614,6 +665,7 @@ function frame(now){
       if(star)ui.look=[star.sx,star.sy];
     }
     view.draw(ui,dt);
+    if(ui.mode==='play'&&!document.hidden)for(const h of island.haunts.values())if(h.there&&!(h.booAt>ui.t)){h.booAt=ui.t+2.2;play.boo(.7*loud(h.sx,h.sy));}
     hud.draw(view.c,ui);
     place();
     if(ui.mode==='play')music(me&&me.flags&1,ui.danger);

@@ -128,6 +128,11 @@ export const play={
   bonk(far=1){if(far<.05)return;tone(420,130,.18,0,'triangle',.22*far);tone(660,520,.14,.12,'sine',.1*far);tone(540,760,.16,.24,'sine',.1*far);},
   wink(far=1){if(far<.05)return;tone(988,1319,.08,0,'sine',.1*far);tone(1568,2093,.16,.07,'triangle',.1*far);},
   bigSplash(far=1){if(far<.05)return;crunch(1100,.65,.48*far);crunch(420,.8,.42*far,.08);tone(240,65,.45,0,'sine',.26*far);},
+  // Ghosts: cross, off to work, behind somebody's back, and gone.
+  hmpf(far=1){if(far<.05)return;tone(210,120,.13,0,'sawtooth',.07*far);crunch(620,.12,.12*far,.02);},
+  cheerUp(far=1){if(far<.05)return;tone(330,880,.26,0,'sine',.13*far);tone(660,1320,.2,.16,'triangle',.07*far);},
+  boo(far=1){if(far<.05)return;tone(300,480,.16,0,'sine',.13*far);tone(480,250,.45,.15,'sine',.13*far);tone(604,322,.4,.17,'triangle',.035*far);},
+  poof(far=1){if(far<.05)return;crunch(1500,.16,.16*far);tone(520,180,.16,0,'sine',.08*far);},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}
 };

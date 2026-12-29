@@ -3,6 +3,7 @@ import {MID,RADIUS,VOTE,KING,HZ,COIN} from './world.mjs';
 import {COLORS,KINGLY,HATS,INK,PAPER,YELLOW,blob,thing,coronet,star,disc,poly,slab,volcano,text,wide} from './look.mjs';
 import {Plate,stamp} from './stamp.mjs';
 import {waddle,mumState} from './ducks.mjs';
+import {ghost,secondsLeft} from './ghosts.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
 export const DARES=[
@@ -67,7 +68,7 @@ export class Hud{
     c.globalAlpha=1;this.flat();
     this[ui.mode==='join'?'title':ui.mode]();
     if(ui.toast&&ui.t<ui.toastEnd){
-      const a=Math.min(1,(ui.toastEnd-ui.t)*3,(ui.t-ui.toastAt)*8),y=ui.mode==='play'?(ui.w<700?148:44):26;
+      const a=Math.min(1,(ui.toastEnd-ui.t)*3,(ui.t-ui.toastAt)*8),y=ui.mode==='play'?(ui.w<700?(this.crowded?172:148):44):26;
       c.globalAlpha=Math.max(0,a);
       const room=ui.mode==='play'&&ui.w>=700?ui.w-480:ui.w-30;
       text(c,ui.toast,ui.w/2,y+(1-a)*-10,ui.w<700?18:26,ui.toastColor||PAPER,'center',7,room);
@@ -186,6 +187,18 @@ export class Hud{
       text(c,seconds+'s',193,0,16,seconds<=5?'#ff8ba6':PAPER,'right',0);
       c.restore();
     }
+    // Somebody's ghost is behind me. Home is where it hurts.
+    const boo=me&&island.haunter(me.id);
+    this.crowded=!!(boo&&wearer); // Two signs on the left: messages move down on a phone.
+    if(boo){
+      const y=by+(small?60:77)+(wearer?small?27:39:0),s=small?.69:1,left=secondsLeft(boo,island.show+3);
+      c.save();c.translate(lx,y);c.scale(s,s);
+      slab(c,0,-17,205,34,13,INK);
+      c.save();c.translate(22,5);c.scale(12,12);ghost(c,{color:boo.by,boo:true},12*ui.r*s);c.restore();
+      text(c,me.flags&1?'SAFE OUT HERE':'LEAVE HOME!',43,0,16,me.flags&1?'#8bf071':'#ff9db1','left',0,112);
+      text(c,left+'s',193,0,16,PAPER,'right',0);
+      c.restore();
+    }
     // Who is ahead.
     const table=ui.table,rows=table.slice(0,small?4:6),at=table.indexOf(me);
     if(at>=rows.length)rows[rows.length-1]=me;
@@ -231,6 +244,12 @@ export class Hud{
       if(!ui.view.calm){const u=ui.t*.9%1;c.globalAlpha=1-u;c.strokeStyle=YELLOW;c.lineWidth=2;c.beginPath();c.ellipse(X,Y,3+u*8,(3+u*8)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
       dot(lost.x,lost.y,small?3:4,YELLOW);
     }
+    // Ghosts to loop. My own one stands out.
+    for(const g of island.ghosts.values()){
+      const own=g.id===island.mine,s=(small?3:4)*(own?1.5:1),X=x0+(g.x-MID)*k,Y=y0+(g.y-MID)*k*.86;
+      if(own&&!ui.view.calm){const u=ui.t*1.1%1;c.globalAlpha=1-u;c.strokeStyle=PAPER;c.lineWidth=2;c.beginPath();c.ellipse(X,Y,s+u*8,(s+u*8)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
+      c.save();c.translate(X,Y+s*.6);c.scale(s,s);ghost(c,{color:g.seat},s*ui.r);c.restore();
+    }
     const mp=mumState(island.mum,island.show+3);
     if(mp){
       const m=island.mum;
@@ -259,6 +278,8 @@ export class Hud{
     if(target&&target!==me)this.arrow(target.sx,target.sy,wearer?COLORS[wearer.id].main:YELLOW,()=>coronet(c,.53,1.05,ui.r*(small?17:21)*.75));
     if(hill)this.arrow(hill.x,hill.y,'#ff9626',()=>{c.save();c.scale(.6,.6);c.translate(0,.75);ventIcon(c,ui.r*(small?17:21)*.45);c.restore();});
     if(lost)this.arrow(lost.x,lost.y,YELLOW,()=>waddle(c,{size:1.45,face:1,open:true},ui.r*(small?17:21)*1.08));
+    const spirit=island.ghosts.get(island.mine);
+    if(spirit)this.arrow(spirit.x,spirit.y,PAPER,()=>{c.save();c.scale(.75,.75);c.translate(0,.6);ghost(c,{color:spirit.seat},ui.r*(small?17:21)*.56);c.restore();});
     const foe=island.players.get(ui.nemesis);
     if(foe&&foe!==wearer)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
     const power=me.flags&2?['HOT SAUCE: RUN!','#ff9626']:me.flags&4?['BUBBLE: YOUR TAIL IS SAFE','#a8f0ff']:null;
@@ -341,6 +362,9 @@ export class Hud{
     this.button('share',ui.shared?'COPIED!':'SHARE',by-wide/2,y,half,48*s,{color:'#3f8cff',size:19*s});
     this.button('hats','HATS',by+6*s,y,half,48*s,{color:'#7d58d8',size:19*s});
     if(ui.earned){text(c,ui.earned,by,y+76*s,18*s,YELLOW,'center',6,w-20);}
+    // A reason to jump straight back in.
+    const spirit=ui.island.ghosts.get(ui.island.mine),left=spirit?Math.ceil((spirit.until-ui.island.n)/HZ):0;
+    if(left>0)text(c,'LOOP YOUR GHOST FOR '+(end.id&&end.how!=='mum'?'REVENGE':'LAND')+'! '+left+'s',by,y+(ui.earned?102:76)*s,16*s,PAPER,'center',6,Math.min(w-20,side?w*.5:w));
   }
   hats(){
     const {c,ui}=this,{w,h}=ui,cols=w>h?7:w<330?3:4,rows=Math.ceil(HATS.length/cols);

@@ -72,6 +72,7 @@ function plan(w,p,m){
     }
     const mx=x+Math.cos(a)*deep*.5-Math.sin(a)*wide*.5,my=y+Math.sin(a)*deep*.5+Math.cos(a)*wide*.5;
     for(const it of w.items.values())if(Math.abs(it.x-mx)<deep*.5&&Math.abs(it.y-my)<deep*.5)score+=it.kind===CHEST?5:it.kind===COIN?.7:1.5;
+    for(const g of w.ghosts)if(Math.abs(g.x-mx)<deep*.5&&Math.abs(g.y-my)<deep*.5)score+=3;
     for(const q of w.players.values())if(q!==p){const d=Math.hypot(q.x-mx,q.y-my);if(d<18)score-=(18-d)*m.wary*.6;}
     // A bubble or a dizzy King gives a bot time to risk a loop around him.
     if(w.king&&Math.hypot(w.king.x-mx,w.king.y-my)<9)score+=p.bubble>w.time+4*HZ||w.king.dizzy>w.time?14:-8*m.wary;

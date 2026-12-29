@@ -11,6 +11,10 @@ A live land grab for everybody on the site at once. Leave your patch, drag a tai
 - Chests hold one of three things: Hot Sauce (faster, 9 s), a bubble (your tail can't be cut, 12 s) or a big splash of land.
 - A volcano comes about once a minute: 5 seconds of smoke, then 40 seconds to loop it (looping the smoke counts, too). It rains ten splats of land for whoever does, about 1.5% of the island, near and far. Falling slop takes land from rivals, but never their last bit, never a newcomer's patch, and nobody gets splatted by it. Bots only go once it is up, so people have a head start.
 - A lost duckling sits on free sand about once every 90 seconds (never at the same time as a volcano), with a small "peep!" bubble. Loop it and its giant mum lands on your patch with a huge QUACK, shows a dotted line for 1 second, then waddles straight across the island in your walking direction for about 6 seconds. Each big webbed footprint becomes land in your color (never taking a newcomer's patch or anybody's last bit). Rivals whose tails she steps on are splatted with credit to you; safe players get a gentle bump; bumping the Slop King sits him dizzy for 5 seconds. At the beach she scoops up her duckling, gives a wink, and dives into the sea with an enormous splash. Your own tail ducklings salute as she walks past.
+- Whoever is splatted leaves a grumpy ghost with their hat on, for 20 seconds. Loop it (any fresh land under it counts, as with the volcano) and it haunts the killer for 8 seconds: a thin trail of the ground they tread on their own land becomes the looper's. Away from home it does nothing. Your own ghost haunts for 12 seconds, and your ducklings wear sheets until it ends. It never takes the last bit or a newcomer's patch, and splats nobody.
+- A trail can't be won back by walking over it while the haunting lasts, or staying home would cost nothing. Afterwards it is land like any other.
+- With nobody to haunt (the killer is gone, was the King or the mum, or is the one who loops it) the ghost bursts into a splash of land.
+- At most three ghosts. A person's always appears and pops the oldest. A bot only leaves one when there is room, because bots are splatted every 6 seconds and would chase a person's ghost away before they can get to it. For the same reason you start again about 20 steps from your own ghost.
 - Coins only buy hats, and hats only look good.
 - The star marks the biggest patch. Loop the Slop King for 60 coins and his crown. Until he whistles it back 35 seconds later, the wearer gets bows from their ducklings and extra attention from nearby bots. Splat the wearer to take the crown and 25 bonus coins on top of the usual 10. Transfers keep the original deadline and give no ballot credit. If the wearer leaves or has no surviving killer, the King keeps the crown for his return.
 
@@ -23,7 +27,7 @@ Own 5% of the island → Vote. Loop the Slop King → Idea. Both count only on t
 - `public/world.mjs` rules, `public/bot.mjs` bots, `public/arena.mjs` one live island. No sockets in there, so the browser can run an island itself when the server is away (no rewards then).
 - `hall.mjs` who is on which island, invite links, today's best (in memory, so it also starts again after a deploy). `server.mjs` HTTP, sockets and the platform.
 - `public/link.mjs` the browser's copy. It walks ahead with the same `stride()` as the server.
-- `public/look.mjs`, `view.mjs`, `hud.mjs` drawing, `public/app.mjs` everything else.
+- `public/look.mjs`, `view.mjs`, `hud.mjs`, `ducks.mjs`, `ghosts.mjs` drawing, `public/app.mjs` everything else.
 
 ## Fast on a phone
 
@@ -38,4 +42,5 @@ Own 5% of the island → Vote. Loop the Slop King → Idea. Both count only on t
 - `node tools/crowd.mjs 120 60 30` puts 120 players and 60 watchers on the real server. Last time: nobody dropped, news every 65 ms (99% within 84 ms), a third of one core.
 - `tools/page.mjs` runs the real app without a browser, and `tools/paint.py` paints what it drew with Cairo.
 - On an island of bots a volcano is mostly looped 5 to 20 seconds after it rises, and hardly ever left to burp.
+- On an island of bots there are two ghosts at any time, half of them get looped, and a haunting mostly takes 0.1 to 0.3% of the island.
 - Bots reach 5% after 47 s (median) and live for 36 s. They are not people: watch real first games before making anything harder.

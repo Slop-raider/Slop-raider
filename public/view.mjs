@@ -3,6 +3,7 @@ import {N,MID,RADIUS,KING,GOLD,SLIME} from './world.mjs';
 import {Ground,TILT,THICK,shore} from './ground.mjs';
 import {turn} from './stamp.mjs';
 import {Parade,waddle,giantMum,webbedFoot,mumState} from './ducks.mjs';
+import {ghost,drift} from './ghosts.mjs';
 import {Preview} from './preview.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,disc,poly,slab,outline,blob,thing,coronet,star,text,setGlass,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
 import {play} from './sound.mjs';
@@ -109,6 +110,15 @@ export class View{
     for(let i=0;i<cells.length;i+=2)lit.fill(0,cells[i],cells[i]+cells[i+1]);
     return n;
   }
+  // Something small to say, x,y,z above the ground.
+  bubble(words,x,y,z,wide){
+    const {c}=this,[bx,by]=this.put(x,y,z),bh=22;
+    slab(c,bx-wide/2-2,by-bh/2-2,wide+4,bh+4,11,INK);
+    poly(c,INK,bx-6,by+bh/2,bx+6,by+bh/2,bx,by+bh/2+8);
+    slab(c,bx-wide/2,by-bh/2,wide,bh,9,PAPER);
+    poly(c,PAPER,bx-4,by+bh/2-1,bx+4,by+bh/2-1,bx,by+bh/2+5);
+    text(c,words,bx,by+1,13,INK,'center',0,0,1);
+  }
   // Slop on its way through the air. blobs: [x,y,r,ticks...], n: the tick when it all began.
   erupt(x,y,blobs,color,n){
     this.sink(x,y,color);
@@ -182,6 +192,7 @@ export class View{
         const k=island.king;
         const v=island.volcano;
         const d=island.duck;
+        for(const g of island.ghosts.values())if(this.preview.catches(g.x,g.y))this.preview.drawRing(c,g.x,g.y,mineColor,t,this.calm,false);
         if(v&&this.preview.catches(v.x,v.y))this.preview.drawRing(c,v.x,v.y,mineColor,t,this.calm,true);
         if(d&&this.preview.catches(d.x,d.y))this.preview.drawRing(c,d.x,d.y,mineColor,t,this.calm,true);
         if(k&&this.preview.catches(k.sx,k.sy))this.preview.drawRing(c,k.sx,k.sy,mineColor,t,this.calm,true);
@@ -243,6 +254,9 @@ export class View{
       c.globalAlpha=1;
     }
     this.splashes=this.splashes.filter(s=>s.t<1);
+    drift(island,now,dt);
+    this.parade.sheet=false;
+    for(const h of island.haunts.values())if(h.own&&me&&h.by===me.id)this.parade.sheet=true;
     this.parade.follow(trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*k),mp);
     this.parade.draw(c,stand,t,this.calm,k*ratio);
     // Tails.
@@ -270,6 +284,8 @@ export class View{
     if(hill&&seen(hill.x,hill.y,8))up.push({x:hill.x,y:hill.y,hill});
     const lost=island.duck;
     if(lost&&seen(lost.x,lost.y,6))up.push({x:lost.x,y:lost.y,lost});
+    for(const g of island.ghosts.values())if(seen(g.x,g.y,3))up.push({x:g.x,y:g.y,ghost:g});
+    for(const h of island.haunts.values())if(h.shown&&seen(h.sx,h.sy-h.z,3))up.push({x:h.sx,y:h.sy,haunt:h});
     if(mp){
       const m=island.mum;
       if(!mp.rider&&mp.duckX!==undefined&&seen(mp.duckX,mp.duckY,6))up.push({x:mp.duckX,y:mp.duckY,chick:mp});
@@ -330,6 +346,23 @@ export class View{
         const peep=(t*1.2)%1<.26,face=Math.sin(t*1.5)>=0?1:-1,hop=this.calm?0:peep?Math.abs(Math.sin(t*16))*.35:0;
         stand(o.x,o.y,1,hop+.45);
         waddle(c,{size:1.35,face,step:0,open:peep},k*1.35*ratio);
+      }else if(o.ghost){
+        const g=o.ghost,own=g.id===island.mine,age=Math.min(1,(now-g.at)/12),fade=Math.min(1,Math.max(0,(g.until-now)/20));
+        ground();
+        // Loop here. My own one asks a bit louder.
+        ring(c,o.x,o.y,own?2.5+(this.calm?0:Math.sin(t*5)*.2):2.1,t*.6);
+        c.globalAlpha=.2*fade;disc(c,o.x,o.y+.25,.95,.75,INK);
+        stand(o.x,o.y,1.15*Math.max(.2,age),.75+(this.calm?0:Math.sin(t*2.6+g.id)*.18+(1-age)*1.5));
+        c.globalAlpha=.3+.62*fade;
+        ghost(c,{color:g.seat,hat:g.hat,t:this.calm?0:t},k*1.15*ratio);
+        c.globalAlpha=1;
+      }else if(o.haunt){
+        const h=o.haunt,jab=this.calm||!h.there?0:Math.max(0,Math.sin(t*5.7+h.id))*.3;
+        ground();c.globalAlpha=.18;disc(c,o.x,o.y+.25,.95,.75,INK);
+        stand(o.x,o.y,1.15+jab*.4,.9+h.z+(this.calm?0:Math.sin(t*4+h.id)*.2)+jab);
+        c.globalAlpha=.9;
+        ghost(c,{color:h.by,hat:h.hat,boo:true,t:this.calm?0:t},k*1.15*ratio);
+        c.globalAlpha=1;
       }else if(o.chick){
         ground();
         c.globalAlpha=.2;disc(c,o.x,o.y+.2,.75,.55,INK);c.globalAlpha=1;
@@ -455,14 +488,11 @@ export class View{
     c.setTransform(ratio,0,0,ratio,ox*ratio,oy*ratio);
     if(lost&&seen(lost.x,lost.y,4)){
       const bob=this.calm?0:Math.sin(t*4)*.2;
-      const [bx,by]=this.put(lost.x,lost.y,2.45+bob);
-      const bw=52,bh=22;
-      slab(c,bx-bw/2-2,by-bh/2-2,bw+4,bh+4,11,INK);
-      poly(c,INK,bx-6,by+bh/2,bx+6,by+bh/2,bx,by+bh/2+8);
-      slab(c,bx-bw/2,by-bh/2,bw,bh,9,PAPER);
-      poly(c,PAPER,bx-4,by+bh/2-1,bx+4,by+bh/2-1,bx,by+bh/2+5);
-      text(c,'peep!',bx,by+1,13,INK,'center',0,0,1);
+      this.bubble('peep!',lost.x,lost.y,2.45+bob,52);
     }
+    // Now and then, each at its own moment.
+    for(const o of up)if(o.ghost&&(t*.45+o.ghost.id*.37)%1<.6)this.bubble('hmpf',o.x,o.y,o.ghost.hat?4.8:3.6,50);
+      else if(o.haunt?.there&&(t*.9+o.haunt.id*.37)%1<.6)this.bubble('boo!',o.x,o.y,o.haunt.hat?5.4:4.1,48);
     const size=Math.round(Math.max(10,Math.min(15,k*.62))*2)/2;
     for(const o of up)if(o.p&&o.p.id!==island.you){
       const [x,y]=this.put(o.x,o.y,-1.35);

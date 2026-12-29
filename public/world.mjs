@@ -9,7 +9,9 @@ export const KING={r:2.5,pace:3.1,worth:60,away:35*HZ,bounty:25};
 export const VOLCANO={smoke:5*HZ,stay:40*HZ,every:60*HZ,blobs:10};
 // A lost duckling sits peeping until looped; its giant mum stomps straight across the island.
 export const DUCK={every:90*HZ,stay:45*HZ,warn:1*HZ,walk:6*HZ,minSpeed:9,maxSpeed:18,stride:5,bodyR:3.6,dizzy:5*HZ,dive:54};
-const CRUMB=12; // Cells that slop from the sky always leave to a rival.
+// Whoever is splatted leaves a grumpy ghost. It works for whoever loops it, and haunts the killer.
+export const GHOST={stay:20*HZ,most:3,haunt:8*HZ,revenge:12*HZ,burst:6,step:8};
+const CRUMB=12; // Cells that slop from the sky and ghosts always leave to a rival.
 const STOCK=[46,16,8,1],SPARED=5*HZ;
 
 export const at=(x,y)=>Math.floor(y)*N+Math.floor(x);
@@ -43,7 +45,7 @@ export function runs(cells){
 }
 
 export class World{
-  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;
+  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;ghosts=[];haunts=[];
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   #seen=new Uint8Array(N*N);
@@ -84,9 +86,10 @@ export class World{
     else if(power)p[power]=this.time+(power==='sauce'?9:12)*HZ;
   }
   // --- Coming and going ---
-  // The emptiest of a few places, far from the others.
-  home(){
+  // The emptiest of a few places, far from the others. Whoever left a ghost starts a short walk away from it.
+  home(p){
     let best,most=-Infinity;
+    const mine=p?.guest&&this.ghosts.findLast(g=>g.guest===p.guest);
     for(let i=0;i<40;i++){
       const [x,y]=this.spot(9);
       let far=30;
@@ -95,9 +98,10 @@ export class World{
       if(this.volcano)far=Math.min(far,Math.hypot(this.volcano.x-x,this.volcano.y-y)*2-20);
       if(this.duck)far=Math.min(far,Math.hypot(this.duck.x-x,this.duck.y-y)*2-20);
       if(this.mum)far=Math.min(far,Math.hypot(this.mum.x-x,this.mum.y-y)-10);
+      for(const g of this.ghosts)far=Math.min(far,Math.hypot(g.x-x,g.y-y)*2);
       let taken=0;
       for(let dy=-6;dy<=6;dy+=2)for(let dx=-6;dx<=6;dx+=2)if(this.owner[at(x+dx,y+dy)])taken++;
-      const score=far-taken*1.2;
+      const score=far-taken*1.2-(mine?Math.abs(Math.hypot(mine.x-x,mine.y-y)-20)*.6:0);
       if(score>most){most=score;best=[x,y];}
     }
     return best;
@@ -106,9 +110,9 @@ export class World{
     let id=1;
     while(this.players.has(id))id++;
     if(id>SEATS)return null;
-    const [x,y]=this.home();
+    const [x,y]=this.home(p);
     Object.assign(p,{id,x,y,dir:Math.atan2(MID-y,MID-x),out:false,trip:p.trip||0,cells:[],points:[],land:0,top:0,coins:0,kills:0,kings:0,loot:[0,0,0,0],
-      sauce:0,bubble:0,splash:false,spared:this.time+SPARED,born:this.time,box:[N,N,0,0]});
+      sauce:0,bubble:0,splash:false,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
     p.want=p.dir;
     this.players.set(id,p);
     this.emit('in',id,p.name,p.bot?1:0,p.hat||0);
@@ -135,7 +139,7 @@ export class World{
       if(killer)killer.coins+=KING.bounty;
       this.passCrown(p,killer);
     }
-    p.end={how,by:killer,crowned};
+    p.end={how,by:killer,crowned,ghost:how==='left'?0:this.linger(p,how==='mum'?null:killer)};
     if(how!=='left')for(let i=0,n=Math.min(12,3+Math.floor(share/2));i<n;i++){
       const a=this.random()*2*Math.PI,d=1+this.random()*4;
       this.put(COIN,p.x+Math.cos(a)*d,p.y+Math.sin(a)*d);
@@ -151,7 +155,7 @@ export class World{
   // --- Land ---
   // Takes cells for p. With a loop, whoever is inside goes too. rain: it fell from the sky.
   claim(p,cells,loop,rain=false){
-    const took=[],robbed=new Set(),{owner}=this;
+    const took=[],robbed=new Set(),{owner}=this,free=this.ghosts.filter(g=>owner[at(g.x,g.y)]!==p.id);
     for(const c of cells){
       const o=owner[c];
       if(o===p.id)continue;
@@ -159,6 +163,8 @@ export class World{
         const v=this.players.get(o);
         // The patch of somebody who has just arrived stays theirs.
         if(v.spared>this.time)continue;
+        // What a ghost has just taken can't be walked over and won back while it is still at it.
+        if(this.cursed(p,c))continue;
         v.land--;robbed.add(v);
       }
       owner[c]=p.id;took.push(c);
@@ -170,6 +176,8 @@ export class World{
     if(!took.length)return;
     const mode=rain===true?2:rain||(loop?1:0);
     this.emit('land',p.id,mode,...runs(took));
+    const caught=free.filter(g=>owner[at(g.x,g.y)]===p.id);
+    if(caught.length)this.ghosts=this.ghosts.filter(g=>!caught.includes(g));
     if(loop){
       const inside=new Set(took);
       for(const v of this.alive)if(v!==p&&inside.has(at(v.x,v.y))&&v.spared<=this.time)this.splat(v,p,'loop');
@@ -186,6 +194,7 @@ export class World{
     // Nobody owns the ground under a volcano or lost duckling, until somebody does.
     if(this.volcano&&owner[at(this.volcano.x,this.volcano.y)]===p.id)this.erupt(p);
     if(this.duck&&owner[at(this.duck.x,this.duck.y)]===p.id)this.rescue(p);
+    for(const g of caught)this.cheer(p,g);
   }
   // Back home: the tail turns into land, and so does everything it closed in.
   close(p){
@@ -232,6 +241,8 @@ export class World{
     const visit=()=>{
       const c=cy*N+cx;
       if(this.owner[c]===p.id){if(p.out)this.close(p);return;}
+      // Across the trail of one's own ghost is still at home.
+      if(!p.out&&this.cursed(p,c))return;
       if(!p.out){p.out=true;p.trip++;}
       const bit=1<<p.id-1;
       if(!(this.trail[c]&bit)){this.trail[c]|=bit;p.cells.push(c);}
@@ -274,6 +285,7 @@ export class World{
     this.reign();
     this.rumble();
     this.waddleMum();
+    this.spook();
     for(const item of [...this.items.values()]){
       if(item.kind!==SLIME&&item.kind!==GOLD||item.hop>this.time)continue;
       item.hop=this.time+(item.kind===GOLD?16:32)+Math.floor(this.random()*30);
@@ -500,6 +512,70 @@ export class World{
       king.dizzy=this.time+DUCK.dizzy;
       this.emit('kingdizzy',Math.round(king.x*10)/10,Math.round(king.y*10)/10,king.dizzy);
     }
+  }
+  // --- Ghosts ---
+  // Where p was splatted. killer: whom it is cross with, if there is anybody left to haunt.
+  // There is always room for the ghost of a person. Bots only leave one while there is a place free,
+  // or else the crowd of them would chase everybody else's away within seconds.
+  linger(p,killer){
+    if(p.bot&&this.ghosts.length>=GHOST.most)return 0;
+    while(this.ghosts.length>=GHOST.most)this.emit('pop',this.ghosts.shift().id);
+    const g={id:++this.ids,x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10,seat:p.id,hat:p.hat||0,name:p.name,guest:p.guest,by:killer,until:this.time+GHOST.stay};
+    this.ghosts.push(g);
+    this.emit('ghost',g.id,g.x,g.y,g.seat,g.hat,g.name,g.until);
+    return g.id;
+  }
+  here(p){return !!p&&this.players.get(p.id)===p;}
+  // Looped: off to the killer. Nobody haunts the dead or themselves, so then it becomes land.
+  cheer(p,g){
+    const {id,x,y,hat,by:v}=g;
+    if(!this.here(v)||v===p)return this.burst(p,id,x,y);
+    const own=!!g.guest&&g.guest===p.guest,from=this.time;
+    const start=from+Math.round(Math.max(15,Math.min(50,Math.hypot(v.x-x,v.y-y)*.8))),until=start+(own?GHOST.revenge:GHOST.haunt);
+    this.haunts.push({id,p,v,x,y,hat,own,from,start,until,steps:new Set(),got:0});
+    this.emit('haunt',id,p.id,v.id,from,start,until,own?1:0);
+  }
+  burst(p,id,x,y){
+    x=Math.round(x*10)/10;y=Math.round(y*10)/10;
+    this.emit('burst',id,p.id,x,y);
+    this.drip({p,x,y,r:GHOST.burst});
+  }
+  // Taken from p by a ghost that is still around.
+  cursed(p,c){
+    const q=p.curse.get(c);
+    return !!q&&this.owner[c]===q.id&&this.here(q);
+  }
+  spook(){
+    while(this.ghosts[0]?.until<=this.time)this.emit('pop',this.ghosts.shift().id);
+    for(const h of [...this.haunts]){
+      const {p,v}=h,wait=h.start-this.time;
+      if(this.here(p)&&this.here(v)&&this.time<=h.until){
+        if(wait>0)continue;
+        // Only at home, and never from somebody who has just arrived.
+        if(!v.out&&v.spared<=this.time)for(const c of this.disc(v.x,v.y,1))if(this.owner[c]===v.id)h.steps.add(c);
+        // A few steps at a time: whenever land changes hands, every browser has to paint it.
+        if(wait%GHOST.step===0||this.time===h.until)this.haunt(h);
+        if(this.time<h.until)continue;
+      }
+      this.haunts=this.haunts.filter(o=>o!==h);
+      // Too late, somebody else got the killer while it was on its way.
+      if(this.here(p)&&!this.here(v)&&wait>0){
+        const u=1-wait/(h.start-h.from);
+        this.burst(p,h.id,h.x+(v.x-h.x)*u,h.y+(v.y-h.y)*u);
+        continue;
+      }
+      if(!this.haunts.some(o=>o.p===p&&o.v===v))for(const [c,q] of v.curse)if(q===p)v.curse.delete(c);
+      this.emit('unhaunt',h.id,h.got);
+    }
+  }
+  // The trail so far changes hands, but never somebody's last bit.
+  haunt(h){
+    const {p,v,steps}=h,cells=[...steps].filter(c=>this.owner[c]===v.id).slice(0,Math.max(0,v.land-CRUMB));
+    steps.clear();
+    for(const c of cells)v.curse.set(c,p);
+    const had=p.land;
+    this.claim(p,cells,false,4);
+    h.got+=p.land-had;
   }
   // Only a loop starts the clock. The King has no seat, and a departure
   // without a living killer leaves the crown off the board until he returns.

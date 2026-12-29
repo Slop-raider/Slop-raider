@@ -7,7 +7,7 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,volcano:null,duck:null,mum:null,you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
     for(const [id,...list] of m.land)this.paint(id,list);
     for(const [id,name,bot,hat,x,y,dir,trip,flags,points] of m.p){
       const p=this.add(id,name,bot,hat);
@@ -21,6 +21,9 @@ export class Island{
     if(m.v)this.smoke(...m.v);
     if(m.d)this.lostDuck(...m.d);
     if(m.m)this.giantMum(...m.m);
+    this.mine=0; // The number of my own ghost.
+    for(const [id,x,y,seat,hat,name,until,mine] of m.g||[]){if(mine)this.mine=id;this.ghost(id,x,y,seat,hat,name,until,-99);}
+    for(const [id,by,to,from,start,until,own,x,y,hat] of m.h||[])this.haunt({x,y,hat},id,by,to,from,start,until,own);
     this.dirty=new Set(Array.from({length:32},(_,i)=>i+1));
     if(m.t!=='sync'){this.seq=0;this.pending=[];this.unsent=[];this.run={c:0,k:0};}
     const p=this.players.get(m.you);
@@ -52,6 +55,14 @@ export class Island{
   giantMum(id,x0,y0,ex,ey,dir,go,atBeach,until,dx,dy){
     this.duck=null;
     this.mum={id,x0,y0,ex,ey,dir:dir/100,go,atBeach,until,dx,dy};
+  }
+  ghost(id,x,y,seat,hat,name,until,at=this.n){this.ghosts.set(id,{id,x,y,seat,hat,name,until,at});}
+  haunt({x,y,hat},id,by,to,from,start,until,own){this.haunts.set(id,{id,x,y,hat,by,to,from,start,until,own:!!own});}
+  // The ghost that stays behind blob `id` the longest.
+  haunter(id){
+    let last=null;
+    for(const h of this.haunts.values())if(h.to===id&&!(last?.until>h.until))last=h;
+    return last;
   }
   paint(id,list){
     this.ver++;
@@ -102,6 +113,11 @@ export class Island{
       case 'duckbye':this.duck=null;break;
       case 'mum':this.giantMum(...a);break;
       case 'kingdizzy':if(this.king)this.king.dizzy=a[2];break;
+      case 'ghost':this.ghost(...a);break;
+      case 'pop':what=this.ghosts.get(id);this.ghosts.delete(id);break;
+      case 'haunt':what=this.ghosts.get(id);this.ghosts.delete(id);if(what)this.haunt(what,...a);break;
+      case 'burst':this.ghosts.delete(id);this.haunts.delete(id);break;
+      case 'unhaunt':what=this.haunts.get(id);this.haunts.delete(id);break;
       case 'king':what=this.king&&{...this.king};break;
       case 'crown':
         this.crown=id;

@@ -9,7 +9,7 @@ const clamp=x=>Math.min(1,Math.max(0,x)),arc=x=>4*x*(1-x);
 const BILL='#ff8123',DOWN='#ffe44c';
 
 // A 32-unit duck, centred on its tummy and facing right.
-export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=false,open=false,bow=0,salute=false}){
+export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=false,open=false,bow=0,salute=false,sheet=false}){
   c.save();
   c.scale(size*face/32,size/32);
   c.rotate(salute?0:tilt+step*.1);
@@ -22,6 +22,7 @@ export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=
   if(bow){
     c.translate(0,10);c.rotate(bow*.93);c.translate(0,-10);
   }
+  if(sheet)return shroud(c,{step,bucket,open:open||cheer});
   // One continuous outline from the upturned tail to the crown.
   c.beginPath();c.moveTo(-6,-2);
   c.bezierCurveTo(-9,-16,11,-18,11,-5);
@@ -72,13 +73,33 @@ export function duck(c,{size,face=1,step=0,bucket=false,tilt=0,cheer=false,huff=
   c.restore();
 }
 
+// The rest of a duck with a tiny white sheet over it, two holes to look through and its bill sticking out.
+function shroud(c,{step,bucket,open}){
+  const sway=step*1.2;
+  c.beginPath();c.moveTo(-14+sway,9);
+  c.bezierCurveTo(-15,0,-8,-3,-7,-8);c.bezierCurveTo(-5,-18,11,-17,11,-6);c.quadraticCurveTo(10,3,12+sway,10);
+  c.quadraticCurveTo(9+sway,14,6+sway,10);c.quadraticCurveTo(2+sway,15,-2+sway,10);c.quadraticCurveTo(-6+sway,15,-9+sway,10);c.quadraticCurveTo(-12+sway,13,-14+sway,9);
+  c.closePath();c.lineWidth=4.4;c.strokeStyle=INK;c.stroke();c.fillStyle='#ffffff';c.fill();
+  c.lineWidth=1.6;c.strokeStyle='#cfc6e6';c.beginPath();c.moveTo(-6,0);c.quadraticCurveTo(-8,4,-7+sway,8);c.moveTo(2,2);c.quadraticCurveTo(1,6,2+sway,9);c.stroke();
+  if(open){disc(c,11,0,5,3.8,INK);disc(c,11,.8,3.4,1.8,BILL);}
+  disc(c,12,-2.6,5.6,3.4,INK);disc(c,12,-2.6,4,1.8,BILL);
+  for(const x of [-.5,5.5]){disc(c,x,-7,2.3,2.9,INK);disc(c,x+.7,-8,.8,.9,PAPER);}
+  if(bucket){
+    c.save();c.translate(1,-12);c.rotate(.19+step*.09);
+    poly(c,INK,-10,1,-7,-10,6,-10,9,1);poly(c,'#2699cb',-7,-1,-5.5,-8,4.5,-8,6.5,-1);
+    slab(c,-11,-3,21,5,2,INK);slab(c,-9.5,-1.5,18,2,1,'#60e3f2');
+    c.restore();
+  }
+  c.restore();
+}
+
 // A duck on its way, from a small set of pictures. scale: real pixels in one unit.
 const STEPS=4;
 export function waddle(c,o,scale){
   if(o.huff||o.bow)return duck(c,o);
-  const {size,face=1,step=0,bucket=false,open=false,cheer=false,salute=false,tilt=0}=o,n=salute?0:Math.round(step*STEPS);
+  const {size,face=1,step=0,bucket=false,open=false,cheer=false,salute=false,tilt=0,sheet=false}=o,n=salute?0:Math.round(step*STEPS);
   c.save();c.scale(size*face,size);c.rotate(salute?0:tilt);
-  stamp(c,'duck'+n+(bucket?'b':'')+(salute?'s':cheer?'c':open?'o':''),scale,-.75,-.85,1.5,1.5,g=>duck(g,{size:1,step:n/STEPS,bucket,open,cheer,salute}));
+  stamp(c,'duck'+n+(bucket?'b':'')+(salute?'s':cheer?'c':open?'o':'')+(sheet?'g':''),scale,-.75,-.85,1.5,1.5,g=>duck(g,{size:1,step:n/STEPS,bucket,open,cheer,salute,sheet}));
   c.restore();
 }
 
@@ -268,7 +289,7 @@ function landing({x,y},runs){
 }
 
 export class Parade{
-  birds=[];divers=[];
+  birds=[];divers=[];sheet=false; // Dressed up as ghosts, for as long as mine is out for revenge.
   follow(path,p,t,dt,tilt,calm,room,mum=null){
     if(!path){this.birds=[];this.trip=null;return;}
     if(this.trip!==p.trip){
@@ -308,7 +329,7 @@ export class Parade{
       stand(d.x,d.y,1);
       c.globalAlpha=.22;disc(c,0,.46,.51,.15,INK);c.globalAlpha=1;
       stand(d.x,d.y,1,hop-.26*d.trip);
-      waddle(c,{...d,size:1.13*(calm?1:.55+.45*pop+.24*arc(pop)),open:pop<1,tilt:d.trip*1.14},scale*1.13);
+      waddle(c,{...d,sheet:this.sheet,size:1.13*(calm?1:.55+.45*pop+.24*arc(pop)),open:pop<1,tilt:d.trip*1.14},scale*1.13);
       if(d.trip>.6){
         for(const s of [-1,1]){
           disc(c,s*.45,-.84,.05,.16,PAPER);disc(c,s*.45,-.84,.14,.05,PAPER);
@@ -321,13 +342,13 @@ export class Parade{
       if(d.salute&&t<d.at){
         const left=d.at-t,bow=calm?.7:Math.min(clamp((1.05-left)*4),clamp(left*4));
         stand(d.x,d.y,1,.6);
-        duck(c,{...d,size:1.28,step:0,bow});
+        duck(c,{...d,sheet:this.sheet,size:1.28,step:0,bow});
         if(bow>.55)star(c,0,-1,.29*bow);
       }else if(s<0){
         const x=d.x+(d.tx-d.x)*u,y=d.y+(d.ty-d.y)*u;
         const jump=calm?0:u>0?arc(u)*1.15:Math.abs(Math.sin((t-d.at)*11))*.35;
         stand(x,y,1,.6+jump);
-        waddle(c,{...d,size:1.18*(1-u**4),step:calm?0:Math.sin(t*30),cheer:true,tilt:calm?0:1.8*u*u},scale*1.18);
+        waddle(c,{...d,sheet:this.sheet,size:1.18*(1-u**4),step:calm?0:Math.sin(t*30),cheer:true,tilt:calm?0:1.8*u*u},scale*1.18);
         if(!u){
           const h=-1-jump*.35;
           disc(c,-.1,h,.14,.14,'#ff4273');disc(c,.1,h,.14,.14,'#ff4273');
