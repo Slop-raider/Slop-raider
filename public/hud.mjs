@@ -2,6 +2,7 @@
 import {MID,RADIUS,VOTE,KING,COIN} from './world.mjs';
 import {COLORS,HATS,INK,PAPER,YELLOW,blob,thing,crown,disc,poly,slab} from './look.mjs';
 import {text} from './view.mjs';
+import {duck} from './ducks.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
 export const DARES=[
@@ -27,6 +28,10 @@ export class Hud{
   panel(x,y,w,h){const {c}=this;c.globalAlpha=.88;slab(c,x,y,w,h,20,INK);c.globalAlpha=1;}
   figure(x,y,s,o){const {c,ui}=this;c.setTransform(s*ui.r,0,0,s*ui.r,x*ui.r,y*ui.r);blob(c,{t:ui.t,...o});this.flat();}
   item(x,y,s,kind){const {c,ui}=this;c.setTransform(s*ui.r,0,0,s*ui.r,x*ui.r,y*ui.r);thing(c,kind,ui.t);this.flat();}
+  chick(x,y,size,pose){
+    const {c}=this;
+    c.save();c.translate(x,y);duck(c,{size,...pose});c.restore();
+  }
   flat(){this.c.setTransform(this.ui.r,0,0,this.ui.r,0,0);}
   money(x,y,n,size=18,align='left'){
     const {c}=this,words=String(n);
@@ -83,6 +88,15 @@ export class Hud{
       text(c,'YOURS!',cx,cy-2-f*4,Math.max(8,24*Math.min(1,f*2)),PAPER,'center',6);
       c.globalAlpha=1;
     }
+    // A little preview of the procession, then a staggered dive into the loop.
+    const count=Math.min(4,Math.floor(walk/.1)),size=Math.min(w/14,h/7);
+    for(let i=0;i<count;i++){
+      const n=walk-.1*(i+1),dive=Math.max(0,(u-.78-i*.04)*12);
+      if(dive>=1)continue;
+      const step=ui.view.calm?0:Math.sin(ui.t*17-i*2);
+      this.chick(px(n),py(n)-size*(.52+Math.abs(step)*.1-.5*dive),size*(1-dive),
+        {face:n<.5?1:-1,step,bucket:i===count-1,cheer:done,tilt:dive});
+    }
     this.figure(px(done?0:walk),py(done?0:walk)+3,15,{color,dir:done?.4:a(walk)*-1-Math.PI/2+Math.PI,hat:ui.hat,mood:done?'yum':'brave'});
   }
   title(){
@@ -93,6 +107,10 @@ export class Hud{
     let y=side?h*.2:h/2-316*s;
     const bob=Math.sin(ui.t*2)*3*s;
     text(c,'SLOP',mx,y+34*s+bob,82*s,'#ff6f93','center',18*s);
+    for(const face of [-1,1]){
+      const step=ui.view.calm?0:Math.sin(ui.t*6+face);
+      this.chick(mx-face*158*s,y+(42-Math.abs(step)*4)*s,54*s,{face,step,bucket:face===-1,open:step>.8});
+    }
     text(c,'RAIDER',mx,y+104*s-bob,70*s,YELLOW,'center',18*s);
     text(c,'LOOP IT AND IT\'S YOURS',mx,y+160*s,20*s,PAPER,'center',6*s);
     y+=186*s;
@@ -198,11 +216,32 @@ export class Hud{
     c.scale(s*.75,s*.75);icon();
     c.restore();
   }
+  // Pop up over the results, check both ways, then stomp off together.
+  survivors(x,y,s){
+    const {ui,c}=this,age=ui.t-ui.endAt,calm=ui.view.calm;
+    if(age>3)return;
+    for(let i=0;i<ui.survivors;i++){
+      const a=age-i*.045;
+      if(a<=0)continue;
+      const pop=Math.min(1,a*3.5),run=Math.max(0,a-.95),step=calm?0:Math.sin(run*28);
+      const dx=calm?0:run*run*ui.w*.72;
+      const xx=x+((ui.survivors-1)*.5-i)*39*s+dx;
+      if(xx>ui.w+30)continue;
+      const yy=y-(calm?0:Math.sin(pop*Math.PI)*13+Math.abs(step)*3)*s;
+      c.globalAlpha=calm?Math.max(0,Math.min(1,2-a)):1;
+      if(run>.05&&step>.3){
+        disc(c,xx-25*s,yy+5*s,4*s,4*s,PAPER);disc(c,xx-32*s,yy+2*s,2*s,2*s,PAPER);
+      }
+      this.chick(xx,yy,31*s*pop,{step,face:a>.34&&a<.7?-1:1,bucket:i===ui.survivors-1,huff:a>.7,tilt:run?.16:0});
+      c.globalAlpha=1;
+    }
+  }
   over(){
-    const {c,ui}=this,{w,h,end}=ui,low=h<560,s=Math.min(1,w/410,h/(low?430:700)),m=w/2;
+    const {c,ui}=this,{w,h,end}=ui,low=h<560,side=low&&w>640,s=Math.min(1,w/410,h/(side?430:700)),m=w/2;
     const in_=Math.min(1,(ui.t-ui.endAt)*3);
     c.globalAlpha=.45*in_;c.fillStyle=INK;c.fillRect(0,0,w,h);c.globalAlpha=1;
-    const side=low&&w>640,pw=360*s,ph=(low?250:292)*s,mx=side?w*.29:m,by=side?w*.73:m;
+    const pw=360*s,ph=(low?250:292)*s,mx=side?w*.29:m,by=side?w*.73:m;
+    if(ui.survivors)this.survivors(by,h/2-(side?120:315)*s,s);
     let y=(side?h/2-196*s:h/2-300*s)-(1-in_)*40;
     text(c,end.how==='left'||end.how==='away'?'BYE!':'SPLAT!',mx,y+38*s,68*s,'#ff6f93','center',16*s);
     text(c,ui.cause,mx,y+92*s,20*s,PAPER,'center',6*s,Math.min(w-24,side?w*.52:w));

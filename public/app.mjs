@@ -184,6 +184,8 @@ function finish(end){
   const more=end.coins-ui.counted;
   if(more>0){ui.wallet+=more;keep();}
   const last=island.me;
+  // The personal end message can arrive before the island's splat broadcast.
+  ui.survivors=end.how==='left'||end.how==='away'?0:view.parade.birds.length;
   island.me=null;island.you=0;
   ui.record=end.top>ui.best;
   if(ui.record){ui.best=end.top;save(bestKey,ui.best);}
@@ -208,6 +210,7 @@ function event(type,a,what){
       if(id!==you&&!loud(p.x,p.y))return;
       const n=view.flash(cells,COLORS[id]);
       if(id!==you)return;
+      if(loop)view.parade.close(cells,ui.t);
       const share=n/LAND*100;
       view.say(p.sx??p.x,p.sy??p.y,'+'+share.toFixed(1)+'%',COLORS[id].light,Math.min(1.7,.9+share*.12));
       play.land(share);buzz(Math.min(40,10+share*6));

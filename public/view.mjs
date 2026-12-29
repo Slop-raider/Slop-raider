@@ -1,13 +1,15 @@
 // The island and everybody on it.
 import {N,MID,RADIUS,KING,GOLD,SLIME} from './world.mjs';
+import {Parade} from './ducks.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,FONT,disc,poly,slab,outline,blob,thing,crown} from './look.mjs';
 
 export const TILT=.8; // The ground is seen at an angle.
 const THICK=.55;
 export class View{
+  parade=new Parade();
   lands=new Map();bits=[];words=[];flashes=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');}
-  reset(island,x,y){this.lands.clear();this.bits=[];this.words=[];this.flashes=[];if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.parade=new Parade();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];if(x!==undefined){this.x=x;this.y=y;}}
   // From the island to the glass, in CSS pixels.
   put(x,y,z=0){return [(x-this.x)*this.k+this.w/2,(y-this.y)*this.k*TILT+this.h/2-z*this.k];}
   splash(x,y,color,n=14,force=1){
@@ -102,10 +104,14 @@ export class View{
       c.globalAlpha=1;
     }
     this.flashes=this.flashes.filter(f=>f.t<1);
+    // Keep every tail (including its danger flash) visible over the parade.
+    const me=island.players.get(island.you),trail=me&&island.tail(me);
+    this.parade.follow(trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*k));
+    this.parade.draw(c,stand,t,this.calm);
     // Tails.
     const line=list=>{c.beginPath();c.moveTo(list[0][0],list[0][1]);for(let i=1;i<list.length;i++)c.lineTo(list[i][0],list[i][1]);c.stroke();};
     for(const p of island.players.values()){
-      const list=island.tail(p);
+      const list=p===me?trail:island.tail(p);
       if(!list||list.length<2)continue;
       const color=COLORS[p.id],mine=p.id===island.you,hot=mine&&ui.danger>0&&Math.sin(t*22)>0;
       ground(0,.3);c.strokeStyle=color.deep;c.lineWidth=1.3;line(list);

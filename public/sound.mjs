@@ -47,11 +47,28 @@ function crunch(hz,len,vol,delay=0,at=audio?.currentTime+delay){
 const chord=(notes,gap,len=.25,wave='triangle',vol=.09)=>notes.forEach((n,i)=>tone(n,n,len,i*gap,wave,vol));
 const scale=[0,2,4,7,9],note=n=>262*2**((scale[((n%5)+5)%5]+12*Math.floor(n/5))/12);
 
+// A short nasal squawk with a quick catch in the pitch as the bill opens.
+function quack(pitch,delay,level){
+  if(!audio||mute)return;
+  const at=audio.currentTime+delay,voice=audio.createOscillator(),bill=audio.createBiquadFilter();
+  voice.type='sawtooth';
+  voice.frequency.setValueAtTime(pitch*.72,at);
+  voice.frequency.exponentialRampToValueAtTime(pitch,at+.035);
+  voice.frequency.exponentialRampToValueAtTime(pitch*.58,at+.16);
+  bill.type='bandpass';bill.Q.value=2.6;
+  bill.frequency.setValueAtTime(pitch*3,at);
+  bill.frequency.exponentialRampToValueAtTime(pitch*1.9,at+.16);
+  const gain=fade(level,at+.085,.085);
+  gain.gain.setValueAtTime(.0001,at);gain.gain.linearRampToValueAtTime(level,at+.015);
+  voice.connect(bill);bill.connect(gain);voice.start(at);voice.stop(at+.17);
+}
 export const play={
   tap(){tone(520,700,.06,0,'sine',.09);},
   start(){tone(392,523,.14,0,'triangle',.1);tone(784,784,.24,.09);},
   // Out of my own slop, and back with some more. share: percent of the island.
-  out(){tone(300,430,.07,0,'sine',.08);},
+  quack(){quack(490,0,.19);},
+  cheer(n){for(let i=0;i<Math.min(n,4);i++)quack(630+i*47,.05+i*.055,.105);},
+  plop(){tone(460,1280,.105,0,'sine',.13);crunch(1800,.05,.06);},
   land(share){
     const n=Math.min(7,2+Math.floor(share*2));
     crunch(700,.16,.22);tone(130,60,.2,0,'sine',.3);
