@@ -133,6 +133,12 @@ export const play={
   cheerUp(far=1){if(far<.05)return;tone(330,880,.26,0,'sine',.13*far);tone(660,1320,.2,.16,'triangle',.07*far);},
   boo(far=1){if(far<.05)return;tone(300,480,.16,0,'sine',.13*far);tone(480,250,.45,.15,'sine',.13*far);tone(604,322,.4,.17,'triangle',.035*far);},
   poof(far=1){if(far<.05)return;crunch(1500,.16,.16*far);tone(520,180,.16,0,'sine',.08*far);},
+  // Hermit crab: knock-knock arrival, loud plop, embarrassed squeak, armor shatter and reclaim.
+  knock(far=1){if(far<.05)return;for(const d of [0,.12]){tone(420,240,.05,d,'triangle',.16*far);crunch(1200,.04,.16*far,d);}},
+  crabPlop(far=1){if(far<.05)return;tone(210,980,.14,0,'sine',.28*far);tone(150,520,.1,.02,'triangle',.18*far);crunch(1600,.05,.22*far);},
+  squeak(far=1){if(far<.05)return;tone(1450,1960,.07,.08,'sine',.11*far);tone(1820,1300,.09,.16,'sine',.1*far);},
+  shatter(far=1){if(far<.05)return;crunch(2400,.22,.38*far);crunch(1100,.28,.3*far,.03);tone(1760,1200,.08,.02,'triangle',.1*far);tone(2200,1600,.07,.06,'sine',.08*far);tone(240,640,.18,.05,'triangle',.16*far);},
+  reclaim(far=1){if(far<.05)return;tone(520,880,.09,0,'sine',.12*far);tone(740,420,.14,.1,'triangle',.12*far);},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}
 };

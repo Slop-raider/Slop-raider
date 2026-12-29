@@ -1,9 +1,10 @@
 // The island and everybody on it.
-import {N,MID,RADIUS,KING,GOLD,SLIME} from './world.mjs';
+import {N,MID,RADIUS,KING,CRAB,GOLD,SLIME} from './world.mjs';
 import {Ground,TILT,THICK,shore} from './ground.mjs';
 import {turn} from './stamp.mjs';
 import {Parade,waddle,giantMum,webbedFoot,mumState} from './ducks.mjs';
 import {ghost,drift} from './ghosts.mjs';
+import {HOUSE_COLORS,house,hermitCrab,houseWearer,nakedCrab} from './crab.mjs';
 import {Preview} from './preview.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,disc,poly,slab,outline,blob,thing,coronet,star,text,setGlass,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
 import {play} from './sound.mjs';
@@ -55,9 +56,28 @@ export class View{
   ground=new Ground();
   // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
   dust=1;seen=0;era=0;
-  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
-  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];if(x!==undefined){this.x=x;this.y=y;}}
+  popHouse(to,kind,cx,cy,ex,ey){
+    this.houseFly={to,kind,start:{x:cx,y:cy,z:.5},pos:{x:cx,y:cy,z:.5},age:0};
+    this.crabRun.push({x0:cx,y0:cy,ex,ey,x:cx,y:cy,t:0,dur:Math.max(.55,Math.hypot(ex-cx,ey-cy)/CRAB.flee)});
+    if(this.crabRun.length>3)this.crabRun.shift();
+  }
+  shatterHouse(kind,ox,oy,hx,hy,color){
+    const cols=HOUSE_COLORS[kind]||[PAPER];
+    for(const col of cols)this.splash(ox,oy,col,12,1.35);
+    this.splash(hx,hy,color?.light||PAPER,12,.9);
+    this.snaps.push({x0:ox,y0:oy,x1:hx,y1:hy,color:color?.light||PAPER,t:0});
+    if(this.snaps.length>4)this.snaps.shift();
+  }
+  reclaimHouse(id,kind,x,y){
+    const a=Math.hypot(x-MID,y-MID)>1?Math.atan2(y-MID,x-MID):0;
+    const sx=x+Math.cos(a)*6.5,sy=y+Math.sin(a)*6.5;
+    const ex=x+Math.cos(a)*16,ey=y+Math.sin(a)*16;
+    this.reclaims.push({id,kind,x,y,sx,sy,ex,ey,cx:sx,cy:sy,t:0});
+    if(this.reclaims.length>3)this.reclaims.shift();
+  }
   footprint(x,y,dir,side,colorId){
     this.footprints.push({x,y,dir,side,colorId,t:0});
     if(this.footprints.length>28)this.footprints.shift();
@@ -153,6 +173,19 @@ export class View{
     this.w=ui.w;this.h=ui.h;
     turn();setGlass(ratio);
     this.fly(ui,dt);
+    if(this.houseFly){
+      const f=this.houseFly,target=island.players.get(f.to);
+      if(!target||!((target.flags>>4)&3)){this.houseFly=null;}
+      else{
+        const {x,y,z}=f.start,dx=target.sx-x,dy=target.sy-y;
+        f.duration??=this.calm?.12:.36+Math.min(.32,Math.hypot(dx,dy)*.01);
+        f.age+=dt;
+        const u=Math.min(1,f.age/f.duration),ease=u*u*(3-2*u);
+        f.pos={x:x+dx*ease,y:y+dy*ease,z:z+(THICK-z)*ease+4*u*(1-u)*4.2};
+        f.spin=Math.sin(u*Math.PI*2)*.3;
+        if(u>=1){this.houseFly=null;target.houseLanded=t;}
+      }
+    }
     this.refresh(island);
     // Bigger land, wider view.
     const goal=Math.sqrt(ui.w*ui.h/1450)*(ui.mode==='play'||ui.mode==='over'?1:.86)/(1+Math.min(.45,island.percent(ui.eye)*.012));
@@ -192,9 +225,11 @@ export class View{
         const k=island.king;
         const v=island.volcano;
         const d=island.duck;
+        const cr=island.crab;
         for(const g of island.ghosts.values())if(this.preview.catches(g.x,g.y))this.preview.drawRing(c,g.x,g.y,mineColor,t,this.calm,false);
         if(v&&this.preview.catches(v.x,v.y))this.preview.drawRing(c,v.x,v.y,mineColor,t,this.calm,true);
         if(d&&this.preview.catches(d.x,d.y))this.preview.drawRing(c,d.x,d.y,mineColor,t,this.calm,true);
+        if(cr&&this.preview.catches(cr.sx,cr.sy))this.preview.drawRing(c,cr.sx,cr.sy,mineColor,t,this.calm,true);
         if(k&&this.preview.catches(k.sx,k.sy))this.preview.drawRing(c,k.sx,k.sy,mineColor,t,this.calm,true);
         for(const p of island.players.values())if(p.id!==island.you&&!(p.flags&8)&&seen(p.sx,p.sy,2)&&this.preview.catches(p.sx,p.sy)){
           this.preview.drawRing(c,p.sx,p.sy,mineColor,t,this.calm,false);
@@ -254,6 +289,19 @@ export class View{
       c.globalAlpha=1;
     }
     this.splashes=this.splashes.filter(s=>s.t<1);
+    // Elastic snap-back streaks when a crab house shatters and bounces a blob safely home.
+    for(const s of this.snaps){
+      s.t+=dt*2.4;
+      if(s.t>=1)continue;
+      const u=Math.min(1,s.t*1.6),sx=s.x0+(s.x1-s.x0)*u,sy=s.y0+(s.y1-s.y0)*u;
+      ground(0,-.1);
+      c.globalAlpha=(1-s.t)*.85;c.strokeStyle=PAPER;c.lineWidth=1.1*(1-s.t*.5);
+      c.beginPath();c.moveTo(sx,sy);c.lineTo(s.x1,s.y1);c.stroke();
+      c.strokeStyle=s.color;c.lineWidth=.45;
+      c.beginPath();c.ellipse(s.x1,s.y1,1.2+s.t*3.2,1.2+s.t*3.2,0,0,2*Math.PI);c.stroke();
+      c.globalAlpha=1;
+    }
+    this.snaps=this.snaps.filter(s=>s.t<1);
     drift(island,now,dt);
     this.parade.sheet=false;
     for(const h of island.haunts.values())if(h.own&&me&&h.by===me.id)this.parade.sheet=true;
@@ -284,6 +332,30 @@ export class View{
     if(hill&&seen(hill.x,hill.y,8))up.push({x:hill.x,y:hill.y,hill});
     const lost=island.duck;
     if(lost&&seen(lost.x,lost.y,6))up.push({x:lost.x,y:lost.y,lost});
+    const cr=island.crab;
+    if(cr&&seen(cr.sx,cr.sy,6))up.push({x:cr.sx,y:cr.sy,crab:cr});
+    for(const r of this.crabRun){
+      r.t+=dt;
+      const u=Math.min(1,r.t/r.dur);
+      r.x=r.x0+(r.ex-r.x0)*u;r.y=r.y0+(r.ey-r.y0)*u;
+      if(u>=1){r.done=true;if(seen(r.ex,r.ey,8)){this.splash(r.ex,r.ey,PAPER,12,1.1);this.splash(r.ex,r.ey,'#8ee6ea',10,.9);}}
+      else if(seen(r.x,r.y,4))up.push({x:r.x,y:r.y,naked:r});
+    }
+    this.crabRun=this.crabRun.filter(r=>!r.done);
+    for(const r of this.reclaims){
+      r.t+=dt;
+      const p=island.players.get(r.id);
+      if(r.t<.32){
+        if(p&&p.sx!==undefined){r.x=p.sx;r.y=p.sy;}
+        const u=r.t/.32;
+        r.cx=r.sx+(r.x-r.sx)*u;r.cy=r.sy+(r.y-r.sy)*u;
+      }else{
+        const u=Math.min(1,(r.t-.32)/1.05);
+        r.cx=r.x+(r.ex-r.x)*u;r.cy=r.y+(r.ey-r.y)*u;
+      }
+      if(r.t<1.37&&seen(r.cx,r.cy,5))up.push({x:r.cx,y:r.cy,reclaim:r});
+    }
+    this.reclaims=this.reclaims.filter(r=>r.t<1.37);
     for(const g of island.ghosts.values())if(seen(g.x,g.y,3))up.push({x:g.x,y:g.y,ghost:g});
     for(const h of island.haunts.values())if(h.shown&&seen(h.sx,h.sy-h.z,3))up.push({x:h.sx,y:h.sy,haunt:h});
     if(mp){
@@ -346,6 +418,25 @@ export class View{
         const peep=(t*1.2)%1<.26,face=Math.sin(t*1.5)>=0?1:-1,hop=this.calm?0:peep?Math.abs(Math.sin(t*16))*.35:0;
         stand(o.x,o.y,1,hop+.45);
         waddle(c,{size:1.35,face,step:0,open:peep},k*1.35*ratio);
+      }else if(o.crab){
+        const cr=o.crab;
+        ground();
+        ring(c,o.x,o.y,2.85,-t*.65);
+        c.globalAlpha=.24;disc(c,o.x,o.y+.28,1.35,1.05,INK);c.globalAlpha=1;
+        stand(o.x,o.y,1.25,.08);
+        hermitCrab(c,{kind:cr.kind,dir:cr.sd,t,peek:cr.peek,scale:k*1.25*ratio,calm:this.calm});
+      }else if(o.naked){
+        const r=o.naked;
+        ground();c.globalAlpha=.2;disc(c,o.x,o.y+.22,.9,.7,INK);c.globalAlpha=1;
+        stand(o.x,o.y,1.05,.1);
+        nakedCrab(c,{face:r.ex>=r.x0?1:-1,t,scale:k*1.05*ratio,calm:this.calm});
+      }else if(o.reclaim){
+        const r=o.reclaim,fade=r.t>1.05?Math.max(0,(1.37-r.t)/.32):1;
+        ground();c.globalAlpha=.2*fade;disc(c,o.x,o.y+.25,1.2,.9,INK);c.globalAlpha=fade;
+        stand(o.x,o.y,1.18,.08+(r.t>=.32&&r.t<.55?Math.sin((r.t-.32)/.23*Math.PI)*.9:0));
+        if(r.t<.32)nakedCrab(c,{face:r.x>=r.sx?1:-1,t,scale:k*1.18*ratio,calm:this.calm});
+        else hermitCrab(c,{kind:r.kind,dir:Math.atan2(r.ey-r.y,r.ex-r.x),t,peek:false,scale:k*1.18*ratio,calm:this.calm});
+        c.globalAlpha=1;
       }else if(o.ghost){
         const g=o.ghost,own=g.id===island.mine,age=Math.min(1,(now-g.at)/12),fade=Math.min(1,Math.max(0,(g.until-now)/20));
         ground();
@@ -415,7 +506,14 @@ export class View{
             c.scale(1+squash,1-squash);
           }
         }
-        blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,mood:home?'':'brave',scale:k*1.22*ratio});
+        const houseKind=(p.flags>>4)&3,wearing=houseKind&&this.houseFly?.to!==p.id;
+        const hLand=t-p.houseLanded;
+        if(!this.calm&&wearing&&hLand<.32){
+          const squash=.22*Math.sin(Math.PI*hLand/.32)**2;
+          c.scale(1+squash,1-squash);
+        }
+        if(wearing)houseWearer(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,kind:houseKind,wobble:!!(p.flags&64),scale:k*1.22*ratio,calm:this.calm});
+        else blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,mood:home?'':'brave',scale:k*1.22*ratio});
         if(royal){
           if(!this.calm&&landed<.54){
             const u=landed/.54;
@@ -474,6 +572,12 @@ export class View{
     }
     if(ink)c.fill();
     this.bits=this.bits.filter(b=>b.life>0);
+    if(this.houseFly){
+      const {pos,kind,spin=0}=this.houseFly;
+      stand(pos.x,pos.y,1.22,pos.z);
+      if(!this.calm)c.rotate(spin);
+      house(c,kind,k*1.22*ratio);
+    }
     if(this.flight&&!this.calm){
       const {start,pos,spin}=this.flight;
       for(let i=1;i<=5;i++){
@@ -490,6 +594,15 @@ export class View{
       const bob=this.calm?0:Math.sin(t*4)*.2;
       this.bubble('peep!',lost.x,lost.y,2.45+bob,52);
     }
+    if(cr&&seen(cr.sx,cr.sy,4)){
+      const bob=this.calm?0:Math.sin(t*4.5)*.18;
+      this.bubble('knock knock',cr.sx,cr.sy,3.2+bob,96);
+    }
+    for(const r of this.crabRun)if(seen(r.x,r.y,4)){
+      const bob=this.calm?0:Math.sin(t*14)*.12;
+      this.bubble("don't look!",r.x,r.y,2.1+bob,86);
+    }
+    for(const r of this.reclaims)if(r.t>=.25&&r.t<=1&&seen(r.cx,r.cy,4))this.bubble('MINE!',r.cx,r.cy,3.1,56);
     // Now and then, each at its own moment.
     for(const o of up)if(o.ghost&&(t*.45+o.ghost.id*.37)%1<.6)this.bubble('hmpf',o.x,o.y,o.ghost.hat?4.8:3.6,50);
       else if(o.haunt?.there&&(t*.9+o.haunt.id*.37)%1<.6)this.bubble('boo!',o.x,o.y,o.haunt.hat?5.4:4.1,48);

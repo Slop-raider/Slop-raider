@@ -1,6 +1,6 @@
 // A live island: who walks on it, who watches, and what everybody gets to hear. No sockets in
 // here: a guest is anything with send() and all(). The browser runs one itself when it is offline.
-import {World,HZ,SEATS,VOTE} from './world.mjs';
+import {World,HZ,SEATS,VOTE,CRAB} from './world.mjs';
 import {newBot,steer,homeward} from './bot.mjs';
 
 export const FILL=12,CROWD=18; // Blobs there always are, and the most people on one island.
@@ -31,15 +31,16 @@ export class Arena{
     }
     return {t,you:s.blob?.id||0,n:w.time,land:[...lands].map(([id,list])=>[id,...list.slice(2)]),
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
-      items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),v:this.volcano(),
-      d:this.duck(),m:this.mum(),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
+      items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),c:this.crab(),v:this.volcano(),
+      d:this.duck(),m:this.mum(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
       h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
   }
   flags(p){
     const {world:w}=this;
-    return (p.out?1:0)|(p.sauce>w.time?2:0)|(p.bubble>w.time?4:0)|(p.spared>w.time?8:0);
+    return (p.out?1:0)|(p.sauce>w.time?2:0)|(p.bubble>w.time?4:0)|(p.spared>w.time?8:0)|((p.house&3)<<4)|(p.house&&p.houseUntil-w.time<=CRAB.wobble?64:0);
   }
   king(){const {king:k}=this.world;return k?[cent(k.x),cent(k.y),cent(k.dir),k.dizzy>this.world.time?k.dizzy:0]:0;}
+  crab(){const {crab:c}=this.world;return c?[cent(c.x),cent(c.y),cent(c.dir),c.kind,c.peekUntil>this.world.time?1:0,c.until]:0;}
   volcano(){const {volcano:v}=this.world;return v?[v.x,v.y,v.up,v.until]:0;}
   duck(){const {duck:d}=this.world;return d?[d.x,d.y,d.until]:0;}
   mum(){
@@ -133,7 +134,7 @@ export class Arena{
     if(!this.guests.size){this.news=[];return;}
     const {world:w}=this,p=[];
     for(const b of w.players.values())p.push(b.id,cent(b.x),cent(b.y),cent(b.dir),b.trip,this.flags(b));
-    const all={n:w.time,p,k:this.king(),e:this.news};
+    const all={n:w.time,p,k:this.king(),c:this.crab(),e:this.news};
     this.news=[];
     for(const s of this.guests){
       // A slow line skips a while and then sees everything afresh.

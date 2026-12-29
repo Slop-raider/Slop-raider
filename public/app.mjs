@@ -1,4 +1,4 @@
-import {N,HZ,LAND,VOTE,KING,COIN,SLIME,CHEST,GOLD,POWERS,at} from './world.mjs';
+import {N,HZ,LAND,VOTE,KING,CRAB,COIN,SLIME,CHEST,GOLD,POWERS,at} from './world.mjs';
 import {Arena} from './arena.mjs';
 import {Island} from './link.mjs';
 import {View,TILT} from './view.mjs';
@@ -339,6 +339,48 @@ function event(type,a,what){
         notify('A LOST DUCKLING! LOOP IT!',YELLOW,3.5);
       }
       return;
+    case 'crab':
+      if(ui.mode==='play'){
+        play.knock(.4+.6*loud(a[0],a[1]));
+        notify('A HERMIT CRAB! LOOP IT FOR HOUSE ARMOR','#ff9ec2',3.5);
+      }
+      return;
+    case 'crabbye':
+      if(loud(a[0],a[1]))view.splash(a[0],a[1],'#f0dfb4',10,.6);
+      return;
+    case 'crabpop':{
+      const [by,kind,cx,cy,ex,ey]=a,mine=by===you&&you,far=loud(cx,cy);
+      view.popHouse(by,kind,cx,cy,ex,ey);
+      view.say(cx,cy,'PLOP!',YELLOW,1.5);
+      if(ui.mode!=='play')return;
+      play.crabPlop(mine?1:.45+.55*far);
+      play.squeak(mine?.9:.35+.65*far);
+      if(mine){view.shake=Math.max(view.shake,.5);buzz(50);notify(CRAB.houses[kind]+' ARMOR! SAVES YOU ONCE','#8bf2e8',3.5);}
+      else notify(name(by)+' STOLE THE CRAB\'S '+CRAB.houses[kind]+'!',COLORS[by]?.light||PAPER,3);
+      return;
+    }
+    case 'shatter':{
+      const [vid,bid,kind,ox,oy,hx,hy]=a,far=Math.max(loud(ox,oy),loud(hx,hy));
+      view.shatterHouse(kind,ox,oy,hx,hy,COLORS[vid]);
+      if(vid===you&&you){
+        view.say(hx,hy,'SAVED!','#8bf071',1.6);
+        notify('HOUSE SHATTERED! BACK HOME SAFE!','#8bf071',3.5);
+        view.shake=Math.max(view.shake,.7);play.shatter(1);buzz([40,30,70]);
+      }else if(bid===you&&you){
+        view.say(ox,oy,'CRACK! +'+CRAB.bounty,YELLOW,1.4);
+        notify('BROKE '+name(vid)+'\'S HOUSE! +'+CRAB.bounty+' COINS',YELLOW,3);
+        view.shake=Math.max(view.shake,.5);play.shatter(1);play.coin(1);buzz(40);
+      }else if(ui.mode==='play'&&far>.05)play.shatter(far);
+      return;
+    }
+    case 'reclaim':{
+      const [id,kind,x,y]=a,mine=id===you&&you,far=loud(x,y);
+      view.reclaimHouse(id,kind,x,y);
+      if(ui.mode!=='play')return;
+      if(mine){play.reclaim(1);notify('THE CRAB TOOK ITS HOUSE BACK!','#ff9ec2',3);}
+      else if(far>.05)play.reclaim(far);
+      return;
+    }
     case 'mum':{
       const [id,x0,y0]=a,mine=id===you&&you,far=loud(x0,y0);
       view.splash(x0,y0,'#fff4b8',22,1.3);

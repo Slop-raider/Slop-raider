@@ -9,6 +9,8 @@ export const KING={r:2.5,pace:3.1,worth:60,away:35*HZ,bounty:25};
 export const VOLCANO={smoke:5*HZ,stay:40*HZ,every:60*HZ,blobs:10};
 // A lost duckling sits peeping until looped; its giant mum stomps straight across the island.
 export const DUCK={every:90*HZ,stay:45*HZ,warn:1*HZ,walk:6*HZ,minSpeed:9,maxSpeed:18,stride:5,bodyR:3.6,dizzy:5*HZ,dive:54};
+// A nervous hermit crab shuffles around with a house on its back. Loop it to wear the house as armor.
+export const CRAB={every:75*HZ,stay:45*HZ,wear:40*HZ,wobble:5*HZ,bounty:5,pace:2.3,flee:7.5,peekFor:Math.round(2.4*HZ),houses:['','TEAPOT','BOOT','CASTLE']};
 // Whoever is splatted leaves a grumpy ghost. It works for whoever loops it, and haunts the killer.
 export const GHOST={stay:20*HZ,most:3,haunt:8*HZ,revenge:12*HZ,burst:6,step:8};
 const CRUMB=12; // Cells that slop from the sky and ghosts always leave to a rival.
@@ -45,7 +47,7 @@ export function runs(cells){
 }
 
 export class World{
-  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;ghosts=[];haunts=[];
+  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;crab=null;crabAt=75*HZ;ghosts=[];haunts=[];
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   #seen=new Uint8Array(N*N);
@@ -98,6 +100,7 @@ export class World{
       if(this.volcano)far=Math.min(far,Math.hypot(this.volcano.x-x,this.volcano.y-y)*2-20);
       if(this.duck)far=Math.min(far,Math.hypot(this.duck.x-x,this.duck.y-y)*2-20);
       if(this.mum)far=Math.min(far,Math.hypot(this.mum.x-x,this.mum.y-y)-10);
+      if(this.crab)far=Math.min(far,Math.hypot(this.crab.x-x,this.crab.y-y)*2-20);
       for(const g of this.ghosts)far=Math.min(far,Math.hypot(g.x-x,g.y-y)*2);
       let taken=0;
       for(let dy=-6;dy<=6;dy+=2)for(let dx=-6;dx<=6;dx+=2)if(this.owner[at(x+dx,y+dy)])taken++;
@@ -112,7 +115,7 @@ export class World{
     if(id>SEATS)return null;
     const [x,y]=this.home(p);
     Object.assign(p,{id,x,y,dir:Math.atan2(MID-y,MID-x),out:false,trip:p.trip||0,cells:[],points:[],land:0,top:0,coins:0,kills:0,kings:0,loot:[0,0,0,0],
-      sauce:0,bubble:0,splash:false,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
+      sauce:0,bubble:0,splash:false,house:0,houseUntil:0,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
     p.want=p.dir;
     this.players.set(id,p);
     this.emit('in',id,p.name,p.bot?1:0,p.hat||0);
@@ -180,7 +183,10 @@ export class World{
     if(caught.length)this.ghosts=this.ghosts.filter(g=>!caught.includes(g));
     if(loop){
       const inside=new Set(took);
-      for(const v of this.alive)if(v!==p&&inside.has(at(v.x,v.y))&&v.spared<=this.time)this.splat(v,p,'loop');
+      for(const v of this.alive)if(v!==p&&inside.has(at(v.x,v.y))&&v.spared<=this.time){
+        if(v.house&&v.land>0)this.shatter(v,p);
+        else this.splat(v,p,'loop');
+      }
       const {king}=this;
       if(king&&inside.has(at(king.x,king.y))){
         this.king=null;this.kingAt=this.time+KING.away;
@@ -188,6 +194,8 @@ export class World{
         this.emit('king',p.id);
         this.passCrown(king,p);
       }
+      const {crab}=this;
+      if(crab&&inside.has(at(crab.x,crab.y)))this.catchCrab(p);
     }
     for(const v of robbed)if(v.land<=0)this.splat(v,p,'land');
     for(const item of [...this.items.values()])if(owner[at(item.x,item.y)])this.settle(item);
@@ -280,11 +288,15 @@ export class World{
       }
       if(p.splash){p.splash=false;this.claim(p,this.disc(p.x,p.y,7),false);}
     }
-    // Two who cross at the same moment both go.
-    for(const [v,p,trip] of cuts)if(v.out&&v.trip===trip)this.splat(v,p,'cut');
+    // Two who cross at the same moment both go, unless a crab house saves them.
+    for(const [v,p,trip] of cuts)if(v.out&&v.trip===trip){
+      if(v.house&&v.land>0)this.shatter(v,p);
+      else this.splat(v,p,'cut');
+    }
     this.reign();
     this.rumble();
     this.waddleMum();
+    this.shuffleCrab();
     this.spook();
     for(const item of [...this.items.values()]){
       if(item.kind!==SLIME&&item.kind!==GOLD||item.hop>this.time)continue;
@@ -324,7 +336,7 @@ export class World{
     }
     const v=this.volcano;
     if(!v){
-      if(this.time<this.volcanoAt||this.duck||this.mum)return;
+      if(this.time<this.volcanoAt||this.duck||this.mum||this.crab)return;
       const place=this.vent();
       if(!place){this.volcanoAt=this.time+2*HZ;return;}
       const [x,y]=place,up=this.time+VOLCANO.smoke;
@@ -340,6 +352,7 @@ export class World{
     this.volcano=null;
     this.volcanoAt=Math.max(this.time+15*HZ,born+VOLCANO.every+Math.floor((this.random()-.5)*16*HZ));
     this.duckAt=Math.max(this.duckAt,this.time+4*HZ);
+    this.crabAt=Math.max(this.crabAt,this.time+4*HZ);
   }
   // Slop flies everywhere, in turns near and far, and becomes land where it comes down.
   erupt(p){
@@ -452,7 +465,7 @@ export class World{
   }
   waddleMum(){
     if(!this.duck&&!this.mum){
-      if(this.time<this.duckAt||this.volcano||this.rain.length)return;
+      if(this.time<this.duckAt||this.volcano||this.rain.length||this.crab)return;
       const place=this.vent();
       if(!place){this.duckAt=this.time+2*HZ;return;}
       const [x,y]=place;
@@ -464,6 +477,8 @@ export class World{
         const {x,y,born}=this.duck;
         this.duck=null;
         this.nextDuck(born);
+        this.volcanoAt=Math.max(this.volcanoAt,this.time+4*HZ);
+        this.crabAt=Math.max(this.crabAt,this.time+4*HZ);
         this.emit('duckbye',x,y);
       }
       return;
@@ -473,6 +488,7 @@ export class World{
       this.mum=null;
       this.nextDuck(m.born);
       this.volcanoAt=Math.max(this.volcanoAt,this.time+4*HZ);
+      this.crabAt=Math.max(this.crabAt,this.time+4*HZ);
       return;
     }
     if(this.time<m.go)return;
@@ -496,8 +512,10 @@ export class World{
     }
     // Tails in her way are splatted (credit to rescuer); safe players get a gentle bump.
     for(const v of this.touched(m.x,m.y,DUCK.bodyR,ownerAlive?m.p:null)){
-      if(!this.safe(v))this.splat(v,ownerAlive?m.p:null,'mum');
-      else this.nudge(v,m.x,m.y,m.dir);
+      if(!this.safe(v)){
+        if(v.house&&v.land>0)this.shatter(v,ownerAlive?m.p:null);
+        else this.splat(v,ownerAlive?m.p:null,'mum');
+      }else this.nudge(v,m.x,m.y,m.dir);
     }
     for(const v of this.alive){
       if(v!==m.p&&this.safe(v)&&Math.hypot(v.x-m.x,v.y-m.y)<DUCK.bodyR+1.1)this.nudge(v,m.x,m.y,m.dir);
@@ -512,6 +530,99 @@ export class World{
       king.dizzy=this.time+DUCK.dizzy;
       this.emit('kingdizzy',Math.round(king.x*10)/10,Math.round(king.y*10)/10,king.dizzy);
     }
+  }
+  // --- The hermit crab and its house armor ---
+  hasHouse(){return this.alive.some(p=>p.house);}
+  nextCrab(born){
+    this.crabAt=Math.max(this.time+20*HZ,born+CRAB.every+Math.floor((this.random()-.5)*14*HZ));
+  }
+  // An interior owned cell to snap back onto safely when a house shatters.
+  safeHome(p){
+    if(p.land<=0)return null;
+    const [l,t,r,b]=p.box,{owner}=this;
+    let best=null,bestScore=-1,bestDist=Infinity;
+    for(let y=Math.max(0,t);y<=Math.min(N-1,b);y++){
+      for(let x=Math.max(0,l);x<=Math.min(N-1,r);x++){
+        const c=y*N+x;
+        if(owner[c]!==p.id)continue;
+        let n=0;
+        if(x>0&&owner[c-1]===p.id)n++;
+        if(x<N-1&&owner[c+1]===p.id)n++;
+        if(y>0&&owner[c-N]===p.id)n++;
+        if(y<N-1&&owner[c+N]===p.id)n++;
+        const d=(x+.5-p.x)**2+(y+.5-p.y)**2;
+        if(n>bestScore||n===bestScore&&d<bestDist){bestScore=n;bestDist=d;best=[x+.5,y+.5];}
+      }
+    }
+    return best;
+  }
+  // The house saves you once: it shatters, your tail snaps back and you land safely at home.
+  shatter(v,by){
+    if(this.players.get(v.id)!==v||!v.house)return;
+    const kind=v.house,oldX=v.x,oldY=v.y;
+    v.house=0;v.houseUntil=0;
+    const breaker=by&&this.here(by)&&by!==v?by:null;
+    if(breaker)breaker.coins+=CRAB.bounty;
+    this.unwind(v);
+    v.trip++;
+    const spot=this.safeHome(v);
+    if(spot){v.x=spot[0];v.y=spot[1];}
+    if(v.mind){v.mind.plan=null;v.mind.rush=null;}
+    this.emit('shatter',v.id,breaker?.id||0,kind,Math.round(oldX*10)/10,Math.round(oldY*10)/10,Math.round(v.x*10)/10,Math.round(v.y*10)/10);
+  }
+  catchCrab(p){
+    const {x,y,kind,born}=this.crab;
+    this.crab=null;
+    p.house=kind;p.houseUntil=this.time+CRAB.wear;
+    this.nextCrab(born);
+    this.volcanoAt=Math.max(this.volcanoAt,this.time+4*HZ);
+    this.duckAt=Math.max(this.duckAt,this.time+4*HZ);
+    const a=Math.hypot(x-MID,y-MID)>1?Math.atan2(y-MID,x-MID):this.random()*2*Math.PI;
+    const ex=MID+Math.cos(a)*(RADIUS+2),ey=MID+Math.sin(a)*(RADIUS+2);
+    this.emit('crabpop',p.id,kind,Math.round(x*10)/10,Math.round(y*10)/10,Math.round(ex*10)/10,Math.round(ey*10)/10,p.houseUntil);
+  }
+  shuffleCrab(){
+    for(const p of this.alive){
+      if(p.house&&this.time>=p.houseUntil){
+        const kind=p.house;
+        p.house=0;p.houseUntil=0;
+        this.emit('reclaim',p.id,kind,Math.round(p.x*10)/10,Math.round(p.y*10)/10);
+      }
+    }
+    const c=this.crab;
+    if(!c){
+      if(this.time<this.crabAt||this.volcano||this.rain.length||this.duck||this.mum||this.hasHouse())return;
+      const place=this.vent();
+      if(!place){this.crabAt=this.time+2*HZ;return;}
+      const [x,y]=place,kind=1+Math.floor(this.random()*3),dir=this.random()*2*Math.PI-Math.PI;
+      const nextPeek=this.time+Math.round((2.5+this.random()*2)*HZ);
+      this.crab={x,y,dir,kind,born:this.time,until:this.time+CRAB.stay,goal:null,goalAt:0,peekUntil:0,nextPeek};
+      return this.emit('crab',x,y,Math.round(dir*100),kind,this.crab.until);
+    }
+    if(this.time>=c.until){
+      const {x,y,born}=c;
+      this.crab=null;
+      this.nextCrab(born);
+      this.volcanoAt=Math.max(this.volcanoAt,this.time+4*HZ);
+      this.duckAt=Math.max(this.duckAt,this.time+4*HZ);
+      return this.emit('crabbye',Math.round(x*10)/10,Math.round(y*10)/10);
+    }
+    if(this.time<c.peekUntil)return;
+    if(this.time>=c.nextPeek){
+      c.peekUntil=this.time+CRAB.peekFor;
+      c.nextPeek=c.peekUntil+Math.round((3.5+this.random()*2.5)*HZ);
+      return;
+    }
+    if(!c.goal||c.goalAt<this.time||Math.hypot(c.goal[0]-c.x,c.goal[1]-c.y)<2){
+      let goal=this.spot(10);
+      for(let i=0;i<12&&this.owner[at(...goal)];i++)goal=this.spot(10);
+      c.goal=goal;c.goalAt=this.time+10*HZ;
+    }
+    const by=turnTo(c.dir,Math.atan2(c.goal[1]-c.y,c.goal[0]-c.x));
+    c.dir=turnTo(0,c.dir+Math.max(-.08,Math.min(.08,by)));
+    c.x+=Math.cos(c.dir)*CRAB.pace/HZ;c.y+=Math.sin(c.dir)*CRAB.pace/HZ;
+    const d=Math.hypot(c.x-MID,c.y-MID);
+    if(d>RADIUS-4){c.x=MID+(c.x-MID)/d*(RADIUS-4);c.y=MID+(c.y-MID)/d*(RADIUS-4);c.goal=null;}
   }
   // --- Ghosts ---
   // Where p was splatted. killer: whom it is cross with, if there is anybody left to haunt.
@@ -608,7 +719,10 @@ export class World{
     king.dir=turnTo(0,king.dir+Math.max(-.07,Math.min(.07,by)));
     king.x+=Math.cos(king.dir)*KING.pace/HZ;king.y+=Math.sin(king.dir)*KING.pace/HZ;
     for(const v of this.touched(king.x,king.y,KING.r*.72)){
-      if(!this.safe(v))this.splat(v,null,'king');
+      if(!this.safe(v)){
+        if(v.house&&v.land>0)this.shatter(v,null);
+        else this.splat(v,null,'king');
+      }
     }
   }
 }

@@ -44,11 +44,11 @@ function threat(w,p){
   return most;
 }
 const inside=c=>{const d=Math.hypot(c[0]-MID,c[1]-MID);return d>RADIUS-1?[MID+(c[0]-MID)/d*(RADIUS-1),MID+(c[1]-MID)/d*(RADIUS-1)]:c;};
-// Around the volcano or lost duckling. Bots wait a moment so people get a head start.
+// Around the volcano, lost duckling or hermit crab. Bots wait a moment so people get a head start.
 function rush(w,p,m){
-  const v=w.volcano&&w.volcano.up<=w.time?w.volcano:w.duck&&w.time-w.duck.born>3*HZ?w.duck:null;
+  const v=w.volcano&&w.volcano.up<=w.time?w.volcano:w.duck&&w.time-w.duck.born>3*HZ?w.duck:w.crab&&w.time-w.crab.born>3*HZ?w.crab:null;
   if(!v||w.random()>.5||far(p,[v.x,v.y])>m.greed*2.5)return null;
-  const a=Math.atan2(v.y-p.y,v.x-p.x),side=w.random()<.5?1:-1,r=4.5;
+  const a=Math.atan2(v.y-p.y,v.x-p.x),side=w.random()<.5?1:-1,r=v===w.crab?5:4.5;
   return [side,0,-side].map(s=>a+s*Math.PI/2).map(b=>inside([v.x+Math.cos(b)*r,v.y+Math.sin(b)*r]));
 }
 // A loop to walk: out, across, and back.
@@ -85,7 +85,7 @@ export function steer(w,p,m=p.mind){
   m.next=w.time+4+Math.floor(w.random()*3);
   let goal;
   // Somebody else was faster.
-  if(m.rush&&m.rush!==w.volcano&&m.rush!==w.duck){m.rush=null;m.plan=null;}
+  if(m.rush&&m.rush!==w.volcano&&m.rush!==w.duck&&m.rush!==w.crab){m.rush=null;m.plan=null;}
   if(p.out){
     const home=nearestHome(w,p),danger=threat(w,p);
     // Home before anybody gets to the tail, if it pays attention.
@@ -110,7 +110,7 @@ export function steer(w,p,m=p.mind){
   if(!goal){
     if(!p.out&&!m.plan){
       m.plan=rush(w,p,m);
-      m.rush=m.plan&&(w.volcano||w.duck);
+      m.rush=m.plan&&(w.volcano||w.duck||w.crab);
       m.plan||=plan(w,p,m);
     }
     if(m.plan?.length&&far(p,m.plan[0])<1.6)m.plan.shift();

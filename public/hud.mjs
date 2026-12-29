@@ -4,6 +4,7 @@ import {COLORS,KINGLY,HATS,INK,PAPER,YELLOW,blob,thing,coronet,star,disc,poly,sl
 import {Plate,stamp} from './stamp.mjs';
 import {waddle,mumState} from './ducks.mjs';
 import {ghost,secondsLeft} from './ghosts.mjs';
+import {house} from './crab.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
 export const DARES=[
@@ -178,27 +179,41 @@ export class Hud{
     text(c,words,lx+bw/2,by+(small?7.5:9.5),small?10:12,PAPER,'center',3,bw-10);
     this.money(lx,by+(small?32:40),island.run.c,small?16:20);
     const wearer=island.players.get(island.crown);
+    let slot=0;
+    const badgeY=()=>by+(small?60:77)+slot++*(small?27:39),badgeS=small?.69:1;
     if(wearer){
-      const seconds=Math.max(0,Math.ceil((island.kingAt-island.n)/HZ)),y=by+(small?60:77),s=small?.69:1;
-      c.save();c.translate(lx,y);c.scale(s,s);
+      const seconds=Math.max(0,Math.ceil((island.kingAt-island.n)/HZ)),y=badgeY();
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
       slab(c,0,-17,205,34,13,INK);
-      c.save();c.translate(22,0);coronet(c,9,16,ui.r*s);c.restore();
+      c.save();c.translate(22,0);coronet(c,9,16,ui.r*badgeS);c.restore();
       text(c,wearer===me?'GUARD IT!':'SPLAT +'+KING.bounty,43,0,16,YELLOW,'left',0,107);
       text(c,seconds+'s',193,0,16,seconds<=5?'#ff8ba6':PAPER,'right',0);
       c.restore();
     }
     // Somebody's ghost is behind me. Home is where it hurts.
     const boo=me&&island.haunter(me.id);
-    this.crowded=!!(boo&&wearer); // Two signs on the left: messages move down on a phone.
     if(boo){
-      const y=by+(small?60:77)+(wearer?small?27:39:0),s=small?.69:1,left=secondsLeft(boo,island.show+3);
-      c.save();c.translate(lx,y);c.scale(s,s);
+      const y=badgeY(),left=secondsLeft(boo,island.show+3);
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
       slab(c,0,-17,205,34,13,INK);
-      c.save();c.translate(22,5);c.scale(12,12);ghost(c,{color:boo.by,boo:true},12*ui.r*s);c.restore();
+      c.save();c.translate(22,5);c.scale(12,12);ghost(c,{color:boo.by,boo:true},12*ui.r*badgeS);c.restore();
       text(c,me.flags&1?'SAFE OUT HERE':'LEAVE HOME!',43,0,16,me.flags&1?'#8bf071':'#ff9db1','left',0,112);
       text(c,left+'s',193,0,16,PAPER,'right',0);
       c.restore();
     }
+    // Wearing a crab house as one-hit armor!
+    const myHouse=me&&((me.flags>>4)&3);
+    if(myHouse){
+      const info=island.houses.get(me.id),seconds=info?Math.max(0,Math.ceil((info.until-island.n)/HZ)):0;
+      const wob=!!(me.flags&64)||(seconds>0&&seconds<=5),y=badgeY();
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
+      slab(c,0,-17,205,34,13,INK);
+      c.save();c.translate(22,9);c.scale(10,10);house(c,myHouse,10*ui.r*badgeS);c.restore();
+      text(c,wob?'WOBBLING!':'HOUSE ARMOR',43,0,16,wob?'#ff9ec2':'#8bf2e8','left',0,102);
+      if(info)text(c,seconds+'s',193,0,16,wob?'#ff8ba6':PAPER,'right',0);
+      c.restore();
+    }
+    this.crowded=slot>=2; // Multiple signs on the left: messages move down on a phone.
     // Who is ahead.
     const table=ui.table,rows=table.slice(0,small?4:6),at=table.indexOf(me);
     if(at>=rows.length)rows[rows.length-1]=me;
@@ -244,6 +259,12 @@ export class Hud{
       if(!ui.view.calm){const u=ui.t*.9%1;c.globalAlpha=1-u;c.strokeStyle=YELLOW;c.lineWidth=2;c.beginPath();c.ellipse(X,Y,3+u*8,(3+u*8)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
       dot(lost.x,lost.y,small?3:4,YELLOW);
     }
+    const cr=island.crab;
+    if(cr){
+      const X=x0+(cr.sx-MID)*k,Y=y0+(cr.sy-MID)*k*.86;
+      if(!ui.view.calm){const u=ui.t*.9%1;c.globalAlpha=1-u;c.strokeStyle='#ff6fa3';c.lineWidth=2;c.beginPath();c.ellipse(X,Y,3+u*8,(3+u*8)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
+      dot(cr.sx,cr.sy,small?3.2:4.2,'#ff6fa3');
+    }
     // Ghosts to loop. My own one stands out.
     for(const g of island.ghosts.values()){
       const own=g.id===island.mine,s=(small?3:4)*(own?1.5:1),X=x0+(g.x-MID)*k,Y=y0+(g.y-MID)*k*.86;
@@ -278,6 +299,7 @@ export class Hud{
     if(target&&target!==me)this.arrow(target.sx,target.sy,wearer?COLORS[wearer.id].main:YELLOW,()=>coronet(c,.53,1.05,ui.r*(small?17:21)*.75));
     if(hill)this.arrow(hill.x,hill.y,'#ff9626',()=>{c.save();c.scale(.6,.6);c.translate(0,.75);ventIcon(c,ui.r*(small?17:21)*.45);c.restore();});
     if(lost)this.arrow(lost.x,lost.y,YELLOW,()=>waddle(c,{size:1.45,face:1,open:true},ui.r*(small?17:21)*1.08));
+    if(cr)this.arrow(cr.sx,cr.sy,'#ff6fa3',()=>{c.save();c.scale(.54,.54);c.translate(0,.85);house(c,cr.kind,ui.r*(small?17:21)*.4);c.restore();});
     const spirit=island.ghosts.get(island.mine);
     if(spirit)this.arrow(spirit.x,spirit.y,PAPER,()=>{c.save();c.scale(.75,.75);c.translate(0,.6);ghost(c,{color:spirit.seat},ui.r*(small?17:21)*.56);c.restore();});
     const foe=island.players.get(ui.nemesis);

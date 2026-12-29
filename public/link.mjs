@@ -7,7 +7,7 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
     for(const [id,...list] of m.land)this.paint(id,list);
     for(const [id,name,bot,hat,x,y,dir,trip,flags,points] of m.p){
       const p=this.add(id,name,bot,hat);
@@ -17,6 +17,8 @@ export class Island{
     }
     for(const [id,kind,x,y] of m.items)this.items.set(id,{id,kind,x,y,fx:x,fy:y,at:-99});
     this.royal(m.k);
+    this.hermit(m.c);
+    for(const [id,kind,until] of m.houses||[])this.houses.set(id,{kind,until});
     this.crown=m.crown||0;this.kingAt=m.kingAt;
     if(m.v)this.smoke(...m.v);
     if(m.d)this.lostDuck(...m.d);
@@ -49,6 +51,14 @@ export class Island{
     Object.assign(this.king,{x,y,dir,dizzy:k[3]||0});
     this.king.past.push([this.n,x,y,dir]);
     if(this.king.past.length>12)this.king.past.shift();
+  }
+  hermit(c){
+    if(!c){this.crab=null;return;}
+    this.crab??={past:[]};
+    const [x,y,dir]=c.slice(0,3).map(n=>n/100);
+    Object.assign(this.crab,{x,y,dir,kind:c[3],peek:!!c[4],until:c[5],sx:this.crab.sx??x,sy:this.crab.sy??y,sd:this.crab.sd??dir});
+    this.crab.past.push([this.n,x,y,dir]);
+    if(this.crab.past.length>12)this.crab.past.shift();
   }
   smoke(x,y,up,until){this.volcano={x,y,up,until};}
   lostDuck(x,y,until){this.duck={x,y,until};}
@@ -84,6 +94,7 @@ export class Island{
       if(p)this.move(p,m.p[i+1]/100,m.p[i+2]/100,m.p[i+3]/100,m.p[i+4],m.p[i+5]);
     }
     this.royal(m.k);
+    if(m.c!==undefined)this.hermit(m.c);
     if(this.mum&&this.n>this.mum.until+12)this.mum=null;
     if(Math.abs(this.n-LAG-this.show)>10)this.show=this.n-LAG;
   }
@@ -102,6 +113,7 @@ export class Island{
         what.lost=this.land[id];
         this.land[id]=0;this.dirty.add(id);
         this.players.delete(id);
+        this.houses.delete(id);
         break;
       }
       case 'item':this.items.set(id,{id,kind:b,x:c,y:d,fx:c,fy:d,at:this.n});break;
@@ -112,6 +124,11 @@ export class Island{
       case 'duck':this.lostDuck(...a);break;
       case 'duckbye':this.duck=null;break;
       case 'mum':this.giantMum(...a);break;
+      case 'crab':this.hermit([a[0]*100,a[1]*100,a[2],a[3],0,a[4]]);break;
+      case 'crabbye':this.crab=null;break;
+      case 'crabpop':this.crab=null;this.houses.set(a[0],{kind:a[1],until:a[6]});break;
+      case 'shatter':this.houses.delete(a[0]);break;
+      case 'reclaim':this.houses.delete(a[0]);break;
       case 'kingdizzy':if(this.king)this.king.dizzy=a[2];break;
       case 'ghost':this.ghost(...a);break;
       case 'pop':what=this.ghosts.get(id);this.ghosts.delete(id);break;
@@ -159,7 +176,7 @@ export class Island{
   frame(dt,part=1){
     this.show+=dt*HZ;
     this.show+=(this.n-LAG+1-this.show)*Math.min(1,dt*1.5);
-    for(const p of [...this.players.values(),...(this.king?[this.king]:[])]){
+    for(const p of [...this.players.values(),...(this.king?[this.king]:[]),...(this.crab?[this.crab]:[])]){
       if(p.id===this.you&&this.me){
         p.sx=this.old.x+(this.me.x-this.old.x)*part+this.off[0];
         p.sy=this.old.y+(this.me.y-this.old.y)*part+this.off[1];
