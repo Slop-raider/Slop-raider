@@ -1,4 +1,4 @@
-import {HZ,LAND,VOTE,COIN,SLIME,CHEST,GOLD,POWERS} from './world.mjs';
+import {N,HZ,LAND,VOTE,COIN,SLIME,CHEST,GOLD,POWERS} from './world.mjs';
 import {Arena} from './arena.mjs';
 import {Island} from './link.mjs';
 import {View,TILT} from './view.mjs';
@@ -207,6 +207,15 @@ function event(type,a,what){
     case 'land':{
       const [id,loop,...cells]=a,p=island.players.get(id);
       if(!p||island.n-p.born<3&&!loop)return;
+      // Slop from the volcano comes down far from whoever set it off.
+      if(loop===2){
+        const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+1.5,far=loud(x,y);
+        if(!far)return;
+        const n=view.flash(cells,COLORS[id]);
+        play.drip(far);
+        if(id===you)view.say(x,y,'+'+Math.max(.1,n/LAND*100).toFixed(1)+'%',COLORS[id].light,.85);
+        return;
+      }
       if(id!==you&&!loud(p.x,p.y))return;
       const n=view.flash(cells,COLORS[id]);
       if(id!==you)return;
@@ -251,6 +260,30 @@ function event(type,a,what){
       if(what)view.splash(what.x,what.y,KINGLY.main,60,1.6);
       if(a[0]===you&&you){ui.crowned=true;notify('YOU LOOPED THE SLOP KING! +60 COINS',YELLOW,4);view.shake=1;play.king();buzz(100);dared('king');}
       else if(ui.mode==='play')notify(name(a[0])+' LOOPED THE SLOP KING');
+      return;
+    // Everybody hears the volcano, wherever they are.
+    case 'smoke':
+      if(ui.mode!=='play')return;
+      notify('THE GROUND RUMBLES. RACE TO THE SMOKE!','#ffb35c',4);
+      view.shake=Math.max(view.shake,.3+.3*loud(...a));play.rumble(.4+.6*loud(...a));buzz([40,60,40,60,40]);
+      return;
+    case 'rise':
+      view.splash(a[0],a[1],'#70435c',22,1.1);
+      if(ui.mode==='play'){notify('A VOLCANO! LOOP IT',YELLOW,3);play.rise(.35+.65*loud(...a));}
+      return;
+    case 'erupt':{
+      const [id,x,y,...blobs]=a,mine=id===you&&you;
+      view.erupt(x,y,blobs,COLORS[id],island.n);
+      if(ui.mode!=='play')return;
+      view.shake=Math.max(view.shake,mine?1:.35+.5*loud(x,y));
+      play.erupt(mine?1:.4+.6*loud(x,y));
+      if(mine){view.say(x,y,'KABOOM!',YELLOW,1.7);notify('IT RAINS LAND! EVERY SPLAT IS HOME',YELLOW,4);buzz(120);}
+      else notify(name(id)+' SET OFF THE VOLCANO',COLORS[id].light);
+      return;
+    }
+    case 'burp':
+      view.sink(...a);
+      if(ui.mode==='play'){if(loud(...a))view.say(...a,'BURP...',PAPER,1.1);play.burp(.35+.65*loud(...a));notify('NOBODY LOOPED THE VOLCANO. BURP...');}
       return;
     case 'kingin':if(ui.mode==='play'){notify('THE SLOP KING IS HERE. LOOP HIM!',YELLOW);play.crown();}return;
     case 'clang':if((a[0]===you||a[1]===you)&&you&&ui.t>clangAt){clangAt=ui.t+.4;play.clang();}

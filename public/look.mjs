@@ -152,4 +152,42 @@ export function thing(c,kind,t){
     disc(c,-.17,-.2,.09,.13,INK);disc(c,.23,-.2,.09,.13,INK);
   }
 }
+// A small volcano on 0,0, with its rim 1.5 above. rise: how far it is out of the ground. rage: 0 to 1.
+export function volcano(c,{t=0,rise=1,rage=0,sad=false,color}){
+  const w=Math.sin(t*(5+rage*34))*(.02+rage*.025),lava=color?.main||'#ff7b1c',glow=color?.light||YELLOW;
+  c.save();c.scale(1+w+(1-Math.min(1,rise))*.15,Math.max(.02,rise-w));
+  const body=(g,fill,x=0,s=1)=>{
+    c.fillStyle=fill;c.beginPath();c.moveTo(-1.4-g,.16);
+    c.quadraticCurveTo(-.72-g,-.3,-.55-g,-1.5-g);c.lineTo(x+(.55+g)*s,-1.5-g);c.quadraticCurveTo(x+(.72+g)*s,-.3,x+(1.4+g)*s,.16);
+    c.quadraticCurveTo(x,.62+g,-1.4-g,.16);c.closePath();c.fill();
+  };
+  body(.13,INK);body(0,'#70435c');body(0,'#a3647a',-.3,.72);
+  disc(c,0,-1.5,.7,.25,INK);disc(c,0,-1.5,.56,.16,lava);disc(c,-.08,-1.53,.3,.07,glow);
+  for(const [x,len] of [[-.4,.42],[-.08,.24],[.32,.56]]){slab(c,x-.03,-1.44,.24,len+.05,.12,INK);slab(c,x+.02,-1.46,.15,len,.08,lava);}
+  // It would like to be looped.
+  for(const s of [-1,1]){
+    const x=s*.3,y=-.62;
+    disc(c,x,y,.2,.23,INK);disc(c,x,y,.15,.18,'#ffffff');disc(c,x+Math.sin(t*1.3)*.04,y+(sad?.07:-.02),.08,.1,INK);
+    if(rage>.3||sad){const up=sad?-1:1;c.lineWidth=.1;c.lineCap='round';c.strokeStyle=INK;c.beginPath();c.moveTo(x-.16,y-.25+s*up*.07);c.lineTo(x+.16,y-.25-s*up*.07);c.stroke();}
+  }
+  if(sad){c.lineWidth=.09;c.lineCap='round';c.strokeStyle=INK;c.beginPath();c.ellipse(0,-.08,.16,.1,0,Math.PI+.3,2*Math.PI-.3);c.stroke();}
+  else{disc(c,0,-.2,.13+rage*.08,.09+rage*.05,INK);disc(c,0,-.17,.07+rage*.05,.04+rage*.02,lava);}
+  c.restore();
+}
+// The ground just before it comes. high: 0 to 1.
+export function heap(c,high){
+  const h=.25+.45*high;
+  for(const [g,fill] of [[.12,INK],[0,'#70435c']]){c.fillStyle=fill;c.beginPath();c.moveTo(-1.1-g,.1);c.bezierCurveTo(-.7,-h*1.3-g,.7,-h*1.3-g,1.1+g,.1);c.quadraticCurveTo(0,.5+g,-1.1-g,.1);c.closePath();c.fill();}
+  disc(c,0,-h*.86,.4,.12,INK);disc(c,0,-h*.86,.28,.07,'#ff7b1c');
+  for(const [x,y,r] of [[-.62,.12,.16],[.5,.16,.2],[-.1,.24,.13]]){disc(c,x,y,r+.07,r*.8+.07,INK);disc(c,x,y,r,r*.8,'#a3647a');}
+}
+// A column of puffs that starts at 0,0 and drifts up.
+export function smoke(c,t,n,high,color='#6f6385'){
+  for(let i=0;i<n;i++){
+    const u=(t*.45+i/n)%1,x=Math.sin(i*2.4+t*.8)*.5*u,r=.2+.5*u;
+    c.globalAlpha=(1-u)*.8;disc(c,x,-u*high,r,r*.9,color);
+    c.globalAlpha=(1-u)*.6;disc(c,x-r*.22,-u*high-r*.25,r*.6,r*.5,PAPER);
+  }
+  c.globalAlpha=1;
+}
 export {crown};

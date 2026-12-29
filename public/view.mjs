@@ -2,16 +2,16 @@
 import {N,MID,RADIUS,KING,GOLD,SLIME} from './world.mjs';
 import {Parade} from './ducks.mjs';
 import {Preview} from './preview.mjs';
-import {COLORS,KINGLY,INK,PAPER,YELLOW,FONT,disc,poly,slab,outline,blob,thing,crown} from './look.mjs';
+import {COLORS,KINGLY,INK,PAPER,YELLOW,FONT,disc,poly,slab,outline,blob,thing,crown,volcano,heap,smoke} from './look.mjs';
 
 export const TILT=.8; // The ground is seen at an angle.
 const THICK=.55;
 export class View{
   parade=new Parade();
   preview=new Preview();
-  lands=new Map();bits=[];words=[];flashes=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d');}
-  reset(island,x,y){this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];if(x!==undefined){this.x=x;this.y=y;}}
   // From the island to the glass, in CSS pixels.
   put(x,y,z=0){return [(x-this.x)*this.k+this.w/2,(y-this.y)*this.k*TILT+this.h/2-z*this.k];}
   splash(x,y,color,n=14,force=1){
@@ -32,6 +32,17 @@ export class View{
     this.flashes.push({...outline((x,y)=>x>=0&&x<N&&set.has(y*N+x),[l,t,r,b]),color,t:0});
     return set.size;
   }
+  // Slop on its way through the air. blobs: [x,y,r,ticks...], n: the tick when it all began.
+  erupt(x,y,blobs,color,n){
+    this.sink(x,y,color);
+    this.splash(x,y,color.main,50,1.7);
+    for(let i=0;i<blobs.length;i+=4){
+      const [X,Y,r,wait]=blobs.slice(i,i+4);
+      this.lava.push({x0:x,y0:y,x:X,y:Y,r,from:n+i/4*1.5,to:n+wait,high:7+wait*.12,color});
+    }
+  }
+  // What is left goes back into the ground. No color: a sad burp.
+  sink(x,y,color){this.craters.push({x,y,color,t:0});}
   refresh(island){
     for(const id of island.dirty){
       if(!island.land[id]){this.lands.delete(id);continue;}
@@ -107,6 +118,8 @@ export class View{
       if(this.preview.active&&this.preview.count){
         ground();
         const k=island.king;
+        const v=island.volcano;
+        if(v&&this.preview.catches(v.x,v.y))this.preview.drawRing(c,v.x,v.y,mineColor,t,this.calm,true);
         if(k&&this.preview.catches(k.sx,k.sy))this.preview.drawRing(c,k.sx,k.sy,mineColor,t,this.calm,true);
         for(const p of island.players.values())if(p.id!==island.you&&!(p.flags&8)&&seen(p.sx,p.sy,2)&&this.preview.catches(p.sx,p.sy)){
           this.preview.drawRing(c,p.sx,p.sy,mineColor,t,this.calm,false);
@@ -145,6 +158,11 @@ export class View{
     }
     const {king}=island;
     if(king)up.push({x:king.sx,y:king.sy,king});
+    // Where the server is by now, in ticks, but smooth.
+    const now=island.show+3,hill=island.volcano;
+    if(hill&&seen(hill.x,hill.y,8))up.push({x:hill.x,y:hill.y,hill});
+    for(const o of this.craters){o.t+=dt*1.4;if(o.t<1)up.push({x:o.x,y:o.y,crater:o});}
+    this.craters=this.craters.filter(o=>o.t<1);
     const lead=ui.table[0];
     for(const p of island.players.values())if(seen(p.sx,p.sy,2))up.push({x:p.sx,y:p.sy,p});
     up.sort((a,b)=>a.y-b.y);
@@ -154,6 +172,23 @@ export class View{
         ground();c.globalAlpha=.2;disc(c,o.x,o.y+.12,s*.95,s*.75,INK);c.globalAlpha=1;
         stand(o.x,o.y,s*born,o.z+(o.i.kind===0?Math.sin(t*3+o.i.id)*.08+.1:.1));
         thing(c,o.i.kind,t+o.i.id);
+      }else if(o.hill){
+        // First only smoke and a trembling heap, then all of it.
+        const wait=hill.up-now,out=Math.min(1,Math.max(0,-wait/12)),late=Math.max(0,1-(hill.until-now)/240);
+        const high=Math.max(0,1-wait/150),rise=wait>0?.15+.26*high:.22+.78*(out+Math.sin(out*Math.PI)*.35),tremble=this.calm||wait<=0?0:Math.sin(t*47)*.09;
+        ground();
+        c.strokeStyle='#ffffff';c.lineWidth=.3;c.globalAlpha=.8;
+        for(let i=0;i<8;i++){const a=-t*.5+i*Math.PI/4;c.beginPath();c.ellipse(o.x,o.y,4.1,4.1,0,a,a+.45);c.stroke();}
+        c.globalAlpha=.24;disc(c,o.x,o.y+.35,3.2,2.3,INK);c.globalAlpha=1;
+        stand(o.x+tremble,o.y,2);
+        if(wait>0)heap(c,high);else volcano(c,{t:this.calm?0:t,rise,rage:this.calm?0:late});
+        stand(o.x,o.y,2,1.5*2*rise);
+        smoke(c,this.calm?t*.4:t,wait>0?9:5,wait>0?5:2.2);
+      }else if(o.crater){
+        const {t:u,color}=o.crater,left=(1-u)*(1-u);
+        stand(o.x,o.y,2);
+        volcano(c,{t:this.calm?0:t,rise:color?left*(1+(this.calm?0:Math.sin(u*30)*.25)):left,rage:color?1:0,sad:!color,color});
+        if(!color){stand(o.x,o.y,2,3*left+u*2);c.globalAlpha=1-u;disc(c,0,0,.3+u*.5,.26+u*.42,'#6f6385');c.globalAlpha=1;}
       }else if(o.king){
         ground();
         // Loop here.
@@ -177,6 +212,23 @@ export class View{
         }
       }
     }
+    // Slop from the volcano, and where it comes down.
+    for(const b of this.lava){
+      const u=(now-b.from)/(b.to-b.from);
+      if(u<0)continue;
+      if(u>=1){b.done=true;if(seen(b.x,b.y,3))this.splash(b.x,b.y,b.color.main,8,.8);continue;}
+      const x=b.x0+(b.x-b.x0)*u,y=b.y0+(b.y-b.y0)*u,z=3+(.5-3)*u+4*u*(1-u)*b.high,s=b.r*.42;
+      ground();c.globalAlpha=.12+.2*u;disc(c,b.x,b.y,b.r*(.3+.6*u),b.r*(.3+.6*u),b.color.deep);c.globalAlpha=1;
+      // A short tail of drops behind it.
+      for(let i=3;i>0;i--){
+        const v=Math.max(0,u-i*.045);
+        stand(b.x0+(b.x-b.x0)*v,b.y0+(b.y-b.y0)*v,s,3-2.5*v+4*v*(1-v)*b.high);
+        disc(c,0,0,.75-i*.16,.75-i*.16,b.color.dark);
+      }
+      stand(x,y,s,z);
+      disc(c,0,0,1.16,1.16,INK);disc(c,0,0,1,1,b.color.main);disc(c,-.3,-.34,.32,.26,b.color.light);
+    }
+    this.lava=this.lava.filter(b=>!b.done);
     // Drops of slop.
     for(const b of this.bits){
       b.vz-=24*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;

@@ -7,7 +7,7 @@ const dice=seed=>()=>{seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|se
 // An empty island, with blobs exactly where the test wants them.
 function empty(){
   const news=[],w=new World({random:dice(1),emit:(...e)=>news.push(e)});
-  w.items.clear();w.kingAt=Infinity;w.stock=()=>{};
+  w.items.clear();w.kingAt=w.volcanoAt=Infinity;w.stock=()=>{};
   const add=(name,x,y)=>{
     w.home=()=>[x,y];
     const p=w.enter({name});

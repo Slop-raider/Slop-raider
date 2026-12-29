@@ -34,6 +34,14 @@ function threat(w,p){
   if(w.king)see({x:w.king.x,y:w.king.y},1.6);
   return most;
 }
+const inside=c=>{const d=Math.hypot(c[0]-MID,c[1]-MID);return d>RADIUS-1?[MID+(c[0]-MID)/d*(RADIUS-1),MID+(c[1]-MID)/d*(RADIUS-1)]:c;};
+// Around the volcano. Bots wait until it is up, so people who saw the smoke have a head start.
+function rush(w,p,m){
+  const v=w.volcano;
+  if(!v||v.up>w.time||w.random()>.5||far(p,[v.x,v.y])>m.greed*2.5)return null;
+  const a=Math.atan2(v.y-p.y,v.x-p.x),side=w.random()<.5?1:-1,r=4.5;
+  return [side,0,-side].map(s=>a+s*Math.PI/2).map(b=>inside([v.x+Math.cos(b)*r,v.y+Math.sin(b)*r]));
+}
 // A loop to walk: out, across, and back.
 function plan(w,p,m){
   const {random}=w,size=Math.min(m.greed*(1+percent(p.land)*.04),24);
@@ -44,7 +52,6 @@ function plan(w,p,m){
     let x=p.x,y=p.y,n=0;
     while(n<70&&w.owner[at(x,y)]===p.id){x+=Math.cos(a);y+=Math.sin(a);n++;}
     const c1=[x+Math.cos(a)*deep,y+Math.sin(a)*deep],c2=[c1[0]-Math.sin(a)*wide,c1[1]+Math.cos(a)*wide];
-    const inside=c=>{const d=Math.hypot(c[0]-MID,c[1]-MID);return d>RADIUS-1?[MID+(c[0]-MID)/d*(RADIUS-1),MID+(c[1]-MID)/d*(RADIUS-1)]:c;};
     const way=[inside(c1),inside(c2)];
     let score=-n*.5;
     // What is in there?
@@ -66,10 +73,12 @@ export function steer(w,p,m=p.mind){
   if(m.next>w.time)return m.want??p.dir;
   m.next=w.time+4+Math.floor(w.random()*3);
   let goal;
+  // Somebody else was faster.
+  if(m.rush&&m.rush!==w.volcano){m.rush=null;m.plan=null;}
   if(p.out){
     const home=nearestHome(w,p),danger=threat(w,p);
     // Home before anybody gets to the tail, if it pays attention.
-    if(p.points.length*2/HZ*SPEED>m.greed*5||!w.safe(p)&&danger<home[2]*(.45+m.wary*.8)+m.wary*4){m.plan=null;m.chase=null;goal=home;}
+    if(p.points.length*2/HZ*SPEED>m.greed*(m.rush?9:5)||!w.safe(p)&&danger<home[2]*(.45+m.wary*.8)+m.wary*4){m.plan=null;m.chase=null;goal=home;}
   }
   if(!goal&&m.chase){
     const {v,until}=m.chase;
@@ -89,7 +98,11 @@ export function steer(w,p,m=p.mind){
     if(!goal)m.chase=null;
   }
   if(!goal){
-    if(!p.out&&!m.plan)m.plan=plan(w,p,m);
+    if(!p.out&&!m.plan){
+      m.plan=rush(w,p,m);
+      m.rush=m.plan&&w.volcano;
+      m.plan||=plan(w,p,m);
+    }
     if(m.plan?.length&&far(p,m.plan[0])<1.6)m.plan.shift();
     goal=m.plan?.[0];
     if(!goal){m.plan=null;goal=p.out?nearestHome(w,p):[MID,MID];}

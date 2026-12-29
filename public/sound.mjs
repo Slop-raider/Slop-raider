@@ -83,6 +83,12 @@ export const play={
   clang(){tone(1320,1250,.25,0,'square',.04);tone(1980,1900,.2,.01,'square',.025);},
   crown(){chord([1047,1319,1568,2093],.05,.24,'triangle',.09);},
   king(){tone(110,55,.7,0,'sawtooth',.12);crunch(300,.6,.4);chord([523,659,784,1047,1319,1568],.08,.5,'triangle',.1);},
+  // The volcano: far off, rising, blowing up and giving up.
+  rumble(far=1){for(let i=0;i<4;i++)crunch(150-i*12,.5,.5*far,i*.34);tone(52,38,1.7,0,'sawtooth',.13*far);},
+  rise(far=1){crunch(420,.5,.4*far);tone(70,230,.4,0,'triangle',.2*far);tone(523,784,.18,.3,'triangle',.08*far);},
+  erupt(far=1){crunch(900,.9,.6*far);crunch(190,1.1,.6*far,.04);tone(170,34,.9,0,'sawtooth',.2*far);for(let i=0;i<6;i++)tone(500+i*90,1100+i*120,.22,.1+i*.09,'sine',.05*far);},
+  burp(far=1){tone(150,62,.42,0,'sawtooth',.16*far);tone(110,48,.3,.1,'square',.05*far);tone(330,196,.6,.55,'triangle',.08*far);},
+  drip(far=1){if(far<.05)return;crunch(800,.12,.2*far);tone(210,70,.14,0,'sine',.16*far);},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}
 };

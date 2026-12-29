@@ -1,6 +1,6 @@
 // Everything on the glass. Draws the menus and tells the page where its buttons are.
 import {MID,RADIUS,VOTE,KING,COIN} from './world.mjs';
-import {COLORS,HATS,INK,PAPER,YELLOW,blob,thing,crown,disc,poly,slab} from './look.mjs';
+import {COLORS,HATS,INK,PAPER,YELLOW,blob,thing,crown,disc,poly,slab,volcano} from './look.mjs';
 import {text} from './view.mjs';
 import {duck} from './ducks.mjs';
 
@@ -180,6 +180,14 @@ export class Hud{
     this.flat();
     const dot=(x,y,r,color)=>{const X=x0+(x-MID)*k,Y=y0+(y-MID)*k*.86;disc(c,X,Y,r+1.8,r+1.8,INK);disc(c,X,Y,r,r,color);};
     if(island.king){c.setTransform(mr*.13*ui.r,0,0,mr*.13*ui.r,(x0+(island.king.sx-MID)*k)*ui.r,(y0+(island.king.sy-MID)*k*.86+4)*ui.r);crown(c,0);this.flat();}
+    const hill=island.volcano;
+    if(hill){
+      const s=mr*.17,X=x0+(hill.x-MID)*k,Y=y0+(hill.y-MID)*k*.86;
+      if(!ui.view.calm){const u=ui.t*.8%1;c.globalAlpha=1-u;c.strokeStyle='#ff4f29';c.lineWidth=2;c.beginPath();c.ellipse(X,Y,s*(.6+u*2),s*(.5+u*1.7),0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
+      c.setTransform(s*ui.r,0,0,s*ui.r,X*ui.r,(Y+s*.6)*ui.r);volcano(c,{rise:island.n<hill.up?.6:1});this.flat();
+    }
+    // Everybody sees where the slop is flying.
+    for(const b of ui.view.lava){const u=Math.min(1,Math.max(0,(island.show+3-b.from)/(b.to-b.from)));dot(b.x0+(b.x-b.x0)*u,b.y0+(b.y-b.y0)*u,1.6+Math.sin(u*Math.PI)*1.6,b.color.main);}
     if(me)dot(me.sx,me.sy,small?3:4,'#ffffff');
     // Small buttons in the corner.
     const bs=small?38:42;
@@ -187,6 +195,7 @@ export class Hud{
     this.button('sound',ui.mute?'Sound on':'Sound off',12+bs+12,h-bs-18,bs,bs,{color:'#7d58d8',icon:(x,y)=>this.speaker(x,y)});
     if(!me)return;
     if(island.king)this.arrow(island.king.sx,island.king.sy,YELLOW,()=>crown(c,.45,.95));
+    if(hill)this.arrow(hill.x,hill.y,'#ff9626',()=>{c.save();c.scale(.6,.6);c.translate(0,.75);volcano(c,{});c.restore();});
     const foe=island.players.get(ui.nemesis);
     if(foe)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
     const power=me.flags&2?['HOT SAUCE: RUN!','#ff9626']:me.flags&4?['BUBBLE: YOUR TAIL IS SAFE','#a8f0ff']:null;

@@ -7,7 +7,7 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,volcano:null,you:m.you,best:m.best||[]});
     for(const [id,...list] of m.land)this.paint(id,list);
     for(const [id,name,bot,hat,x,y,dir,trip,flags,points] of m.p){
       const p=this.add(id,name,bot,hat);
@@ -17,6 +17,7 @@ export class Island{
     }
     for(const [id,kind,x,y] of m.items)this.items.set(id,{id,kind,x,y,fx:x,fy:y,at:-99});
     this.royal(m.k);
+    if(m.v)this.smoke(...m.v);
     this.dirty=new Set(Array.from({length:32},(_,i)=>i+1));
     if(m.t!=='sync'){this.seq=0;this.pending=[];this.unsent=[];this.run={c:0,k:0};}
     const p=this.players.get(m.you);
@@ -43,6 +44,7 @@ export class Island{
     this.king.past.push([this.n,x,y,dir]);
     if(this.king.past.length>12)this.king.past.shift();
   }
+  smoke(x,y,up,until){this.volcano={x,y,up,until};}
   paint(id,list){
     this.ver++;
     for(let i=0;i<list.length;i+=2)for(let c=list[i],end=c+list[i+1];c<end;c++){
@@ -85,6 +87,8 @@ export class Island{
       case 'item':this.items.set(id,{id,kind:b,x:c,y:d,fx:c,fy:d,at:this.n});break;
       case 'hop':{const i=this.items.get(id);if(i)Object.assign(i,{fx:i.x,fy:i.y,x:b,y:c,at:this.n});break;}
       case 'loot':what=this.items.get(id);this.items.delete(id);break;
+      case 'smoke':this.smoke(...a);break;
+      case 'erupt':case 'burp':this.volcano=null;break;
       case 'king':what=this.king&&{...this.king};break;
     }
     this.onevent(type,a,what);

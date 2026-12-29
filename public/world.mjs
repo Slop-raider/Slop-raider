@@ -5,6 +5,9 @@ export const COIN=0,SLIME=1,CHEST=2,GOLD=3;
 export const WORTH=[2,4,10,25];
 export const POWERS=['sauce','bubble','splash'];
 export const KING={r:2.5,pace:3.1,worth:60,away:35*HZ};
+// It smokes, stands there and sinks again. Whoever loops it gets so many splats of land.
+export const VOLCANO={smoke:5*HZ,stay:40*HZ,every:60*HZ,blobs:10};
+const CRUMB=12; // Cells that slop from the sky always leave to a rival.
 const STOCK=[46,16,8,1],SPARED=5*HZ;
 
 export const at=(x,y)=>Math.floor(y)*N+Math.floor(x);
@@ -38,7 +41,7 @@ export function runs(cells){
 }
 
 export class World{
-  time=0;ids=0;items=new Map();players=new Map();king=null;kingAt=6*HZ;
+  time=0;ids=0;items=new Map();players=new Map();king=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   #seen=new Uint8Array(N*N);
@@ -87,6 +90,7 @@ export class World{
       let far=30;
       for(const p of this.players.values())far=Math.min(far,Math.hypot(p.x-x,p.y-y));
       if(this.king)far=Math.min(far,Math.hypot(this.king.x-x,this.king.y-y));
+      if(this.volcano)far=Math.min(far,Math.hypot(this.volcano.x-x,this.volcano.y-y)*2-20);
       let taken=0;
       for(let dy=-6;dy<=6;dy+=2)for(let dx=-6;dx<=6;dx+=2)if(this.owner[at(x+dx,y+dy)])taken++;
       const score=far-taken*1.2;
@@ -136,8 +140,8 @@ export class World{
   }
   safe(p){return p.spared>this.time||p.bubble>this.time;}
   // --- Land ---
-  // Takes cells for p. With a loop, whoever is inside goes too.
-  claim(p,cells,loop){
+  // Takes cells for p. With a loop, whoever is inside goes too. rain: it fell from the sky.
+  claim(p,cells,loop,rain=false){
     const took=[],robbed=new Set(),{owner}=this;
     for(const c of cells){
       const o=owner[c];
@@ -155,7 +159,7 @@ export class World{
     p.land+=took.length;
     p.top=Math.max(p.top,percent(p.land));
     if(!took.length)return;
-    this.emit('land',p.id,loop?1:0,...runs(took));
+    this.emit('land',p.id,rain?2:loop?1:0,...runs(took));
     if(loop){
       const inside=new Set(took);
       for(const v of this.alive)if(v!==p&&inside.has(at(v.x,v.y))&&v.spared<=this.time)this.splat(v,p,'loop');
@@ -168,6 +172,8 @@ export class World{
     }
     for(const v of robbed)if(v.land<=0)this.splat(v,p,'land');
     for(const item of [...this.items.values()])if(owner[at(item.x,item.y)])this.settle(item);
+    // Nobody owns the ground under a volcano, until somebody does.
+    if(this.volcano&&owner[at(this.volcano.x,this.volcano.y)]===p.id)this.erupt(p);
   }
   // Back home: the tail turns into land, and so does everything it closed in.
   close(p){
@@ -254,6 +260,7 @@ export class World{
     // Two who cross at the same moment both go.
     for(const [v,p,trip] of cuts)if(v.out&&v.trip===trip)this.splat(v,p,'cut');
     this.reign();
+    this.rumble();
     for(const item of [...this.items.values()]){
       if(item.kind!==SLIME&&item.kind!==GOLD||item.hop>this.time)continue;
       item.hop=this.time+(item.kind===GOLD?16:32)+Math.floor(this.random()*30);
@@ -269,6 +276,71 @@ export class World{
       const kind=this.time/12%4;
       if(have[kind]<STOCK[kind]&&(kind!==GOLD||this.random()<.08))this.stock(kind);
     }
+  }
+  // --- The volcano ---
+  // Free ground, away from everybody, so that it takes a race to get there.
+  vent(){
+    let best=null,most=-Infinity;
+    for(let i=0;i<60;i++){
+      const [x,y]=this.spot(9).map(n=>Math.floor(n)+.5);
+      if(this.owner[at(x,y)])continue;
+      let score=16;
+      for(const p of this.players.values())score=Math.min(score,Math.hypot(p.x-x,p.y-y));
+      for(let dy=-8;dy<=8;dy+=2)for(let dx=-8;dx<=8;dx+=2)if(this.owner[at(x+dx,y+dy)])score-=.5;
+      if(score>most){most=score;best=[x,y];}
+    }
+    return best;
+  }
+  rumble(){
+    if(this.rain.length){
+      const due=this.rain.filter(b=>b.at<=this.time);
+      this.rain=this.rain.filter(b=>b.at>this.time);
+      for(const b of due)if(this.players.get(b.p.id)===b.p)this.drip(b);
+    }
+    const v=this.volcano;
+    if(!v){
+      if(this.time<this.volcanoAt)return;
+      const place=this.vent();
+      if(!place){this.volcanoAt=this.time+2*HZ;return;}
+      const [x,y]=place,up=this.time+VOLCANO.smoke;
+      this.volcano={x,y,up,until:up+VOLCANO.stay};
+      return this.emit('smoke',x,y,up,up+VOLCANO.stay);
+    }
+    if(this.time===v.up)this.emit('rise',v.x,v.y);
+    if(this.time>=v.until){this.calm();this.emit('burp',v.x,v.y);}
+  }
+  // Gone. The next one comes about a minute after this one did, but never right away.
+  calm(){
+    const born=this.volcano.up-VOLCANO.smoke;
+    this.volcano=null;
+    this.volcanoAt=Math.max(this.time+15*HZ,born+VOLCANO.every+Math.floor((this.random()-.5)*16*HZ));
+  }
+  // Slop flies everywhere, in turns near and far, and becomes land where it comes down.
+  erupt(p){
+    const {x,y}=this.volcano,blobs=[];
+    this.calm();
+    for(let i=0;i<VOLCANO.blobs;i++){
+      let to,far;
+      for(let n=0;n<30;n++){
+        const a=(i+this.random()+(n>3?this.random()*VOLCANO.blobs:0))/VOLCANO.blobs*2*Math.PI;
+        far=i%2?18+this.random()*20:7+this.random()*7;
+        to=[x+Math.cos(a)*far,y+Math.sin(a)*far];
+        if(Math.hypot(to[0]-MID,to[1]-MID)<RADIUS-4)break;
+      }
+      const wait=Math.round(22+far*.8+i*1.5),[bx,by,r]=[...to,2.6+this.random()].map(n=>Math.round(n*10)/10);
+      this.rain.push({p,x:bx,y:by,r,at:this.time+wait});
+      blobs.push(bx,by,r,wait);
+    }
+    this.emit('erupt',p.id,x,y,...blobs);
+  }
+  // A bite out of a rival's land at most: slop from the sky never finishes anybody off.
+  drip({p,x,y,r}){
+    const cells=this.disc(x,y,r),bite=new Map();
+    for(const c of cells)bite.set(this.owner[c],(bite.get(this.owner[c])||0)+1);
+    this.claim(p,cells.filter(c=>{
+      const v=this.players.get(this.owner[c]);
+      return !v||v===p||v.land-bite.get(v.id)>=CRUMB;
+    }),false,true);
   }
   // The King strolls past people's borders and tramples the tails in his way.
   reign(){

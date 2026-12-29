@@ -31,13 +31,14 @@ export class Arena{
     }
     return {t,you:s.blob?.id||0,n:w.time,land:[...lands].map(([id,list])=>[id,...list.slice(2)]),
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
-      items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),best:this.best()};
+      items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),v:this.volcano(),best:this.best()};
   }
   flags(p){
     const {world:w}=this;
     return (p.out?1:0)|(p.sauce>w.time?2:0)|(p.bubble>w.time?4:0)|(p.spared>w.time?8:0);
   }
   king(){const {king:k}=this.world;return k?[cent(k.x),cent(k.y),cent(k.dir)]:0;}
+  volcano(){const {volcano:v}=this.world;return v?[v.x,v.y,v.up,v.until]:0;}
   watch(s,t='watch'){
     // News from before this moment is in the scene already.
     this.flush();
