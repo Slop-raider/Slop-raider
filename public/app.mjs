@@ -1,4 +1,4 @@
-import {N,HZ,LAND,VOTE,KING,CRAB,COIN,SLIME,CHEST,GOLD,POWERS,at} from './world.mjs';
+import {N,HZ,LAND,VOTE,KING,CRAB,COIN,SLIME,CHEST,GOLD,POWERS,at,turnTo} from './world.mjs';
 import {Arena} from './arena.mjs';
 import {Island} from './link.mjs';
 import {View,TILT} from './view.mjs';
@@ -188,7 +188,7 @@ function begin(m){
   // That blob may be somebody else by now.
   const foe=island.players.get(ui.nemesis);
   if(!foe||foe.name!==ui.foeName)ui.nemesis=0;
-  Object.assign(ui,{mode:'play',waiting:false,color:m.you,eye:m.you,want:me.dir,peak:0,voted:false,loopedKing:false,counted:0,danger:0,earned:'',shared:false,first:false,loops:0,hintEnd:0,stick:null});
+  Object.assign(ui,{mode:'play',waiting:false,color:m.you,eye:m.you,want:me.dir,peak:0,voted:false,loopedKing:false,counted:0,danger:0,earned:'',shared:false,first:false,loops:0,hintEnd:0,stick:null,aim:null});
   acc=0;
   play.start();
   status.textContent='Playing';
@@ -245,6 +245,14 @@ function event(type,a,what){
       if(loop===3){
         const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+1.5;
         if(id===you||loud(x,y))view.flash(cells,COLORS[id]);
+        return;
+      }
+      // The puddle under somebody who fell out of the sky.
+      if(loop===5){
+        const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+.5;
+        if(id!==you&&!loud(x,y))return;
+        const n=view.flash(cells,COLORS[id]);
+        if(id===you){view.say(p.sx??p.x,(p.sy??p.y)+3,'+'+Math.max(.1,n/LAND*100).toFixed(1)+'%',COLORS[id].light,1.3);play.land(1);}
         return;
       }
       // What a ghost takes, a few steps at a time.
@@ -345,6 +353,48 @@ function event(type,a,what){
         notify('A HERMIT CRAB! LOOP IT FOR HOUSE ARMOR','#ff9ec2',3.5);
       }
       return;
+    case 'cannon':
+      if(ui.mode==='play'){play.snore(.5+.5*loud(a[0],a[1]));notify('A SLEEPING CANNON! LOOP IT AND FLY!','#d9b8ff',3.5);}
+      return;
+    case 'cannonbye':view.tuckIn(...a);return;
+    case 'gulp':{
+      const [id,x,y]=a,mine=id===you&&you,far=loud(x,y);
+      if(mine){
+        // They come along instead of diving into the land.
+        view.loadDucks(ui.t);homecoming=null;
+        ui.aim={own:false};
+        play.gulp();buzz(60);notify('GULP! HOLD ON TO YOUR HAT!',YELLOW,2.4);
+      }else if(ui.mode==='play'){play.gulp(far);notify(name(id)+' IS IN THE CANNON. LOOK UP!',COLORS[id]?.light||PAPER,3);}
+      if(far||mine)view.say(island.cannon.x,island.cannon.y,'GULP!',YELLOW,1.3);
+      return;
+    }
+    case 'boom':{
+      const {x,y}=island.cannon||{x:0,y:0},mine=a[0]===you&&you,far=loud(x,y);
+      if(far||mine){view.splash(x,y,'#fff8e6',26,1.3);view.splash(x,y,'#ff9626',16,1.5);view.say(x,y,'BOOM!',YELLOW,2);}
+      if(ui.mode!=='play')return;
+      play.boom(mine?1:.3+.7*far);view.shake=Math.max(view.shake,mine?1:.6*far);
+      if(mine)buzz([90,30,40]);
+      return;
+    }
+    case 'splot':{
+      const [id,x,y]=a,mine=id===you&&you,far=loud(x,y);
+      if(!far&&!mine)return;
+      view.splash(x,y,COLORS[id].main,54,1.7);view.splash(x,y,COLORS[id].light,20,1.3);
+      view.say(x,y-1,'SPLAT!',COLORS[id].light,2);
+      if(ui.mode!=='play')return;
+      play.splat(mine?1:far);play.bigSplash(mine?.8:.6*far);view.shake=Math.max(view.shake,mine?1:.6*far);
+      if(mine){buzz(120);notify('YOUR SECOND HOME! START LOOPS FROM HERE',COLORS[id].light,3.5);}
+      return;
+    }
+    case 'boing':{
+      const [id,x0,y0,x,y]=a,p=island.players.get(id),mine=id===you&&you,far=loud(x0,y0);
+      if(p)p.boing={x:x0,y:y0,t:0};
+      if(!far&&!mine)return;
+      view.say(x,y,'BOING!','#a8f0ff',1.3);
+      if(ui.mode==='play')play.boing(mine?1:far);
+      if(mine){buzz([30,30,60]);notify('BOING! YOU ARE STILL IN ONE PIECE','#a8f0ff',3);}
+      return;
+    }
     case 'crabbye':
       if(loud(a[0],a[1]))view.splash(a[0],a[1],'#f0dfb4',10,.6);
       return;
@@ -492,7 +542,7 @@ window.addEventListener('pointermove',e=>{
   const d=Math.hypot(dx,dy);
   // The middle of the stick comes along with the thumb.
   if(d>46){finger.x+=dx*(1-46/d);finger.y+=dy*(1-46/d);dx*=46/d;dy*=46/d;}
-  if(d>7)ui.want=Math.atan2(dy/TILT,dx);
+  if(d>7){ui.want=Math.atan2(dy/TILT,dx);if(ui.aim?.fresh)ui.aim.own=true;}
   ui.stick={x:finger.x,y:finger.y,dx,dy};
 });
 window.addEventListener('pointerdown',e=>{
@@ -502,6 +552,7 @@ window.addEventListener('pointerdown',e=>{
   if(ui.mode!=='play'||e.target?.dataset?.id)return;
   mouse=null;ui.keys=false;
   finger={id:e.pointerId,x:e.clientX,y:e.clientY};
+  if(ui.aim)ui.aim.fresh=true;
   ui.stick={x:e.clientX,y:e.clientY,dx:0,dy:0};
 });
 for(const type of ['pointerup','pointercancel'])window.addEventListener(type,e=>{if(finger?.id===e.pointerId){finger=null;ui.stick=null;}});
@@ -510,6 +561,7 @@ window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   if(ways[e.code]){
     e.preventDefault();
+    if(!held.has(e.code)&&ui.aim)ui.aim.own=true;
     held.add(e.code);ui.keys=true;
     return;
   }
@@ -544,8 +596,25 @@ function steer(){
     let x=0,y=0;
     for(const code of held){x+=ways[code][0];y+=ways[code][1];}
     if(x||y)ui.want=Math.atan2(y,x);
-  }else if(mouse)pointed(...mouse);
-  island.step(ui.want);
+  }else if(mouse){
+    // In the cannon the camera moves along with the aim, so there it counts from the middle of the screen.
+    if(ui.aim){if(Math.hypot(mouse[0]-ui.w/2,mouse[1]-ui.h/2)>10)ui.want=Math.atan2((mouse[1]-ui.h/2)/TILT,mouse[0]-ui.w/2);}
+    else pointed(...mouse);
+  }
+  island.step(ui.aim?aiming():ui.want);
+}
+// In the cannon: a direction as soon as I do something, or null, and then it finds a good spot by itself.
+function aiming(){
+  const {aim}=ui,shot=island.cannon?.shot;
+  // Land first, then steer on from the direction I flew in.
+  if(!shot||shot.id!==island.you||shot.landAt&&island.n>=shot.landAt){ui.aim=null;return ui.want;}
+  // Whatever I was doing until it had swallowed me doesn't count.
+  if(island.n<shot.aimAt){Object.assign(aim,{own:false,fresh:false,want:ui.want,mouse});return null;}
+  if(!aim.own){
+    if(!ui.keys&&mouse&&aim.mouse)aim.own=Math.hypot(mouse[0]-aim.mouse[0],mouse[1]-aim.mouse[1])>24;
+    else if(finger)aim.own=Math.abs(turnTo(aim.want,ui.want))>.35;
+  }
+  return aim.own?ui.want:null;
 }
 async function copy(words){
   try{await navigator.clipboard.writeText(words);return true;}catch{}
@@ -630,7 +699,7 @@ function place(){
 // The first game explains itself, one line at a time.
 let learnt=!!read(learntKey,false);
 function teach(me){
-  if(learnt){ui.hint='';return;}
+  if(learnt||ui.aim){ui.hint='';return;}
   const out=me.flags&1;
   if(ui.loops>=2){
     ui.hintEnd||=ui.t+6;

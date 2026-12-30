@@ -10,7 +10,7 @@ import {open} from '../tools/page.mjs';
 const dice=seed=>()=>{seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};
 function empty(seed=1){
   const news=[],w=new World({random:dice(seed),emit:(...e)=>news.push(e)});
-  w.items.clear();w.kingAt=w.volcanoAt=w.duckAt=Infinity;w.stock=()=>{};
+  w.items.clear();w.kingAt=w.volcanoAt=w.duckAt=w.cannonAt=Infinity;w.stock=()=>{};
   const add=(name,x,y,r=0,more={})=>{
     w.home=()=>[x,y];
     const p=w.enter({name,...more});
@@ -184,7 +184,7 @@ test('whoever comes back starts within reach of their own ghost',()=>{
 
 test('late viewers and slow lines see the same ghosts and hauntings, and which one is theirs',()=>{
   const arena=new Arena({random:dice(9)}),{world:w}=arena,island=new Island(()=>{}),ends=[];
-  w.volcanoAt=w.duckAt=w.kingAt=Infinity;
+  w.volcanoAt=w.duckAt=w.cannonAt=w.kingAt=Infinity;
   const hear=m=>{m=JSON.parse(JSON.stringify(m));if(m.t==='end')ends.push(m);else if(m.t)island.load(m);else if(m.a===undefined)island.apply(m);};
   const s={name:'ME',send:hear,all:hear};
   arena.join(s);
@@ -236,7 +236,7 @@ test('the page shows the hmpf, the boo, the countdown and the sheets, on a desk 
     let me=arena.people[0].blob;
     const foe=w.alive.find(p=>p!==me);
     for(const p of w.alive)if(p!==me&&p!==foe)w.splat(p,null,'left');
-    w.enter=()=>null;w.stock=()=>{};w.volcanoAt=w.duckAt=w.kingAt=Infinity;w.king=null;
+    w.enter=()=>null;w.stock=()=>{};w.volcanoAt=w.duckAt=w.cannonAt=w.kingAt=Infinity;w.king=null;
     foe.bot=false;w.items.clear();
     const said=async(n,each)=>{const words=new Set();await page.run(n,i=>{for(const s of page.words())words.add(s);return each?.(i);});return words;};
     // Someone else's ghost, right beside me.

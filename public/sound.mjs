@@ -139,6 +139,13 @@ export const play={
   squeak(far=1){if(far<.05)return;tone(1450,1960,.07,.08,'sine',.11*far);tone(1820,1300,.09,.16,'sine',.1*far);},
   shatter(far=1){if(far<.05)return;crunch(2400,.22,.38*far);crunch(1100,.28,.3*far,.03);tone(1760,1200,.08,.02,'triangle',.1*far);tone(2200,1600,.07,.06,'sine',.08*far);tone(240,640,.18,.05,'triangle',.16*far);},
   reclaim(far=1){if(far<.05)return;tone(520,880,.09,0,'sine',.12*far);tone(740,420,.14,.1,'triangle',.12*far);},
+  // The sleeping cannon: a snore, a gulp, BOOM, ducklings after it, and whoever stood in the way.
+  snore(far=1){if(far<.05)return;crunch(300,.5,.16*far);tone(92,66,.55,0,'sawtooth',.07*far);tone(880,1320,.3,.6,'sine',.05*far);},
+  gulp(far=1){if(far<.05)return;tone(420,95,.22,0,'sine',.3*far);tone(160,310,.12,.24,'triangle',.18*far);crunch(500,.08,.2*far,.2);},
+  tick(){tone(740,740,.05,0,'square',.035);},
+  boom(far=1){if(far<.05)return;crunch(520,.5,.62*far);crunch(140,.8,.6*far,.02);tone(160,32,.6,0,'triangle',.4*far);tone(420,1500,.7,.1,'sine',.06*far);},
+  popDuck(i=0){tone(300+i*40,980+i*70,.09,0,'sine',.16);crunch(1500,.05,.1);quack(600+i*45,.05,.07);},
+  boing(far=1){if(far<.05)return;for(let i=0;i<4;i++)tone(190+i*50,440+i*70,.1,i*.09,'triangle',.17*far*(1-i*.2));},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}
 };

@@ -1,16 +1,18 @@
 // The island and everybody on it.
-import {N,MID,RADIUS,KING,CRAB,GOLD,SLIME} from './world.mjs';
+import {N,MID,RADIUS,KING,CRAB,CANNON,GOLD,SLIME} from './world.mjs';
 import {Ground,TILT,THICK,shore} from './ground.mjs';
 import {turn} from './stamp.mjs';
 import {Parade,waddle,giantMum,webbedFoot,mumState} from './ducks.mjs';
 import {ghost,drift} from './ghosts.mjs';
 import {HOUSE_COLORS,house,hermitCrab,houseWearer,nakedCrab} from './crab.mjs';
 import {Preview} from './preview.mjs';
+import {cannon,flyer,aimArc,loft,Volley} from './cannon.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,disc,poly,slab,outline,blob,thing,coronet,star,text,setGlass,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
 import {play} from './sound.mjs';
 
 export {TILT};
 const sizeOf=item=>item.kind===2?1.05:item.kind===GOLD?1.15:.85;
+const clamp01=x=>Math.min(1,Math.max(0,x));
 const lit=new Uint8Array(N*N); // Scratch paper for the outline of new land.
 
 function ring(c,x,y,r,angle){
@@ -54,11 +56,13 @@ export class View{
   parade=new Parade();
   preview=new Preview();
   ground=new Ground();
+  volley=new Volley();
+  base=20;zoom=1; // k is these two together. The zoom is only for shots from the cannon.
   // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
   dust=1;seen=0;era=0;
-  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
-  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.volley=new Volley();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
   popHouse(to,kind,cx,cy,ex,ey){
     this.houseFly={to,kind,start:{x:cx,y:cy,z:.5},pos:{x:cx,y:cy,z:.5},age:0};
     this.crabRun.push({x0:cx,y0:cy,ex,ey,x:cx,y:cy,t:0,dur:Math.max(.55,Math.hypot(ex-cx,ey-cy)/CRAB.flee)});
@@ -77,6 +81,14 @@ export class View{
     const ex=x+Math.cos(a)*16,ey=y+Math.sin(a)*16;
     this.reclaims.push({id,kind,x,y,sx,sy,ex,ey,cx:sx,cy:sy,t:0});
     if(this.reclaims.length>3)this.reclaims.shift();
+  }
+  // The cannon goes back to sleep under the sand.
+  tuckIn(x,y){this.naps.push({x,y,t:0});if(this.naps.length>2)this.naps.shift();}
+  // The parade of the player jumps into the barrel instead of into the land.
+  loadDucks(t){
+    if(!this.parade.birds.length)return;
+    this.volley.load(this.parade.birds,t);
+    this.parade.birds=[];this.parade.trip=null;
   }
   footprint(x,y,dir,side,colorId){
     this.footprints.push({x,y,dir,side,colorId,t:0});
@@ -189,12 +201,20 @@ export class View{
     this.refresh(island);
     // Bigger land, wider view.
     const goal=Math.sqrt(ui.w*ui.h/1450)*(ui.mode==='play'||ui.mode==='over'?1:.86)/(1+Math.min(.45,island.percent(ui.eye)*.012));
-    this.k+=(goal-this.k)*Math.min(1,dt*3);
-    if(Math.abs(goal-this.k)<goal*.003)this.k=goal;
-    const who=ui.look;
-    if(who){const s=Math.min(1,dt*(ui.mode==='play'?14:2.5));this.x+=(who[0]-this.x)*s;this.y+=(who[1]-this.y)*s;}
+    this.base+=(goal-this.base)*Math.min(1,dt*3);
+    if(Math.abs(goal-this.base)<goal*.003)this.base=goal;
+    // Far enough away to see the cannon and the place where I come down, whichever way it points.
+    const gun=island.cannon,shot=gun?.shot,aloft=ui.mode==='play'&&island.players.get(island.you)?.aloft;
+    const small=Math.min(1,Math.min(ui.w/(CANNON.far+14),ui.h/(CANNON.far*TILT+24))/this.base),away=aloft&&aloft.phase!=='gulp'&&!(aloft.phase==='air'&&aloft.u>.72);
+    this.zoom+=((away?small:1)-this.zoom)*Math.min(1,dt*(away?6:4.5));
+    if(!away&&this.zoom>.985)this.zoom=1;
+    this.k=this.base*this.zoom;
+    let who=ui.look;
+    if(aloft&&shot&&(aloft.phase==='in'||aloft.phase==='air'&&aloft.u<.5))who=[(gun.x+shot.ax)/2,(gun.y+shot.ay)/2];
+    if(who){const s=Math.min(1,dt*(aloft?8:ui.mode==='play'?14:2.5));this.x+=(who[0]-this.x)*s;this.y+=(who[1]-this.y)*s;}
     this.shake=Math.max(0,this.shake-dt*2.4);
-    const {k}=this,jolt=this.calm?0:this.shake*this.shake*9,ox=Math.sin(t*71)*jolt,oy=Math.cos(t*83)*jolt;
+    // fine: how sharp the pictures are. The same during a shot, or it would need a new set at every step of the zoom.
+    const {k}=this,fine=this.base*ratio,jolt=this.calm?0:this.shake*this.shake*9,ox=Math.sin(t*71)*jolt,oy=Math.cos(t*83)*jolt;
     const X=this.x,Y=this.y;
     const ground=(dx=0,dy=0)=>c.setTransform(k*ratio,0,0,k*TILT*ratio,(ui.w/2+ox-(X-dx)*k)*ratio,(ui.h/2+oy-(Y-dy)*k*TILT)*ratio);
     const stand=(x,y,s=1,z=0)=>c.setTransform(k*s*ratio,0,0,k*s*ratio,(ui.w/2+ox+(x-X)*k)*ratio,(ui.h/2+oy+(y-Y)*k*TILT-z*k)*ratio);
@@ -208,7 +228,7 @@ export class View{
       ground();
       shore(c,Math.sin(t*1.3)*.35);
     }
-    this.ground.draw(c,this.lands,{x:X,y:Y,k,ratio,ox,oy,still:k===goal},canvas.width,canvas.height);
+    this.ground.draw(c,this.lands,{x:X,y:Y,k,ratio,ox,oy,still:k===goal,rough:this.zoom<1?this.base*small*ratio:0},canvas.width,canvas.height);
     const lift=THICK/TILT;
     // Where the server is by now, in ticks, but smooth.
     const now=island.show+3,mp=mumState(island.mum,now);
@@ -229,6 +249,7 @@ export class View{
         for(const g of island.ghosts.values())if(this.preview.catches(g.x,g.y))this.preview.drawRing(c,g.x,g.y,mineColor,t,this.calm,false);
         if(v&&this.preview.catches(v.x,v.y))this.preview.drawRing(c,v.x,v.y,mineColor,t,this.calm,true);
         if(d&&this.preview.catches(d.x,d.y))this.preview.drawRing(c,d.x,d.y,mineColor,t,this.calm,true);
+        if(gun&&!shot&&this.preview.catches(gun.x,gun.y))this.preview.drawRing(c,gun.x,gun.y,mineColor,t,this.calm,true);
         if(cr&&this.preview.catches(cr.sx,cr.sy))this.preview.drawRing(c,cr.sx,cr.sy,mineColor,t,this.calm,true);
         if(k&&this.preview.catches(k.sx,k.sy))this.preview.drawRing(c,k.sx,k.sy,mineColor,t,this.calm,true);
         for(const p of island.players.values())if(p.id!==island.you&&!(p.flags&8)&&seen(p.sx,p.sy,2)&&this.preview.catches(p.sx,p.sy)){
@@ -254,7 +275,7 @@ export class View{
       ground(0,-lift);
       c.translate(f.x,f.y);c.scale(pop,pop);
       c.globalAlpha=.88*fade;
-      webbedFoot(c,f.colorId,f.dir,f.side,k*ratio);
+      webbedFoot(c,f.colorId,f.dir,f.side,fine);
       c.globalAlpha=1;
     }
     this.footprints=this.footprints.filter(f=>f.t<9);
@@ -305,8 +326,8 @@ export class View{
     drift(island,now,dt);
     this.parade.sheet=false;
     for(const h of island.haunts.values())if(h.own&&me&&h.by===me.id)this.parade.sheet=true;
-    this.parade.follow(trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*k),mp);
-    this.parade.draw(c,stand,t,this.calm,k*ratio);
+    this.parade.follow(this.volley.busy?null:trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*this.base),mp);
+    this.parade.draw(c,stand,t,this.calm,fine);
     // Tails.
     for(const p of island.players.values()){
       const list=p===me?trail:island.tail(p);
@@ -318,6 +339,13 @@ export class View{
       if(p.flags&4){ground(0,-.1);c.strokeStyle='#ffffff';c.lineWidth=1.75;c.globalAlpha=.75;c.stroke(path);c.globalAlpha=1;}
       ground(0,-.1);c.strokeStyle=hot?'#ffffff':color.main;c.lineWidth=1.05;c.stroke(path);
       ground(-.04,-.32);c.strokeStyle=hot?'#ff4f79':color.light;c.lineWidth=.24;c.stroke(path);
+    }
+    // Where somebody is going to come down, and their shadow on the way there.
+    const pilot=shot&&island.players.get(shot.id),flying=pilot?.aloft;
+    if(flying&&flying.phase!=='gulp'&&now>=shot.aimAt){
+      const air=flying.phase==='air';
+      aimArc(c,{cannon:gun,x:shot.ax,y:shot.ay,t,color:COLORS[pilot.id],from:air?flying.u:0,strong:pilot.id===island.you,calm:this.calm},{ground,stand,X,Y,seen});
+      if(air&&seen(pilot.sx,pilot.sy,4)){const r=1.5+flying.u*1.6;ground();c.globalAlpha=.36;disc(c,pilot.sx,pilot.sy,r,r,INK);c.globalAlpha=1;}
     }
     // Everything that stands up, back to front.
     const up=[];
@@ -332,6 +360,9 @@ export class View{
     if(hill&&seen(hill.x,hill.y,8))up.push({x:hill.x,y:hill.y,hill});
     const lost=island.duck;
     if(lost&&seen(lost.x,lost.y,6))up.push({x:lost.x,y:lost.y,lost});
+    if(gun&&seen(gun.x,gun.y,7))up.push({x:gun.x,y:gun.y,gun});
+    for(const o of this.naps){o.t+=dt;if(o.t<1&&seen(o.x,o.y,6))up.push({x:o.x,y:o.y,nap:o});}
+    this.naps=this.naps.filter(o=>o.t<1);
     const cr=island.crab;
     if(cr&&seen(cr.sx,cr.sy,6))up.push({x:cr.sx,y:cr.sy,crab:cr});
     for(const r of this.crabRun){
@@ -384,7 +415,18 @@ export class View{
     for(const o of this.craters){o.t+=dt*1.4;if(o.t<1&&seen(o.x,o.y,5))up.push({x:o.x,y:o.y,crater:o});}
     this.craters=this.craters.filter(o=>o.t<1);
     const lead=ui.table[0];
-    for(const p of island.players.values())if(seen(p.sx,p.sy,2))up.push({x:p.sx,y:p.sy,p});
+    for(const p of island.players.values()){
+      if(p.aloft?.phase==='in'||p.aloft?.phase==='air')continue;
+      // Boing! In a bow from under the splash to where the server has put them.
+      const b=p.boing;
+      let x=p.sx,y=p.sy,z=0,spin=0;
+      if(b){
+        b.t+=dt*2;
+        if(b.t>=1||this.calm)p.boing=null;
+        else{x=b.x+(p.sx-b.x)*b.t;y=b.y+(p.sy-b.y)*b.t;z=4*b.t*(1-b.t)*4.5;spin=Math.sin(b.t*Math.PI)*.9*(p.sx<b.x?-1:1);}
+      }else if(p.aloft){z=4*p.aloft.u*(1-p.aloft.u)*2.5+p.aloft.u*3;}
+      if(seen(x,y,2))up.push({x,y,p,z,spin});
+    }
     up.sort((a,b)=>a.y-b.y);
     // The shadows of all the little things at once.
     ground();c.globalAlpha=.2;c.fillStyle=INK;c.beginPath();
@@ -394,7 +436,7 @@ export class View{
       if(o.i){
         const s=sizeOf(o.i),born=o.i.kind===0||o.i.kind===2?Math.min(1,.2+o.u*1.1):1;
         stand(o.x,o.y,s*born,o.z+(o.i.kind===0?Math.sin(t*3+o.i.id)*.08+.1:.1));
-        thing(c,o.i.kind,t+o.i.id,k*s*ratio);
+        thing(c,o.i.kind,t+o.i.id,fine*s);
       }else if(o.hill){
         // First only smoke and a trembling heap, then all of it.
         const wait=hill.up-now,out=Math.min(1,Math.max(0,-wait/12)),late=Math.max(0,1-(hill.until-now)/240);
@@ -403,7 +445,7 @@ export class View{
         ring(c,o.x,o.y,4.1,-t*.5);
         c.globalAlpha=.24;disc(c,o.x,o.y+.35,3.2,2.3,INK);c.globalAlpha=1;
         stand(o.x+tremble,o.y,2);
-        if(wait>0)heap(c,high);else volcano(c,{t:this.calm?0:t,rise,rage:this.calm?0:late,scale:2*k*ratio});
+        if(wait>0)heap(c,high);else volcano(c,{t:this.calm?0:t,rise,rage:this.calm?0:late,scale:2*fine});
         stand(o.x,o.y,2,1.5*2*rise);
         smoke(c,this.calm?t*.4:t,wait>0?9:5,wait>0?5:2.2);
       }else if(o.crater){
@@ -417,25 +459,50 @@ export class View{
         c.globalAlpha=.22;disc(c,o.x,o.y+.25,.9,.65,INK);c.globalAlpha=1;
         const peep=(t*1.2)%1<.26,face=Math.sin(t*1.5)>=0?1:-1,hop=this.calm?0:peep?Math.abs(Math.sin(t*16))*.35:0;
         stand(o.x,o.y,1,hop+.45);
-        waddle(c,{size:1.35,face,step:0,open:peep},k*1.35*ratio);
+        waddle(c,{size:1.35,face,step:0,open:peep},fine*1.35);
+      }else if(o.gun){
+        const S=1.75,age=(now-gun.at)/14,since=shot?.landAt?now-shot.fireAt:-1;
+        let rise=clamp01(age);
+        rise+=Math.sin(rise*Math.PI)*.25;
+        ground();
+        if(!shot)ring(c,o.x,o.y,3.5,-t*.55);
+        const out=since<0?1:1-clamp01((since-66)/22);
+        c.globalAlpha=.24*out;disc(c,o.x,o.y+.3,2.2,1.6,INK);c.globalAlpha=1;
+        const dir=shot?Math.atan2(shot.ay-gun.y,shot.ax-gun.x):0;
+        let pose={rise};
+        if(shot&&since<0){
+          const u=clamp01((now-shot.from)/(shot.aimAt-shot.from)),left=clamp01((shot.fireAt-now)/45);
+          const full=pilot&&flying?.phase==='in';
+          pose={mood:'wide',dir:now<shot.aimAt?null:dir,cap:Math.max(0,1-u*3),who:full?{color:COLORS[pilot.id],hat:pilot.hat}:null,
+            kick:this.calm?0:full?.5*Math.exp(-(now-shot.aimAt+4)*.25)*Math.cos((now-shot.aimAt)*.8)+(1-left)*.3:0,shake:full?.05*(1-left):0};
+        }else if(shot){
+          const calmly=since<48;
+          pose={mood:since<20?'wide':since<48?'burp':'sleep',dir:calmly?dir:null,cap:clamp01((since-50)/8),kick:this.calm?0:Math.exp(-since*.16)*Math.cos(since*.5),rise:out};
+          if(since>=22&&!shot.burped){shot.burped=true;this.puffs.push({x:o.x+Math.cos(dir)*2.6,y:o.y,t:0});if(ui.mode==='play')play.burp(.7*Math.max(0,1-Math.hypot(o.x-X,o.y-Y)/40));}
+        }
+        stand(o.x,o.y,S);
+        cannon(c,{t,scale:fine*S,calm:this.calm,...pose});
+      }else if(o.nap){
+        stand(o.x,o.y,1.75);
+        cannon(c,{t,scale:fine*1.75,calm:this.calm,rise:(1-o.nap.t)**2});
       }else if(o.crab){
         const cr=o.crab;
         ground();
         ring(c,o.x,o.y,2.85,-t*.65);
         c.globalAlpha=.24;disc(c,o.x,o.y+.28,1.35,1.05,INK);c.globalAlpha=1;
         stand(o.x,o.y,1.25,.08);
-        hermitCrab(c,{kind:cr.kind,dir:cr.sd,t,peek:cr.peek,scale:k*1.25*ratio,calm:this.calm});
+        hermitCrab(c,{kind:cr.kind,dir:cr.sd,t,peek:cr.peek,scale:fine*1.25,calm:this.calm});
       }else if(o.naked){
         const r=o.naked;
         ground();c.globalAlpha=.2;disc(c,o.x,o.y+.22,.9,.7,INK);c.globalAlpha=1;
         stand(o.x,o.y,1.05,.1);
-        nakedCrab(c,{face:r.ex>=r.x0?1:-1,t,scale:k*1.05*ratio,calm:this.calm});
+        nakedCrab(c,{face:r.ex>=r.x0?1:-1,t,scale:fine*1.05,calm:this.calm});
       }else if(o.reclaim){
         const r=o.reclaim,fade=r.t>1.05?Math.max(0,(1.37-r.t)/.32):1;
         ground();c.globalAlpha=.2*fade;disc(c,o.x,o.y+.25,1.2,.9,INK);c.globalAlpha=fade;
         stand(o.x,o.y,1.18,.08+(r.t>=.32&&r.t<.55?Math.sin((r.t-.32)/.23*Math.PI)*.9:0));
-        if(r.t<.32)nakedCrab(c,{face:r.x>=r.sx?1:-1,t,scale:k*1.18*ratio,calm:this.calm});
-        else hermitCrab(c,{kind:r.kind,dir:Math.atan2(r.ey-r.y,r.ex-r.x),t,peek:false,scale:k*1.18*ratio,calm:this.calm});
+        if(r.t<.32)nakedCrab(c,{face:r.x>=r.sx?1:-1,t,scale:fine*1.18,calm:this.calm});
+        else hermitCrab(c,{kind:r.kind,dir:Math.atan2(r.ey-r.y,r.ex-r.x),t,peek:false,scale:fine*1.18,calm:this.calm});
         c.globalAlpha=1;
       }else if(o.ghost){
         const g=o.ghost,own=g.id===island.mine,age=Math.min(1,(now-g.at)/12),fade=Math.min(1,Math.max(0,(g.until-now)/20));
@@ -445,20 +512,20 @@ export class View{
         c.globalAlpha=.2*fade;disc(c,o.x,o.y+.25,.95,.75,INK);
         stand(o.x,o.y,1.15*Math.max(.2,age),.75+(this.calm?0:Math.sin(t*2.6+g.id)*.18+(1-age)*1.5));
         c.globalAlpha=.3+.62*fade;
-        ghost(c,{color:g.seat,hat:g.hat,t:this.calm?0:t},k*1.15*ratio);
+        ghost(c,{color:g.seat,hat:g.hat,t:this.calm?0:t},fine*1.15);
         c.globalAlpha=1;
       }else if(o.haunt){
         const h=o.haunt,jab=this.calm||!h.there?0:Math.max(0,Math.sin(t*5.7+h.id))*.3;
         ground();c.globalAlpha=.18;disc(c,o.x,o.y+.25,.95,.75,INK);
         stand(o.x,o.y,1.15+jab*.4,.9+h.z+(this.calm?0:Math.sin(t*4+h.id)*.2)+jab);
         c.globalAlpha=.9;
-        ghost(c,{color:h.by,hat:h.hat,boo:true,t:this.calm?0:t},k*1.15*ratio);
+        ghost(c,{color:h.by,hat:h.hat,boo:true,t:this.calm?0:t},fine*1.15);
         c.globalAlpha=1;
       }else if(o.chick){
         ground();
         c.globalAlpha=.2;disc(c,o.x,o.y+.2,.75,.55,INK);c.globalAlpha=1;
         stand(o.x,o.y,1,o.chick.duckZ+.45);
-        waddle(c,{size:1.25,face:o.chick.face,step:this.calm?0:Math.sin(t*22),cheer:true},k*1.25*ratio);
+        waddle(c,{size:1.25,face:o.chick.face,step:this.calm?0:Math.sin(t*22),cheer:true},fine*1.25);
       }else if(o.mum){
         const mp=o.mum,diving=mp.sub==='plunge';
         const fade=diving?Math.max(0,1-Math.max(0,mp.plunge-.68)/.32):1;
@@ -466,7 +533,7 @@ export class View{
           ground();
           c.globalAlpha=.24*fade;disc(c,o.x,o.y+.5,3.7,2.7,INK);c.globalAlpha=fade;
           stand(o.x,o.y,1,3.2+(this.calm?0:mp.hop));
-          giantMum(c,{size:8.2,face:mp.face,pose:mp.pose,step:this.calm?0:mp.step,tilt:this.calm?0:mp.tilt,rider:mp.rider},k*ratio);
+          giantMum(c,{size:8.2,face:mp.face,pose:mp.pose,step:this.calm?0:mp.step,tilt:this.calm?0:mp.tilt,rider:mp.rider},fine);
           if(mp.sub==='wink'){
             const s=this.calm?.6:.5+.3*Math.sin(t*14);
             star(c,mp.face*2.4,-2.2,s);
@@ -481,7 +548,7 @@ export class View{
         c.globalAlpha=.22;disc(c,o.x,o.y+.3,KING.r*(dizzy?1.25:1.1),KING.r*.95,INK);c.globalAlpha=1;
         stand(o.x,o.y,KING.r*.92,dizzy?0:Math.abs(Math.sin(t*3.2))*.35);
         if(dizzy)c.scale(1.16,.84);
-        blob(c,{color:KINGLY,dir:king.sd,t:t*.6,go:dizzy?0:1,king:true,royal:!this.flight,dizzy,scale:k*KING.r*.92*ratio});
+        blob(c,{color:KINGLY,dir:king.sd,t:t*.6,go:dizzy?0:1,king:true,royal:!this.flight,dizzy,scale:fine*KING.r*.92});
         if(dizzy){
           for(let i=0;i<3;i++){
             const a=(this.calm?0:t*5)+i*2.094;
@@ -489,10 +556,12 @@ export class View{
           }
         }
       }else{
-        const {p}=o,color=COLORS[p.id],mine=p.id===island.you,home=!(p.flags&1);
+        const {p}=o,color=COLORS[p.id],home=!(p.flags&1);
         ground();c.globalAlpha=.24;disc(c,o.x,o.y+.25,1.35,1.25,INK);c.globalAlpha=1;
         const grow=1.22*Math.min(1,.3+(island.n-p.born)/12);
-        stand(o.x,o.y,grow,home?THICK:.12);
+        // Down the barrel head first.
+        stand(o.x,o.y,grow*(p.aloft?1-.45*p.aloft.u:1),(home?THICK:.12)+o.z);
+        if(o.spin)c.rotate(o.spin);
         // Hot Sauce burns behind the back, not in the face.
         if(p.flags&2)for(let i=0;i<3;i++){const u=(t*2.4+i/3)%1;c.globalAlpha=1-u;poly(c,i%2?'#ff9626':'#ff4f29',-.85+i*.85-.16,.1-u*.2,-.85+i*.85,-1.3-u*1.1,-.85+i*.85+.16,.1-u*.2);c.globalAlpha=1;}
         const royal=island.crown===p.id&&!this.flight;
@@ -512,8 +581,8 @@ export class View{
           const squash=.22*Math.sin(Math.PI*hLand/.32)**2;
           c.scale(1+squash,1-squash);
         }
-        if(wearing)houseWearer(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,kind:houseKind,wobble:!!(p.flags&64),scale:k*1.22*ratio,calm:this.calm});
-        else blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,mood:home?'':'brave',scale:k*1.22*ratio});
+        if(wearing)houseWearer(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,kind:houseKind,wobble:!!(p.flags&64),scale:fine*1.22,calm:this.calm});
+        else blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,mood:home?'':'brave',scale:fine*1.22});
         if(royal){
           if(!this.calm&&landed<.54){
             const u=landed/.54;
@@ -534,6 +603,26 @@ export class View{
         }
       }
     }
+    for(const o of this.puffs){
+      // A smoke ring, well done.
+      o.t+=dt*.7;
+      if(o.t>=1||!seen(o.x,o.y,6))continue;
+      stand(o.x,o.y,1,4.6+o.t*4);
+      const r=.5+o.t*1.7;
+      c.globalAlpha=(1-o.t)*.9;
+      for(const [ink,thick] of [[INK,.75],[PAPER,.48]]){c.strokeStyle=ink;c.lineWidth=thick*(1-o.t*.4);c.beginPath();c.ellipse(0,0,r,r*.45,0,0,2*Math.PI);c.stroke();}
+      c.globalAlpha=1;
+    }
+    this.puffs=this.puffs.filter(o=>o.t<1);
+    // High over everybody, and a bit closer to us.
+    if(flying?.phase==='air'){
+      const {u}=flying,z=loft(u,Math.hypot(shot.tx-gun.x,shot.ty-gun.y)),s=1.22*(1+.55*4*u*(1-u));
+      if(seen(pilot.sx,pilot.sy-z/TILT,4)){
+        stand(pilot.sx,pilot.sy,s,z);
+        flyer(c,{color:COLORS[pilot.id],hat:pilot.hat,dir:pilot.sd,t,royal:island.crown===pilot.id&&!this.flight,scale:fine*1.22,calm:this.calm});
+      }
+    }
+    this.volley.draw(c,stand,me,gun,now,t,dt,fine,this.calm,birds=>this.parade.dive(birds,t,me));
     // Slop from the volcano, and where it comes down.
     for(const b of this.lava){
       const u=(now-b.from)/(b.to-b.from);
@@ -576,7 +665,7 @@ export class View{
       const {pos,kind,spin=0}=this.houseFly;
       stand(pos.x,pos.y,1.22,pos.z);
       if(!this.calm)c.rotate(spin);
-      house(c,kind,k*1.22*ratio);
+      house(c,kind,fine*1.22);
     }
     if(this.flight&&!this.calm){
       const {start,pos,spin}=this.flight;
@@ -586,7 +675,7 @@ export class View{
         star(c,0,0,.4-i*.05);
       }
       stand(pos.x,pos.y,1.22,pos.z);
-      c.rotate(spin);coronet(c,0,ROYAL_SCALE,k*1.22*ratio);
+      c.rotate(spin);coronet(c,0,ROYAL_SCALE,fine*1.22);
     }
     // Names, "peep!" bubble, and words that float up.
     c.setTransform(ratio,0,0,ratio,ox*ratio,oy*ratio);
@@ -594,6 +683,7 @@ export class View{
       const bob=this.calm?0:Math.sin(t*4)*.2;
       this.bubble('peep!',lost.x,lost.y,2.45+bob,52);
     }
+    if(gun&&!shot&&seen(gun.x,gun.y,4))this.bubble('zzz',gun.x+1.4,gun.y,6.4+(this.calm?0:Math.sin(t*2.1)*.25),44);
     if(cr&&seen(cr.sx,cr.sy,4)){
       const bob=this.calm?0:Math.sin(t*4.5)*.18;
       this.bubble('knock knock',cr.sx,cr.sy,3.2+bob,96);
@@ -606,10 +696,14 @@ export class View{
     // Now and then, each at its own moment.
     for(const o of up)if(o.ghost&&(t*.45+o.ghost.id*.37)%1<.6)this.bubble('hmpf',o.x,o.y,o.ghost.hat?4.8:3.6,50);
       else if(o.haunt?.there&&(t*.9+o.haunt.id*.37)%1<.6)this.bubble('boo!',o.x,o.y,o.haunt.hat?5.4:4.1,48);
-    const size=Math.round(Math.max(10,Math.min(15,k*.62))*2)/2;
+    const size=Math.round(Math.max(10,Math.min(15,this.base*.62))*2)/2;
     for(const o of up)if(o.p&&o.p.id!==island.you){
       const [x,y]=this.put(o.x,o.y,-1.35);
-      text(c,o.p.name,x,y,size,o.p.id===ui.nemesis?'#ff9db1':PAPER,'center',3.5,0,1);
+      text(c,o.p.name,x,y,size,o.p.id===ui.nemesis?'#ff9db1':PAPER,'center',3.5,0,Math.max(.72,this.zoom));
+    }
+    if(flying?.phase==='air'&&pilot.id!==island.you){
+      const [x,y]=this.put(pilot.sx,pilot.sy,loft(flying.u,Math.hypot(shot.tx-gun.x,shot.ty-gun.y))-2);
+      text(c,pilot.name,x,y,size,PAPER,'center',3.5,0,1);
     }
     for(const w of this.words){
       w.t+=dt*.8;

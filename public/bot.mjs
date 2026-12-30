@@ -1,5 +1,5 @@
 // Computer blobs. They see the island like anybody else, and only steer.
-import {N,MID,RADIUS,SPEED,HZ,CHEST,COIN,at,isle,percent} from './world.mjs';
+import {N,MID,RADIUS,SPEED,HZ,CHEST,COIN,CANNON,at,isle,percent} from './world.mjs';
 
 const NAMES='GLOOP,MR DRIP,BLORB,SQUISH,OOZY,PUDDLE,SLIMON,GOOBER,SPLOTCH,JELLY JAN,MUCK,BLOBERT,DRIZZLE,GUNK,SOUPY,STICKY RIK,WOBBLES,SLURP,PLOP,GRAVY,CUSTARD,FONDUE,SIR OOZE,GLOBBY'.split(',');
 export function newBot(taken,random=Math.random){
@@ -30,7 +30,10 @@ function threat(w,p){
     if(Math.hypot(q.x-p.x,q.y-p.y)>45)return;
     for(let i=0;i<p.points.length;i+=3)most=Math.min(most,(Math.hypot(q.x-p.points[i][0],q.y-p.points[i][1])-1)*pace);
   };
-  for(const q of w.players.values())if(q!==p)see(q,1);
+  for(const q of w.players.values())if(q!==p&&!q.shot)see(q,1);
+  // Somebody is about to come down on it.
+  const n=w.cannon;
+  if(n?.landAt>w.time&&n.p!==p)for(let i=0;i<p.points.length;i+=3)if(Math.hypot(p.points[i][0]-n.tx,p.points[i][1]-n.ty)<CANNON.r+1)most=Math.min(most,2);
   if(w.king&&!(w.king.dizzy>w.time))see({x:w.king.x,y:w.king.y},1.6);
   // Dodge giant mum's path when her dotted line warns or she is stomping across.
   const m=w.mum;
@@ -44,9 +47,9 @@ function threat(w,p){
   return most;
 }
 const inside=c=>{const d=Math.hypot(c[0]-MID,c[1]-MID);return d>RADIUS-1?[MID+(c[0]-MID)/d*(RADIUS-1),MID+(c[1]-MID)/d*(RADIUS-1)]:c;};
-// Around the volcano, lost duckling or hermit crab. Bots wait a moment so people get a head start.
+// Around the volcano, lost duckling, hermit crab or sleeping cannon. Bots wait a moment so people get a head start.
 function rush(w,p,m){
-  const v=w.volcano&&w.volcano.up<=w.time?w.volcano:w.duck&&w.time-w.duck.born>3*HZ?w.duck:w.crab&&w.time-w.crab.born>3*HZ?w.crab:null;
+  const v=w.volcano&&w.volcano.up<=w.time?w.volcano:w.duck&&w.time-w.duck.born>3*HZ?w.duck:w.crab&&w.time-w.crab.born>3*HZ?w.crab:w.cannon&&!w.cannon.p&&w.time-w.cannon.born>3*HZ?w.cannon:null;
   if(!v||w.random()>.5||far(p,[v.x,v.y])>m.greed*2.5)return null;
   const a=Math.atan2(v.y-p.y,v.x-p.x),side=w.random()<.5?1:-1,r=v===w.crab?5:4.5;
   return [side,0,-side].map(s=>a+s*Math.PI/2).map(b=>inside([v.x+Math.cos(b)*r,v.y+Math.sin(b)*r]));
@@ -81,11 +84,12 @@ function plan(w,p,m){
   return best;
 }
 export function steer(w,p,m=p.mind){
+  if(p.shot)return null; // The cannon knows a good spot.
   if(m.next>w.time)return m.want??p.dir;
   m.next=w.time+4+Math.floor(w.random()*3);
   let goal;
   // Somebody else was faster.
-  if(m.rush&&m.rush!==w.volcano&&m.rush!==w.duck&&m.rush!==w.crab){m.rush=null;m.plan=null;}
+  if(m.rush&&m.rush!==w.volcano&&m.rush!==w.duck&&m.rush!==w.crab&&(m.rush!==w.cannon||w.cannon.p)){m.rush=null;m.plan=null;}
   if(p.out){
     const home=nearestHome(w,p),danger=threat(w,p);
     // Home before anybody gets to the tail, if it pays attention.
@@ -110,7 +114,7 @@ export function steer(w,p,m=p.mind){
   if(!goal){
     if(!p.out&&!m.plan){
       m.plan=rush(w,p,m);
-      m.rush=m.plan&&(w.volcano||w.duck||w.crab);
+      m.rush=m.plan&&(w.volcano||w.duck||w.crab||w.cannon);
       m.plan||=plan(w,p,m);
     }
     if(m.plan?.length&&far(p,m.plan[0])<1.6)m.plan.shift();

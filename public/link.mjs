@@ -1,5 +1,5 @@
 // What the browser knows about the island. It walks ahead with its own blob, without waiting for the server.
-import {N,HZ,LAND,stride,turnTo} from './world.mjs';
+import {N,HZ,LAND,CANNON,stride,turnTo} from './world.mjs';
 
 const LAG=4; // Ticks that others are shown late, so that they move smoothly.
 export class Island{
@@ -7,7 +7,7 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,cannon:null,held:false,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
     for(const [id,...list] of m.land)this.paint(id,list);
     for(const [id,name,bot,hat,x,y,dir,trip,flags,points] of m.p){
       const p=this.add(id,name,bot,hat);
@@ -23,6 +23,7 @@ export class Island{
     if(m.v)this.smoke(...m.v);
     if(m.d)this.lostDuck(...m.d);
     if(m.m)this.giantMum(...m.m);
+    if(m.b){this.sleeper(...m.b);this.cannon.at=-99;}
     this.mine=0; // The number of my own ghost.
     for(const [id,x,y,seat,hat,name,until,mine] of m.g||[]){if(mine)this.mine=id;this.ghost(id,x,y,seat,hat,name,until,-99);}
     for(const [id,by,to,from,start,until,own,x,y,hat] of m.h||[])this.haunt({x,y,hat},id,by,to,from,start,until,own);
@@ -30,6 +31,7 @@ export class Island{
     if(m.t!=='sync'){this.seq=0;this.pending=[];this.unsent=[];this.run={c:0,k:0};}
     const p=this.players.get(m.you);
     this.me=p?{x:p.x,y:p.y,dir:p.dir}:null;
+    this.held=!!p&&this.shooting(p.id);
     this.old=this.me&&{...this.me};this.path=[];this.off=[0,0];this.fast=0;
   }
   add(id,name,bot,hat){
@@ -66,6 +68,32 @@ export class Island{
     this.duck=null;
     this.mum={id,x0,y0,ex,ey,dir:dir/100,go,atBeach,until,dx,dy};
   }
+  // A cannon in the sand. With an id: who it has swallowed, and everything about the shot.
+  sleeper(x,y,until,id,...shot){
+    this.cannon={x,y,until,at:this.n,shot:null};
+    if(id)this.gulp(id,...shot);
+  }
+  gulp(id,x0,y0,from,aimAt,fireAt,tx,ty,landAt=0){
+    // Seen from here, whoever is swallowed may be a few steps further on. Hop in from there.
+    const p=this.players.get(id);
+    if(p?.sx!==undefined&&!landAt){x0=p.sx;y0=p.sy;}
+    if(this.cannon)this.cannon.shot={id,x0,y0,from,aimAt,fireAt,tx,ty,ax:tx,ay:ty,landAt};
+  }
+  // Is this blob in the cannon, or on its way through the air?
+  shooting(id){const s=this.cannon?.shot;return !!s&&s.id===id&&!(s.landAt&&this.n>=s.landAt);}
+  // Where it is at tick `now`, or null: with both feet on the ground.
+  aloft(id,now){
+    const {cannon:c}=this,s=c?.shot;
+    if(!s||s.id!==id)return null;
+    if(now<s.aimAt){
+      const u=Math.min(1,Math.max(0,(now-s.from)/(s.aimAt-s.from)*1.35));
+      return {x:s.x0+(c.x-s.x0)*u,y:s.y0+(c.y-s.y0)*u,u,phase:u<1?'gulp':'in'};
+    }
+    if(!s.landAt||now<s.fireAt)return {x:c.x,y:c.y,u:Math.min(1,(now-s.aimAt)/(s.fireAt-s.aimAt)),phase:'in'};
+    if(now>=s.landAt)return null;
+    const u=(now-s.fireAt)/(s.landAt-s.fireAt);
+    return {x:c.x+(s.tx-c.x)*u,y:c.y+(s.ty-c.y)*u,u,phase:'air'};
+  }
   ghost(id,x,y,seat,hat,name,until,at=this.n){this.ghosts.set(id,{id,x,y,seat,hat,name,until,at});}
   haunt({x,y,hat},id,by,to,from,start,until,own){this.haunts.set(id,{id,x,y,hat,by,to,from,start,until,own:!!own});}
   // The ghost that stays behind blob `id` the longest.
@@ -96,6 +124,9 @@ export class Island{
     this.royal(m.k);
     if(m.c!==undefined)this.hermit(m.c);
     if(this.mum&&this.n>this.mum.until+12)this.mum=null;
+    const shot=this.cannon?.shot;
+    if(shot&&m.b&&!shot.landAt)[shot.tx,shot.ty]=m.b;
+    if(shot&&this.n>shot.fireAt+CANNON.after+6)this.cannon=null;
     if(Math.abs(this.n-LAG-this.show)>10)this.show=this.n-LAG;
   }
   hear([type,...a]){
@@ -114,6 +145,8 @@ export class Island{
         this.land[id]=0;this.dirty.add(id);
         this.players.delete(id);
         this.houses.delete(id);
+        // Somebody else may get that seat soon.
+        if(this.cannon?.shot?.id===id)this.cannon.shot.id=0;
         break;
       }
       case 'item':this.items.set(id,{id,kind:b,x:c,y:d,fx:c,fy:d,at:this.n});break;
@@ -129,6 +162,10 @@ export class Island{
       case 'crabpop':this.crab=null;this.houses.set(a[0],{kind:a[1],until:a[6]});break;
       case 'shatter':this.houses.delete(a[0]);break;
       case 'reclaim':this.houses.delete(a[0]);break;
+      case 'cannon':this.sleeper(...a);break;
+      case 'cannonbye':this.cannon=null;break;
+      case 'gulp':this.gulp(...a);break;
+      case 'boom':if(this.cannon?.shot)Object.assign(this.cannon.shot,{tx:b,ty:c,landAt:d});break;
       case 'kingdizzy':if(this.king)this.king.dizzy=a[2];break;
       case 'ghost':this.ghost(...a);break;
       case 'pop':what=this.ghosts.get(id);this.ghosts.delete(id);break;
@@ -149,23 +186,24 @@ export class Island{
     if(!this.me)return;
     while(this.pending.length&&this.pending[0][0]<=m.a)this.pending.shift();
     const was=this.me;
-    this.fast=m.f;
+    this.fast=m.f;this.held=!!m.s;
     this.me={x:m.x,y:m.y,dir:m.d};
     this.path=[[m.x,m.y]];
-    for(const [,want] of this.pending){stride(this.me,want,this.fast);this.path.push([this.me.x,this.me.y]);}
+    // In the cannon and in the air no step counts.
+    if(!this.held)for(const [,want] of this.pending){stride(this.me,want??this.me.dir,this.fast);this.path.push([this.me.x,this.me.y]);}
     const dx=was.x-this.me.x,dy=was.y-this.me.y;
     this.old.x-=dx;this.old.y-=dy;
     // Glide over small differences. Big ones are a jump.
     if(Math.hypot(dx,dy)<5){this.off[0]+=dx;this.off[1]+=dy;}else this.off=[0,0];
   }
-  // One tick of my own walk.
+  // One tick of my own walk. null: hands off.
   step(want){
     if(!this.me)return;
-    const n=Math.round(turnTo(0,want)*100);
+    const n=want===null?null:Math.round(turnTo(0,want)*100);
     this.old={...this.me};
-    stride(this.me,n/100,this.fast);
+    if(!this.held)stride(this.me,n===null?this.me.dir:n/100,this.fast);
     this.path.push([this.me.x,this.me.y]);
-    this.pending.push([++this.seq,n/100]);
+    this.pending.push([++this.seq,n===null?null:n/100]);
     if(this.pending.length>300)this.pending.shift();
     if(!this.unsent.length)this.unsent=[this.seq];
     this.unsent.push(n);
@@ -176,7 +214,20 @@ export class Island{
   frame(dt,part=1){
     this.show+=dt*HZ;
     this.show+=(this.n-LAG+1-this.show)*Math.min(1,dt*1.5);
+    const shot=this.cannon?.shot;
+    if(shot){const s=Math.min(1,dt*14);shot.ax+=(shot.tx-shot.ax)*s;shot.ay+=(shot.ty-shot.ay)*s;}
     for(const p of [...this.players.values(),...(this.king?[this.king]:[]),...(this.crab?[this.crab]:[])]){
+      const up=p.id&&this.aloft(p.id,this.show+3);
+      if(up){
+        const {shot}=this.cannon;
+        Object.assign(p,{sx:up.x,sy:up.y,sd:Math.atan2(shot.ay-this.cannon.y,shot.ax-this.cannon.x),aloft:up});
+        continue;
+      }
+      if(p.aloft){
+        p.aloft=null;
+        // Down again. I have walked on already: catch up with myself.
+        if(p.id===this.you&&this.me&&Math.hypot(p.sx-this.me.x,p.sy-this.me.y)<5)this.off=[p.sx-this.me.x,p.sy-this.me.y];
+      }
       if(p.id===this.you&&this.me){
         p.sx=this.old.x+(this.me.x-this.old.x)*part+this.off[0];
         p.sy=this.old.y+(this.me.y-this.old.y)*part+this.off[1];

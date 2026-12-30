@@ -32,7 +32,7 @@ export class Arena{
     return {t,you:s.blob?.id||0,n:w.time,land:[...lands].map(([id,list])=>[id,...list.slice(2)]),
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
       items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),c:this.crab(),v:this.volcano(),
-      d:this.duck(),m:this.mum(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
+      d:this.duck(),m:this.mum(),b:this.cannon(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
       h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
   }
   flags(p){
@@ -43,6 +43,12 @@ export class Arena{
   crab(){const {crab:c}=this.world;return c?[cent(c.x),cent(c.y),cent(c.dir),c.kind,c.peekUntil>this.world.time?1:0,c.until]:0;}
   volcano(){const {volcano:v}=this.world;return v?[v.x,v.y,v.up,v.until]:0;}
   duck(){const {duck:d}=this.world;return d?[d.x,d.y,d.until]:0;}
+  cannon(){
+    const {cannon:c}=this.world;
+    return c?[c.x,c.y,c.until,...(c.p?[c.p.id,c.x0,c.y0,c.from,c.aimAt,c.fireAt,c.tx,c.ty,c.landAt]:[])]:0;
+  }
+  // Where the cannon is pointing, while it is.
+  target(){const {cannon:c,time}=this.world;return c?.p&&time<=c.fireAt?[c.tx,c.ty]:undefined;}
   mum(){
     const {mum:m}=this.world;
     return m?[m.id,Math.round(m.x0*10)/10,Math.round(m.y0*10)/10,Math.round(m.ex*10)/10,Math.round(m.ey*10)/10,
@@ -89,15 +95,15 @@ export class Arena{
     this.guests.delete(s);
     s.arena=null;
   }
-  // first: the number of the first step in the list. Every step is one direction, in hundredths.
+  // first: the number of the first step in the list. Every step is one direction, in hundredths, or null for hands off.
   input(s,list){
     if(!s.blob)return true;
     const [first,...wants]=list;
-    if(!Number.isInteger(first)||wants.length>120||!wants.every(n=>Number.isInteger(n)&&Math.abs(n)<=315))return false;
+    if(!Number.isInteger(first)||wants.length>120||!wants.every(n=>n===null||Number.isInteger(n)&&Math.abs(n)<=315))return false;
     // Steps for an earlier life.
     if(first!==s.heard+1)return true;
     s.heard+=wants.length;
-    for(const n of wants)s.queue.push(n/100);
+    for(const n of wants)s.queue.push(n===null?null:n/100);
     // Far too much is never walked: the sender's clock is wrong.
     if(s.queue.length>240)s.ack+=s.queue.splice(0,s.queue.length-240).length;
     return true;
@@ -106,6 +112,7 @@ export class Arena{
     const {world:w}=this,p=s.blob,{queue}=s,late=queue.length;
     if(!late){
       if(++s.quiet>AWAY){this.leave(s,'away');this.watch(s);return;}
+      if(p.shot)return;
       // Nobody at the wheel: carry on, then go home.
       if(s.quiet>10&&(p.out||s.quiet<20)){s.steps++;w.walk(p,s.quiet>20?homeward(w,p):p.dir);}
       return;
@@ -134,7 +141,7 @@ export class Arena{
     if(!this.guests.size){this.news=[];return;}
     const {world:w}=this,p=[];
     for(const b of w.players.values())p.push(b.id,cent(b.x),cent(b.y),cent(b.dir),b.trip,this.flags(b));
-    const all={n:w.time,p,k:this.king(),c:this.crab(),e:this.news};
+    const all={n:w.time,p,k:this.king(),c:this.crab(),b:this.target(),e:this.news};
     this.news=[];
     for(const s of this.guests){
       // A slow line skips a while and then sees everything afresh.
@@ -144,7 +151,7 @@ export class Arena{
         if(backlog<8000){s.behind=false;s.send(this.scene('sync',s));}
         continue;
       }
-      if(s.blob){const b=s.blob;s.send({a:s.ack,x:b.x,y:b.y,d:b.dir,f:b.sauce>w.time?1:0,c:b.coins,k:b.kills,o:b.out?1:0});}
+      if(s.blob){const b=s.blob;s.send({a:s.ack,x:b.x,y:b.y,d:b.dir,f:b.sauce>w.time?1:0,c:b.coins,k:b.kills,o:b.out?1:0,s:b.shot?1:0});}
       s.all(all);
     }
   }

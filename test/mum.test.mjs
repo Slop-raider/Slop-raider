@@ -11,7 +11,7 @@ import {open} from '../tools/page.mjs';
 const dice=seed=>()=>{seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};
 function empty(seed=1){
   const news=[],w=new World({random:dice(seed),emit:(...e)=>news.push(e)});
-  w.items.clear();w.kingAt=w.volcanoAt=w.duckAt=Infinity;w.stock=()=>{};
+  w.items.clear();w.kingAt=w.volcanoAt=w.duckAt=w.cannonAt=Infinity;w.stock=()=>{};
   const add=(name,x,y)=>{w.home=()=>[x,y];const p=w.enter({name});p.spared=0;return p;};
   const go=(p,...way)=>{for(const [x,y] of way)for(let i=0;i<400&&w.players.get(p.id)===p&&Math.hypot(x-p.x,y-p.y)>.5;i++){w.walk(p,Math.atan2(y-p.y,x-p.x));w.tick();}};
   const wait=n=>{for(let i=0;i<n;i++)w.tick();};
@@ -171,7 +171,7 @@ test('late viewers and slow lines sync lost duckling, giant mum, dizzy king, and
   const arena=new Arena({random:dice(9)}),{world:w}=arena,island=new Island(()=>{});
   const hear=text=>{const m=JSON.parse(text);if(m.t)island.load(m);else island.apply(m);};
   const s={send:m=>hear(JSON.stringify(m)),all:m=>hear(JSON.stringify(m))};
-  w.volcano=null;w.volcanoAt=Infinity;w.duckAt=0;
+  w.volcano=null;w.volcanoAt=w.cannonAt=Infinity;w.duckAt=0;
   arena.tick();
   assert.ok(w.duck);
   arena.watch(s);
@@ -219,7 +219,7 @@ test('the page shows peep bubble, stamped mum & footprints, saluting tail ducks,
     await page.join();
     const [arena]=page.hall.arenas,w=arena.world,me=arena.people[0].blob;
     for(const p of w.alive)if(p!==me)w.splat(p,null,'left');
-    w.enter=()=>null;w.stock=()=>{};w.volcano=null;w.volcanoAt=Infinity;w.duckAt=Infinity;
+    w.enter=()=>null;w.stock=()=>{};w.volcano=null;w.volcanoAt=w.cannonAt=Infinity;w.duckAt=Infinity;
     w.king=null;w.kingAt=Infinity;
     me.spared=1e9;
     // Place lost duckling right beside me so "peep!" bubble is visible on screen.

@@ -10,7 +10,7 @@ import {open} from '../tools/page.mjs';
 const dice=seed=>()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
 function setup(){
   const news=[],w=new World({random:dice(12),emit:(...e)=>news.push(e)});
-  w.stock=()=>{};w.items.clear();w.volcanoAt=Infinity;
+  w.stock=()=>{};w.items.clear();w.volcanoAt=w.cannonAt=Infinity;
   function add(name,x){
     w.home=()=>[x,75];
     const p=w.enter({name,hat:5});
@@ -114,7 +114,7 @@ async function pageWithHat(t,width,height){
   t.after(()=>page.close());
   const [arena]=page.hall.arenas,w=arena.world;
   for(const p of w.alive)w.splat(p,null,'left');
-  arena.bot=()=>{};w.home=()=>[75,75];w.stock=()=>{};w.volcanoAt=Infinity;
+  arena.bot=()=>{};w.home=()=>[75,75];w.stock=()=>{};w.volcanoAt=w.cannonAt=Infinity;
   for(const item of w.items.values())w.emit('loot',item.id,0,item.kind,'');
   w.items.clear();
   await page.join();

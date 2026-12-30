@@ -21,7 +21,8 @@ export class Ground{
     return r+3>x0&&l-2<x0+canvas.width/px&&b+3>y0&&t-2<y0+canvas.height/px/TILT;
   }
   // W,H: the screen in real pixels. ox,oy: how far it shakes. still: the zoom has come to rest.
-  draw(c,lands,{x,y,k,ratio,ox,oy,still},W,H){
+  // rough: during a shot from the cannon it is painted once, this many pixels to a cell, and then stretched.
+  draw(c,lands,{x,y,k,ratio,ox,oy,still,rough=0},W,H){
     const px=k*ratio,m=Math.round(Math.min(72*ratio,Math.min(W,H)*.2)),w=W+2*m,h=H+2*m;
     const vx=this.X===null?0:x-this.X,vy=this.X===null?0:y-this.Y;
     this.X=x;this.Y=y;
@@ -34,13 +35,13 @@ export class Ground{
     let to=null;
     if(!this.old&&this.canvas.width===w&&this.canvas.height===h){
       const [dx,dy,wide,high,s]=to=place();
-      if(s<.97||s>1.04||still&&s!==1||dx>0||dy>0||dx+wide<W||dy+high<H)to=null;
+      if(s<.97||s>(rough?4:1.04)||still&&s!==1||dx>0||dy>0||dx+wide<W||dy+high<H)to=null;
     }
     if(!to){
       // Leave more room on the side we are walking to.
       const lead=v=>Math.max(-m*.75,Math.min(m*.75,v*60));
-      this.px=px;
-      this.x0=x+(lead(vx*px)-w/2)/px;this.y0=y+(lead(vy*px*TILT)-h/2)/px/TILT;
+      const q=this.px=rough?Math.min(px,rough):px;
+      this.x0=x+(lead(vx*q)-w/2)/q;this.y0=y+(lead(vy*q*TILT)-h/2)/q/TILT;
       this.paint(lands,w,h);
       to=place();
     }

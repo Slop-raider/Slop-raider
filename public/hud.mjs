@@ -5,6 +5,7 @@ import {Plate,stamp} from './stamp.mjs';
 import {waddle,mumState} from './ducks.mjs';
 import {ghost,secondsLeft} from './ghosts.mjs';
 import {house} from './crab.mjs';
+import {cannonIcon} from './cannon.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
 export const DARES=[
@@ -265,6 +266,18 @@ export class Hud{
       if(!ui.view.calm){const u=ui.t*.9%1;c.globalAlpha=1-u;c.strokeStyle='#ff6fa3';c.lineWidth=2;c.beginPath();c.ellipse(X,Y,3+u*8,(3+u*8)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
       dot(cr.sx,cr.sy,small?3.2:4.2,'#ff6fa3');
     }
+    const gun=island.cannon,shot=gun?.shot;
+    if(gun&&!(shot?.landAt&&island.n>shot.landAt)){
+      const s=mr*.12,X=x0+(gun.x-MID)*k,Y=y0+(gun.y-MID)*k*.86;
+      if(!ui.view.calm&&!shot){const u=ui.t*.7%1;c.globalAlpha=1-u;c.strokeStyle='#a25bff';c.lineWidth=2;c.beginPath();c.ellipse(X,Y,3+u*9,(3+u*9)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
+      if(shot){
+        // The way there, as big as the puddle will be.
+        const tx=x0+(shot.ax-MID)*k,ty=y0+(shot.ay-MID)*k*.86,by=COLORS[shot.id]||COLORS[1];
+        c.strokeStyle=by.main;c.lineWidth=2;c.beginPath();c.moveTo(X,Y);c.quadraticCurveTo((X+tx)/2,Math.min(Y,ty)-mr*.3,tx,ty);c.stroke();
+        c.strokeStyle=PAPER;c.beginPath();c.ellipse(tx,ty,7.3*k,7.3*k*.86,0,0,2*Math.PI);c.stroke();
+      }
+      c.save();c.translate(X,Y+s*.8);c.scale(s,s);cannonIcon(c,s*ui.r);c.restore();
+    }
     // Ghosts to loop. My own one stands out.
     for(const g of island.ghosts.values()){
       const own=g.id===island.mine,s=(small?3:4)*(own?1.5:1),X=x0+(g.x-MID)*k,Y=y0+(g.y-MID)*k*.86;
@@ -299,13 +312,18 @@ export class Hud{
     if(target&&target!==me)this.arrow(target.sx,target.sy,wearer?COLORS[wearer.id].main:YELLOW,()=>coronet(c,.53,1.05,ui.r*(small?17:21)*.75));
     if(hill)this.arrow(hill.x,hill.y,'#ff9626',()=>{c.save();c.scale(.6,.6);c.translate(0,.75);ventIcon(c,ui.r*(small?17:21)*.45);c.restore();});
     if(lost)this.arrow(lost.x,lost.y,YELLOW,()=>waddle(c,{size:1.45,face:1,open:true},ui.r*(small?17:21)*1.08));
+    if(gun&&!shot)this.arrow(gun.x,gun.y,'#a25bff',()=>{c.save();c.scale(.46,.46);c.translate(-.3,1.35);cannonIcon(c,ui.r*(small?17:21)*.35);c.restore();});
     if(cr)this.arrow(cr.sx,cr.sy,'#ff6fa3',()=>{c.save();c.scale(.54,.54);c.translate(0,.85);house(c,cr.kind,ui.r*(small?17:21)*.4);c.restore();});
     const spirit=island.ghosts.get(island.mine);
     if(spirit)this.arrow(spirit.x,spirit.y,PAPER,()=>{c.save();c.scale(.75,.75);c.translate(0,.6);ghost(c,{color:spirit.seat},ui.r*(small?17:21)*.56);c.restore();});
     const foe=island.players.get(ui.nemesis);
     if(foe&&foe!==wearer)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
     const power=me.flags&2?['HOT SAUCE: RUN!','#ff9626']:me.flags&4?['BUBBLE: YOUR TAIL IS SAFE','#a8f0ff']:null;
-    if(power&&!ui.hint)text(c,power[0],w/2,h-(small?112:50),small?15:19,power[1],'center',6,w-40);
+    if(power&&!ui.hint&&!ui.aim)text(c,power[0],w/2,h-(small?112:50),small?15:19,power[1],'center',6,w-40);
+    if(ui.aim&&shot&&!shot.landAt&&island.n>=shot.aimAt){
+      const left=Math.max(1,Math.ceil((shot.fireAt-island.n)/HZ));
+      text(c,(ui.aim.own?'AIM! ':'STEER TO AIM! ')+left,w/2,h-(small?112:70),small?24:30,YELLOW,'center',7,w-40,1+(ui.view.calm?0:.05*Math.sin(ui.t*14)));
+    }
     if(ui.danger>0)text(c,'GO HOME!',w/2,h/2-(small?92:116),small?24:32,'#ff6f93','center',8,0,1+.06*Math.sin(ui.t*20));
     if(ui.hint){
       const y=h*(small?.76:.8),size=small?16:21;

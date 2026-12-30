@@ -11,7 +11,7 @@ import {open} from '../tools/page.mjs';
 const dice=seed=>()=>{seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};
 function empty(seed=1){
   const news=[],w=new World({random:dice(seed),emit:(...e)=>news.push(e)});
-  w.items.clear();w.kingAt=w.volcanoAt=w.duckAt=w.crabAt=Infinity;w.stock=()=>{};
+  w.items.clear();w.kingAt=w.volcanoAt=w.duckAt=w.crabAt=w.cannonAt=Infinity;w.stock=()=>{};
   const add=(name,x,y,r=0,more={})=>{
     w.home=()=>[x,y];
     const p=w.enter({name,...more});
@@ -52,7 +52,7 @@ test('hermit crab spawns about every 75s, one at a time, never with a volcano or
   assert.equal(w.crab,null);assert.equal(of('crabbye').length,1);
   assert.ok(w.crabAt>=born+CRAB.every-8*HZ&&w.crabAt<=born+CRAB.every+8*HZ);
   // Duckling blocks crab too.
-  w.duckAt=w.time;w.crabAt=w.time+2;
+  w.volcano=null;w.volcanoAt=Infinity;w.duckAt=w.time;w.crabAt=w.time+2;
   wait(5);
   assert.ok(w.duck);assert.equal(w.crab,null,'crab waits for duckling');
 });
@@ -178,7 +178,7 @@ test('bubble spares the house, King and Mum break it safely, and losing all land
 
 test('house lasts 40 seconds, wobbles in the last 5 seconds, then the crab reclaims it',()=>{
   const arena=new Arena({random:dice(6)}),{world:w}=arena;
-  w.volcanoAt=w.duckAt=w.crabAt=w.kingAt=Infinity;
+  w.volcanoAt=w.duckAt=w.crabAt=w.cannonAt=w.kingAt=Infinity;
   const p=w.alive[0];
   p.house=3;p.houseUntil=w.time+CRAB.wear;
   assert.equal((arena.flags(p)>>4)&3,3,'house kind in flags');
@@ -243,7 +243,7 @@ test('late viewers and slow lines sync wandering crab, peeking, wearing house, w
   const arena=new Arena({random:dice(12)}),{world:w}=arena,island=new Island(()=>{});
   const hear=text=>{const m=JSON.parse(text);if(m.t)island.load(m);else island.apply(m);};
   const s={send:m=>hear(JSON.stringify(m)),all:m=>hear(JSON.stringify(m))};
-  w.volcano=null;w.volcanoAt=w.duckAt=w.kingAt=Infinity;w.crabAt=0;
+  w.volcano=null;w.volcanoAt=w.duckAt=w.cannonAt=w.kingAt=Infinity;w.crabAt=0;
   arena.tick();
   assert.ok(w.crab);
   arena.watch(s);
@@ -278,7 +278,7 @@ test('the page renders knock knock, all 3 houses with hat on roof, naked pink cr
     const [arena]=page.hall.arenas,w=arena.world,me=arena.people[0].blob;
     const foe=w.alive.find(p=>p!==me);
     for(const p of w.alive)if(p!==me&&p!==foe)w.splat(p,null,'left');
-    w.enter=()=>null;w.stock=()=>{};w.volcano=null;w.volcanoAt=w.duckAt=w.crabAt=w.kingAt=Infinity;w.king=null;
+    w.enter=()=>null;w.stock=()=>{};w.volcano=null;w.volcanoAt=w.duckAt=w.crabAt=w.cannonAt=w.kingAt=Infinity;w.king=null;
     foe.bot=false;me.spared=0;foe.spared=0;
     const stampsBefore=stamps();
     // Test all three houses (teapot, boot, tiny castle): knock knock bubble, peeking, and wearing with hat on roof.

@@ -11,6 +11,10 @@ export const VOLCANO={smoke:5*HZ,stay:40*HZ,every:60*HZ,blobs:10};
 export const DUCK={every:90*HZ,stay:45*HZ,warn:1*HZ,walk:6*HZ,minSpeed:9,maxSpeed:18,stride:5,bodyR:3.6,dizzy:5*HZ,dive:54};
 // A nervous hermit crab shuffles around with a house on its back. Loop it to wear the house as armor.
 export const CRAB={every:75*HZ,stay:45*HZ,wear:40*HZ,wobble:5*HZ,bounty:5,pace:2.3,flee:7.5,peekFor:Math.round(2.4*HZ),houses:['','TEAPOT','BOOT','CASTLE']};
+// A cannon asleep in the sand. Loop it and it fires you across the island, where you land in a puddle of new land.
+// far: how far it shoots, near: the least on a small beach. r: the puddle, about 1% of the island.
+// every: with the wait for its turn that makes about 80 seconds.
+export const CANNON={every:68*HZ,stay:45*HZ,gulp:15,aim:2*HZ,far:46,near:24,turn:.14,r:7.3,after:3*HZ,dizzy:5*HZ};
 // Whoever is splatted leaves a grumpy ghost. It works for whoever loops it, and haunts the killer.
 export const GHOST={stay:20*HZ,most:3,haunt:8*HZ,revenge:12*HZ,burst:6,step:8};
 const CRUMB=12; // Cells that slop from the sky and ghosts always leave to a rival.
@@ -47,7 +51,7 @@ export function runs(cells){
 }
 
 export class World{
-  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;crab=null;crabAt=75*HZ;ghosts=[];haunts=[];
+  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;crab=null;crabAt=75*HZ;cannon=null;cannonAt=48*HZ;ghosts=[];haunts=[];
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   #seen=new Uint8Array(N*N);
@@ -101,6 +105,7 @@ export class World{
       if(this.duck)far=Math.min(far,Math.hypot(this.duck.x-x,this.duck.y-y)*2-20);
       if(this.mum)far=Math.min(far,Math.hypot(this.mum.x-x,this.mum.y-y)-10);
       if(this.crab)far=Math.min(far,Math.hypot(this.crab.x-x,this.crab.y-y)*2-20);
+      if(this.cannon)far=Math.min(far,Math.hypot(this.cannon.x-x,this.cannon.y-y)*2-20);
       for(const g of this.ghosts)far=Math.min(far,Math.hypot(g.x-x,g.y-y)*2);
       let taken=0;
       for(let dy=-6;dy<=6;dy+=2)for(let dx=-6;dx<=6;dx+=2)if(this.owner[at(x+dx,y+dy)])taken++;
@@ -115,7 +120,7 @@ export class World{
     if(id>SEATS)return null;
     const [x,y]=this.home(p);
     Object.assign(p,{id,x,y,dir:Math.atan2(MID-y,MID-x),out:false,trip:p.trip||0,cells:[],points:[],land:0,top:0,coins:0,kills:0,kings:0,loot:[0,0,0,0],
-      sauce:0,bubble:0,splash:false,house:0,houseUntil:0,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
+      sauce:0,bubble:0,splash:false,house:0,houseUntil:0,shot:false,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
     p.want=p.dir;
     this.players.set(id,p);
     this.emit('in',id,p.name,p.bot?1:0,p.hat||0);
@@ -157,6 +162,7 @@ export class World{
   safe(p){return p.spared>this.time||p.bubble>this.time;}
   // --- Land ---
   // Takes cells for p. With a loop, whoever is inside goes too. rain: it fell from the sky.
+  // Nobody can get at somebody in the cannon or in the air (shot), wherever their land goes.
   claim(p,cells,loop,rain=false){
     const took=[],robbed=new Set(),{owner}=this,free=this.ghosts.filter(g=>owner[at(g.x,g.y)]!==p.id);
     for(const c of cells){
@@ -183,7 +189,7 @@ export class World{
     if(caught.length)this.ghosts=this.ghosts.filter(g=>!caught.includes(g));
     if(loop){
       const inside=new Set(took);
-      for(const v of this.alive)if(v!==p&&inside.has(at(v.x,v.y))&&v.spared<=this.time){
+      for(const v of this.alive)if(v!==p&&!v.shot&&inside.has(at(v.x,v.y))&&v.spared<=this.time){
         if(v.house&&v.land>0)this.shatter(v,p);
         else this.splat(v,p,'loop');
       }
@@ -197,12 +203,14 @@ export class World{
       const {crab}=this;
       if(crab&&inside.has(at(crab.x,crab.y)))this.catchCrab(p);
     }
-    for(const v of robbed)if(v.land<=0)this.splat(v,p,'land');
+    for(const v of robbed)if(v.land<=0&&!v.shot)this.splat(v,p,'land');
     for(const item of [...this.items.values()])if(owner[at(item.x,item.y)])this.settle(item);
     // Nobody owns the ground under a volcano or lost duckling, until somebody does.
     if(this.volcano&&owner[at(this.volcano.x,this.volcano.y)]===p.id)this.erupt(p);
     if(this.duck&&owner[at(this.duck.x,this.duck.y)]===p.id)this.rescue(p);
     for(const g of caught)this.cheer(p,g);
+    const {cannon:n}=this;
+    if(n&&!n.p&&owner[at(n.x,n.y)]===p.id&&this.here(p))this.gulp(p);
   }
   // Back home: the tail turns into land, and so does everything it closed in.
   close(p){
@@ -239,7 +247,10 @@ export class World{
     this.claim(p,take.filter(c=>isle[c]),true);
   }
   // --- One tick ---
+  // want: a direction, or null for hands off the wheel.
   walk(p,want){
+    if(p.shot){if(this.cannon?.p===p)this.cannon.want=want;return;}
+    want??=p.dir;
     const x0=p.x,y0=p.y;
     p.want=want;
     stride(p,want,p.sauce>this.time);
@@ -258,8 +269,11 @@ export class World{
     while(cx!==ex||cy!==ey){
       if(cx!==ex)cx+=Math.sign(ex-cx);else cy+=Math.sign(ey-cy);
       visit();
+      // That loop went around the cannon.
+      if(p.shot)return;
     }
     if(!p.out)visit();
+    if(p.shot)return;
     const end=p.points.at(-1);
     if(p.out&&!(end&&Math.hypot(end[0]-p.x,end[1]-p.y)<.55))p.points.push([p.x,p.y]);
   }
@@ -282,7 +296,7 @@ export class World{
     this.time++;
     const cuts=[];
     for(const p of this.alive){
-      for(const v of this.touched(p.x,p.y,.95,p)){
+      if(!p.shot)for(const v of this.touched(p.x,p.y,.95,p)){
         if(!this.safe(v))cuts.push([v,p,v.trip]);
         else if(!(v.clang>this.time)){v.clang=this.time+15;this.emit('clang',v.id,p.id);}
       }
@@ -297,6 +311,7 @@ export class World{
     this.rumble();
     this.waddleMum();
     this.shuffleCrab();
+    this.snore();
     this.spook();
     for(const item of [...this.items.values()]){
       if(item.kind!==SLIME&&item.kind!==GOLD||item.hop>this.time)continue;
@@ -336,7 +351,7 @@ export class World{
     }
     const v=this.volcano;
     if(!v){
-      if(this.time<this.volcanoAt||this.duck||this.mum||this.crab)return;
+      if(this.time<this.volcanoAt||this.duck||this.mum||this.crab||this.cannon)return;
       const place=this.vent();
       if(!place){this.volcanoAt=this.time+2*HZ;return;}
       const [x,y]=place,up=this.time+VOLCANO.smoke;
@@ -351,8 +366,14 @@ export class World{
     const born=this.volcano.up-VOLCANO.smoke;
     this.volcano=null;
     this.volcanoAt=Math.max(this.time+15*HZ,born+VOLCANO.every+Math.floor((this.random()-.5)*16*HZ));
-    this.duckAt=Math.max(this.duckAt,this.time+4*HZ);
-    this.crabAt=Math.max(this.crabAt,this.time+4*HZ);
+    this.rest();
+  }
+  // Volcano, duckling, crab and cannon take turns. A moment of peace in between, then the cannon if it
+  // is due (it loses its turn most easily), or else whoever has waited longest.
+  rest(){
+    const free=this.time+3*HZ;
+    this.cannonAt=Math.max(this.cannonAt,free);
+    ['volcanoAt','duckAt','crabAt'].sort((a,b)=>this[a]-this[b]).forEach((due,i)=>{this[due]=Math.max(this[due],free+1+i);});
   }
   // Slop flies everywhere, in turns near and far, and becomes land where it comes down.
   erupt(p){
@@ -465,7 +486,7 @@ export class World{
   }
   waddleMum(){
     if(!this.duck&&!this.mum){
-      if(this.time<this.duckAt||this.volcano||this.rain.length||this.crab)return;
+      if(this.time<this.duckAt||this.volcano||this.rain.length||this.crab||this.cannon)return;
       const place=this.vent();
       if(!place){this.duckAt=this.time+2*HZ;return;}
       const [x,y]=place;
@@ -477,8 +498,7 @@ export class World{
         const {x,y,born}=this.duck;
         this.duck=null;
         this.nextDuck(born);
-        this.volcanoAt=Math.max(this.volcanoAt,this.time+4*HZ);
-        this.crabAt=Math.max(this.crabAt,this.time+4*HZ);
+        this.rest();
         this.emit('duckbye',x,y);
       }
       return;
@@ -487,8 +507,7 @@ export class World{
     if(this.time>=m.until){
       this.mum=null;
       this.nextDuck(m.born);
-      this.volcanoAt=Math.max(this.volcanoAt,this.time+4*HZ);
-      this.crabAt=Math.max(this.crabAt,this.time+4*HZ);
+      this.rest();
       return;
     }
     if(this.time<m.go)return;
@@ -575,8 +594,7 @@ export class World{
     this.crab=null;
     p.house=kind;p.houseUntil=this.time+CRAB.wear;
     this.nextCrab(born);
-    this.volcanoAt=Math.max(this.volcanoAt,this.time+4*HZ);
-    this.duckAt=Math.max(this.duckAt,this.time+4*HZ);
+    this.rest();
     const a=Math.hypot(x-MID,y-MID)>1?Math.atan2(y-MID,x-MID):this.random()*2*Math.PI;
     const ex=MID+Math.cos(a)*(RADIUS+2),ey=MID+Math.sin(a)*(RADIUS+2);
     this.emit('crabpop',p.id,kind,Math.round(x*10)/10,Math.round(y*10)/10,Math.round(ex*10)/10,Math.round(ey*10)/10,p.houseUntil);
@@ -591,7 +609,7 @@ export class World{
     }
     const c=this.crab;
     if(!c){
-      if(this.time<this.crabAt||this.volcano||this.rain.length||this.duck||this.mum||this.hasHouse())return;
+      if(this.time<this.crabAt||this.volcano||this.rain.length||this.duck||this.mum||this.cannon||this.hasHouse())return;
       const place=this.vent();
       if(!place){this.crabAt=this.time+2*HZ;return;}
       const [x,y]=place,kind=1+Math.floor(this.random()*3),dir=this.random()*2*Math.PI-Math.PI;
@@ -603,8 +621,7 @@ export class World{
       const {x,y,born}=c;
       this.crab=null;
       this.nextCrab(born);
-      this.volcanoAt=Math.max(this.volcanoAt,this.time+4*HZ);
-      this.duckAt=Math.max(this.duckAt,this.time+4*HZ);
+      this.rest();
       return this.emit('crabbye',Math.round(x*10)/10,Math.round(y*10)/10);
     }
     if(this.time<c.peekUntil)return;
@@ -623,6 +640,155 @@ export class World{
     c.x+=Math.cos(c.dir)*CRAB.pace/HZ;c.y+=Math.sin(c.dir)*CRAB.pace/HZ;
     const d=Math.hypot(c.x-MID,c.y-MID);
     if(d>RADIUS-4){c.x=MID+(c.x-MID)/d*(RADIUS-4);c.y=MID+(c.y-MID)/d*(RADIUS-4);c.goal=null;}
+  }
+  // --- The sleeping cannon ---
+  nextCannon(born){
+    this.cannonAt=Math.max(this.time+20*HZ,born+CANNON.every+Math.floor((this.random()-.5)*14*HZ));
+  }
+  snore(){
+    const c=this.cannon,n=this.time;
+    if(!c){
+      if(n<this.cannonAt||this.volcano||this.rain.length||this.duck||this.mum||this.crab)return;
+      const place=this.vent();
+      if(!place){this.cannonAt=n+2*HZ;return;}
+      const [x,y]=place;
+      this.cannon={x,y,born:n,until:n+CANNON.stay,p:null};
+      return this.emit('cannon',x,y,this.cannon.until);
+    }
+    if(!c.p){if(n>=c.until)this.tuckIn();return;}
+    const {p}=c,there=this.here(p);
+    // Whoever was in there has left the island.
+    if(!there&&n<c.fireAt)return this.tuckIn();
+    // Steps from before the gulp don't count.
+    if(n===c.aimAt)c.want=null;
+    if(n>=c.aimAt&&n<c.fireAt)this.aim(c);
+    if(n===c.fireAt){
+      c.landAt=n+Math.round(20+Math.hypot(c.tx-c.x,c.ty-c.y)*.55);
+      p.dir=Math.atan2(c.ty-c.y,c.tx-c.x);
+      this.emit('boom',p.id,c.tx,c.ty,c.landAt);
+    }
+    if(there&&n>c.fireAt&&n<=c.landAt){
+      // Over the heads of everybody.
+      const u=(n-c.fireAt)/(c.landAt-c.fireAt);
+      p.x=c.x+(c.tx-c.x)*u;p.y=c.y+(c.ty-c.y)*u;
+      if(n===c.landAt){p.x=c.tx;p.y=c.ty;this.touchdown(p,c);}
+    }
+    if(n>=c.doneAt){this.cannon=null;this.nextCannon(c.born);this.rest();}
+  }
+  // Back under the sand without a shot.
+  tuckIn(){
+    const {x,y,born}=this.cannon;
+    this.cannon=null;
+    this.nextCannon(born);this.rest();
+    this.emit('cannonbye',x,y);
+  }
+  // Where a shot in this direction comes down. Short of the beach, or null if that is too close by.
+  reach(x,y,dir){
+    const ux=Math.cos(dir),uy=Math.sin(dir),ox=x-MID,oy=y-MID,b=ox*ux+oy*uy,edge=RADIUS-9;
+    const d=Math.min(CANNON.far,-b+Math.sqrt(Math.max(0,b*b+edge*edge-ox*ox-oy*oy)));
+    return d<CANNON.near?null:[x+ux*d,y+uy*d].map(n=>Math.round(n*10)/10);
+  }
+  // The closest direction to `dir` that isn't out to sea.
+  bearing(c,dir){
+    for(let i=0;i<=64;i++)for(const s of i?[1,-1]:[1]){
+      const a=dir+s*i*.05;
+      if(this.reach(c.x,c.y,a))return turnTo(0,a);
+    }
+    return Math.atan2(MID-c.y,MID-c.x);
+  }
+  // Lots to win, far from what p has already.
+  goodSpot(c,p){
+    let best=0,most=-Infinity;
+    const from=this.random()*2*Math.PI;
+    for(let i=0;i<24;i++){
+      const a=from+i*Math.PI/12,to=this.reach(c.x,c.y,a);
+      if(!to)continue;
+      const [x,y]=to;
+      let score=0;
+      for(let dy=-14;dy<=14;dy+=2)for(let dx=-14;dx<=14;dx+=2){
+        const X=Math.floor(x+dx),Y=Math.floor(y+dy);
+        if(X<0||Y<0||X>=N||Y>=N)continue;
+        const v=this.players.get(this.owner[Y*N+X]),near=Math.hypot(dx,dy)<CANNON.r;
+        if(v===p)score-=1.5;
+        else if(near)score+=v?v.spared>this.time?-3:1.2:1;
+      }
+      for(const it of this.items.values())if(Math.hypot(it.x-x,it.y-y)<CANNON.r)score+=it.kind===CHEST?5:1;
+      if(this.king&&Math.hypot(this.king.x-x,this.king.y-y)<CANNON.r)score+=8;
+      if(score>most){most=score;best=a;}
+    }
+    return this.bearing(c,best);
+  }
+  point(c,dir){
+    // A turn past the sea jumps to the other side of it.
+    const to=this.reach(c.x,c.y,dir);
+    c.dir=turnTo(0,dir);
+    if(to)[c.tx,c.ty]=to;
+  }
+  aim(c){
+    const goal=c.want===null?c.auto:this.bearing(c,c.want),by=turnTo(c.dir,goal);
+    this.point(c,Math.abs(by)<=CANNON.turn?goal:c.dir+Math.sign(by)*CANNON.turn);
+  }
+  gulp(p){
+    const c=this.cannon,n=this.time,x=Math.round(p.x*10)/10,y=Math.round(p.y*10)/10;
+    this.unwind(p);
+    Object.assign(p,{shot:true,x:c.x,y:c.y});
+    Object.assign(c,{p,want:null,aimAt:n+CANNON.gulp,fireAt:n+CANNON.gulp+CANNON.aim,landAt:0,x0:x,y0:y,from:n});
+    c.doneAt=c.fireAt+CANNON.after;
+    c.auto=this.goodSpot(c,p);
+    this.point(c,c.auto);
+    this.emit('gulp',p.id,x,y,n,c.aimAt,c.fireAt,c.tx,c.ty);
+  }
+  // SPLAT: a puddle of land, and a boing for whoever stood there.
+  touchdown(p,{tx:x,ty:y}){
+    const {r}=CANNON;
+    p.shot=false;
+    if(p.mind)Object.assign(p.mind,{plan:null,rush:null,chase:null,next:0});
+    this.emit('splot',p.id,x,y);
+    // First those right under it, so that they don't lose more than their loop.
+    for(const v of this.alive)if(v!==p&&!v.shot&&v.spared<=this.time&&Math.hypot(v.x-x,v.y-y)<r)this.boing(v,x,y);
+    for(const v of this.touched(x,y,r,p)){
+      if(this.safe(v))continue;
+      if(v.house&&v.land>0)this.shatter(v,p);
+      else this.splat(v,p,'cut');
+    }
+    // Next to the puddle, or its new owner couldn't loop him.
+    const {king}=this;
+    if(king&&Math.hypot(king.x-x,king.y-y)<r+KING.r*.5){
+      [king.x,king.y]=this.aside(king,x,y,r+KING.r+.5,RADIUS-4);
+      king.dizzy=this.time+CANNON.dizzy;
+      this.emit('kingdizzy',king.x,king.y,king.dizzy);
+    }
+    // Never a newcomer's patch, or anybody's last bit. What is left to them is at the rim.
+    const left=new Map(),take=[],far=c=>Math.hypot(c%N+.5-x,Math.floor(c/N)+.5-y);
+    for(const c of this.disc(x,y,r).sort((a,b)=>far(a)-far(b))){
+      const v=this.players.get(this.owner[c]);
+      if(v&&v!==p){
+        const rest=left.get(v)??v.land;
+        if(v.spared>this.time||rest<=CRUMB)continue;
+        left.set(v,rest-1);
+      }
+      take.push(c);
+    }
+    this.claim(p,take,false,5);
+    // All they had was taken while they were in the air, and there was nothing to be had here.
+    if(this.here(p)&&p.land<=0)this.splat(p,null,'land');
+  }
+  // The nearest place on the island at `d` from x,y, straight away from it if there is room.
+  aside(v,x,y,d,edge){
+    const a=Math.atan2(v.y-y,v.x-x);
+    for(let i=0;i<=32;i++)for(const s of [1,-1]){
+      const X=x+Math.cos(a+s*i*.1)*d,Y=y+Math.sin(a+s*i*.1)*d;
+      if(Math.hypot(X-MID,Y-MID)<edge)return [X,Y].map(n=>Math.round(n*10)/10);
+    }
+    return [v.x,v.y];
+  }
+  boing(v,x,y){
+    const from=[v.x,v.y].map(n=>Math.round(n*10)/10);
+    this.unwind(v);
+    v.trip++;
+    [v.x,v.y]=this.aside(v,x,y,CANNON.r+2.5,RADIUS-1);
+    if(v.mind)Object.assign(v.mind,{plan:null,rush:null,chase:null,next:0});
+    this.emit('boing',v.id,...from,v.x,v.y);
   }
   // --- Ghosts ---
   // Where p was splatted. killer: whom it is cross with, if there is anybody left to haunt.
@@ -663,7 +829,7 @@ export class World{
       if(this.here(p)&&this.here(v)&&this.time<=h.until){
         if(wait>0)continue;
         // Only at home, and never from somebody who has just arrived.
-        if(!v.out&&v.spared<=this.time)for(const c of this.disc(v.x,v.y,1))if(this.owner[c]===v.id)h.steps.add(c);
+        if(!v.out&&!v.shot&&v.spared<=this.time)for(const c of this.disc(v.x,v.y,1))if(this.owner[c]===v.id)h.steps.add(c);
         // A few steps at a time: whenever land changes hands, every browser has to paint it.
         if(wait%GHOST.step===0||this.time===h.until)this.haunt(h);
         if(this.time<h.until)continue;
