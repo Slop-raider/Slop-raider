@@ -2,7 +2,9 @@
 
 A live land grab for everybody on the site at once. Leave your patch, drag a tail around something and come home: everything inside the loop is yours. Land, coins, slimes, chests, rivals and the Slop King. If anybody touches your tail while you are out, you are splatted.
 
-## Rules worth keeping
+This describes the game as it is now. Anything in it can change.
+
+## How it works now
 
 - One control (a direction) and one idea (the loop).
 - Play starts at once: one island that never stops, with bots up to 12 blobs. Bots are always marked as such and leave when people come. At most 18 people share an island, then a second one opens.
@@ -40,7 +42,7 @@ Own 5% of the island → Vote. Loop the Slop King → Idea. Both count only on t
 ## Fast on a phone
 
 - What looks the same in the next frame is a picture, not paths. `ground.mjs` keeps the sand and all land as one picture a bit bigger than the screen, painted again about three times a second. `stamp.mjs` keeps words, coins, slimes, chests, ducks and the crown (`stamp`), and buttons, the table and the map (`Plate`). Only blobs, tails and effects are drawn afresh.
-- Never put something that changes every frame in a key: that paints a new picture each time. Words that swell or move use `grow` in `text()`.
+- Something that changes every frame in a key paints a new picture each time. Words that swell or move use `grow` in `text()`.
 - During a shot the camera moves back. The pictures keep the size they have in normal play (`fine` in `view.mjs`) and the ground is stretched from one rough picture, or every step of the zoom would paint a whole new set.
 - `pace.mjs` takes away pixels and flying drops when frames are slow, gives them back later, and leaves a phone alone if fewer pixels don't help (battery savers allow 30 frames). Phones draw at most 60 frames a second.
 - On a 390x844 phone a frame of play went from about 490 paints and 16,600 pieces of path to about 180 and 150. `test/speed.test.mjs` guards that. These are counts from the pretend browser: nobody has timed it on a real phone yet.
@@ -52,4 +54,4 @@ Own 5% of the island → Vote. Loop the Slop King → Idea. Both count only on t
 - `tools/page.mjs` runs the real app without a browser, and `tools/paint.py` paints what it drew with Cairo.
 - On an island of bots a volcano is mostly looped 5 to 20 seconds after it rises, and hardly ever left to burp.
 - On an island of bots there are two ghosts at any time, half of them get looped, and a haunting mostly takes 0.1 to 0.3% of the island.
-- Bots reach 5% after 47 s (median) and live for 36 s. They are not people: watch real first games before making anything harder.
+- Bots reach 5% after 47 s (median) and live for 36 s. They are not people.
