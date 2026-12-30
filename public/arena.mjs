@@ -8,10 +8,11 @@ const EVERY=2,AWAY=25*HZ;
 const cent=n=>Math.round(n*100);
 
 export class Arena{
-  constructor({random=Math.random,report=()=>{},onend=()=>{},best=()=>[],warm=0}={}){
-    Object.assign(this,{random,report,onend,best,guests:new Set(),news:[],errors:0,clock:0});
-    this.world=new World({random,emit:(...e)=>this.news.push(e)});
+  constructor({random=Math.random,report=()=>{},onend=()=>{},best=()=>[],warm=0,sea=null}={}){
+    Object.assign(this,{random,report,onend,best,sea,guests:new Set(),news:[],errors:0,clock:0});
+    this.world=new World({random,sea,emit:(...e)=>this.news.push(e)});
     this.world.onsplat=p=>p.guest&&this.over(p.guest);
+    this.world.onletter=(p,note)=>p.guest?.send(sea.open(p.guest,note));
     for(let i=0;i<FILL;i++)this.bot();
     // It has been going on for a while already.
     for(let i=0;i<warm;i++)this.step();
@@ -33,11 +34,11 @@ export class Arena{
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
       items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),c:this.crab(),r:this.raccoon(),v:this.volcano(),
       artist:this.artist(),ball:this.ball(),signature:w.signature,d:this.duck(),m:this.mum(),b:this.cannon(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
-      h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),night:this.night(),flies:[...w.flies.values()].map(f=>[f.id,f.x,f.y,f.a]),crown:w.crown?.id||0,kingAt:w.kingAt,ties:[...w.ties].map(k=>w.ribbon(k)),shapes:w.shapes.map(s=>[s.id,s.idx,s.cx,s.cy,s.r,s.ang,s.mirror,s.score,s.runner,s.first,s.firstName,s.born,s.until]),firsts:[...w.firsts].map(([idx,f])=>[idx,f.name]),best:this.best()};
+      h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),night:this.night(),flies:[...w.flies.values()].map(f=>[f.id,f.x,f.y,f.a]),crown:w.crown?.id||0,kingAt:w.kingAt,ties:[...w.ties].map(k=>w.ribbon(k)),shapes:w.shapes.map(s=>[s.id,s.idx,s.cx,s.cy,s.r,s.ang,s.mirror,s.score,s.runner,s.first,s.firstName,s.born,s.until]),firsts:[...w.firsts].map(([idx,f])=>[idx,f.name]),best:this.best(),o:[...w.bottles.values()].map(b=>[b.id,b.x,b.y,b.at,b.until])};
   }
   flags(p){
     const {world:w}=this;
-    return (p.out?1:0)|(p.sauce>w.time?2:0)|(p.bubble>w.time?4:0)|(p.spared>w.time?8:0)|((p.house&3)<<4)|(p.house&&p.houseUntil-w.time<=CRAB.wobble?64:0)|(Math.min(31,p.flies||0)<<7);
+    return (p.out?1:0)|(p.sauce>w.time?2:0)|(p.bubble>w.time?4:0)|(p.spared>w.time?8:0)|((p.house&3)<<4)|(p.house&&p.houseUntil-w.time<=CRAB.wobble?64:0)|(Math.min(31,p.flies||0)<<7)|(p.bottle?4096:0);
   }
   night(){const {night:nt}=this.world;return nt?[nt.dusk,nt.dark,nt.dawn,nt.end]:0;}
   king(){const {king:k}=this.world;return k?[cent(k.x),cent(k.y),cent(k.dir),k.dizzy>this.world.time?k.dizzy:0]:0;}
@@ -89,6 +90,7 @@ export class Arena{
     }
     const p=w.enter({name:s.name,hat,guest:s});
     if(!p)return false;
+    s.pen=null;
     Object.assign(s,{blob:p,queue:[],ack:0,heard:0,quiet:0,steps:0,since:w.time,told:0});
     this.watch(s,'start');
     this.report(s,0,0);
@@ -106,7 +108,9 @@ export class Arena{
     const end={t:'end',how:p.end.how,by:p.end.by?.name,id:p.end.by?.id,bot:!!p.end.by?.bot,crowned:p.end.crowned,ghost:p.end.ghost||0,
       top:Math.round(p.top*10)/10,coins:p.coins,kills:p.kills,kings:p.kings,loot:p.loot,secs:Math.round((w.time-p.born)/HZ)};
     this.onend(s,end);
-    s.send({...end,best:this.best()});
+    // An empty bottle, with a drawing on it. Good for one message.
+    s.pen=this.sea&&p.end.how!=='left'?{c:p.id,d:p.best?.d||null}:null;
+    s.send({...end,best:this.best(),...(s.pen&&{pen:s.pen})});
   }
   leave(s,how='left'){
     const p=s.blob;

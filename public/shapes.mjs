@@ -423,6 +423,8 @@ export function matchCells(cells,N){
   return matchNormalized(norm);
 }
 
+// Which potato is the better drawing. The server and the game-over card agree on it.
+export const POTATO_RANK={regret:24,angry:22,mega:20,long:18,classic:14};
 // Geometric potato classifier for loops that look like nothing in particular.
 export function classifyPotato(norm,cellCount=60,seed=0){
   let sxx=0,syy=0,sxy=0,jagged=0,asym=0;

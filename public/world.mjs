@@ -1,5 +1,5 @@
 // The rules of the island. One idea: what your loop goes around is yours.
-import {matchCells,SHAPE_MIN_CELLS,SHAPE_STAY} from './shapes.mjs';
+import {extractContour,normalizeContour,matchNormalized,classifyPotato,POTATO_RANK,SHAPE_MIN_CELLS,SHAPE_STAY} from './shapes.mjs';
 export const N=150,MID=N/2,RADIUS=72,HZ=30,SPEED=9,TURN=8.5,SEATS=24;
 export const VOTE=5; // Percent of the island that earns a vote.
 export const COIN=0,SLIME=1,CHEST=2,GOLD=3;
@@ -31,6 +31,9 @@ export const NIGHT={first:120*HZ,every:240*HZ,sunset:5*HZ,dark:45*HZ,dawn:3*HZ,c
 // Two who meet nose to nose while both are out tie their tails together. reach: how close, tail: cells each has to have behind them,
 // face, across: how straight at each other they have to be walking. truce: they leave each other alone for a while afterwards.
 export const KNOT={reach:3.2,tail:10,face:1.2,across:-.3,worth:10,truce:3*HZ};
+// A message in a bottle rolls onto the beach for people, never for bots. roll: how long it takes to roll in, reach: how close to pick it up,
+// near, far: how far from the feet of somebody it comes to rest, peril: a rival this close to a tail means not now, home: how long at home until the cork pops.
+export const BOTTLE={first:14*HZ,every:50*HZ,stay:45*HZ,most:2,roll:Math.round(1.4*HZ),reach:1.9,near:7,far:16,peril:9,settle:7*HZ,home:4};
 const CRUMB=12; // Cells that slop from the sky and ghosts always leave to a rival.
 const STOCK=[46,16,8,1],SPARED=5*HZ;
 
@@ -100,11 +103,12 @@ export class World{
   night=null;nightAt=NIGHT.first;flies=new Map();rockets=[];
   shapes=[];firsts=new Map();shapeDay=Math.floor(Date.now()/864e5);
   owner=new Uint8Array(N*N);
+  bottles=new Map();bottleAt=BOTTLE.first;sea=null; // sea: where the messages come from. Without one no bottle ever washes up.
   trail=new Uint32Array(N*N); // One bit for each seat.
   ties=new Set(); // Every knot between two tails.
   #seen=new Uint8Array(N*N);
-  constructor({random=Math.random,emit=()=>{}}={}){
-    this.random=random;this.emit=emit;
+  constructor({random=Math.random,emit=()=>{},sea=null}={}){
+    this.random=random;this.emit=emit;this.sea=sea;
     for(let kind=0;kind<3;kind++)for(let i=0;i<STOCK[kind];i++)this.stock(kind);
   }
   get alive(){return [...this.players.values()];}
@@ -174,7 +178,7 @@ export class World{
     if(id>SEATS)return null;
     const [x,y]=this.home(p);
     Object.assign(p,{id,x,y,dir:Math.atan2(MID-y,MID-x),out:false,trip:p.trip||0,cells:[],points:[],land:0,top:0,coins:0,kills:0,kings:0,loot:[0,0,0,0],
-      sauce:0,bubble:0,splash:false,house:0,houseUntil:0,shot:false,flies:0,knot:null,friend:null,truce:0,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
+      bottle:null,home:0,best:null,sauce:0,bubble:0,splash:false,house:0,houseUntil:0,shot:false,flies:0,knot:null,friend:null,truce:0,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
     p.want=p.dir;
     this.players.set(id,p);
     this.emit('in',id,p.name,p.bot?1:0,p.hat||0);
@@ -207,6 +211,7 @@ export class World{
     }
     p.end={how,by:killer,crowned,ghost:how==='left'?0:this.linger(p,how==='mum'?null:killer)};
     if(p.flies>0)this.scatterFlies(p,how);
+    if(p.bottle)this.dropBottle(p);
     if(how!=='left')for(let i=0,n=Math.min(12,3+Math.floor(share/2));i<n;i++){
       const a=this.random()*2*Math.PI,d=1+this.random()*4;
       this.put(COIN,p.x+Math.cos(a)*d,p.y+Math.sin(a)*d);
@@ -296,7 +301,14 @@ export class World{
   // Compare a decent-sized closed loop with the 40 silhouettes. Purely cosmetic: no coins, no extra land.
   judgeShape(p,took){
     if(p.shapedAt&&this.time-p.shapedAt<15)return;
-    const m=matchCells(took,N);
+    const ext=extractContour(took,N);
+    if(!ext)return;
+    const norm=normalizeContour(ext.poly,2),m=matchNormalized(norm);
+    // The best drawing of this life goes along in a bottle. A shape beats any potato.
+    if(p.guest&&this.sea){
+      const rank=m?100+Math.round(m.score*100)+(this.firsts.has(m.idx)?0:40):POTATO_RANK[classifyPotato(norm,ext.cells).kind];
+      if(!(p.best?.rank>=rank))p.best={rank,d:Array.from(norm.rx).flatMap((x,i)=>[Math.round(x*20),Math.round(norm.ry[i]*20)])};
+    }
     if(!m)return;
     const day=Math.floor(Date.now()/864e5);
     if(day!==this.shapeDay){this.shapeDay=day;this.firsts.clear();}
@@ -514,6 +526,7 @@ export class World{
     this.volley();
     this.spook();
     this.daylight();
+    this.tide();
     if(this.shapes.length)this.shapes=this.shapes.filter(s=>s.until>this.time);
     if(this.time%300===0){const day=Math.floor(Date.now()/864e5);if(day!==this.shapeDay){this.shapeDay=day;this.firsts.clear();}}
     for(const item of [...this.items.values()]){
@@ -531,6 +544,77 @@ export class World{
       const kind=this.time/12%4;
       if(have[kind]<STOCK[kind]&&(kind!==GOLD||this.random()<.08))this.stock(kind);
     }
+  }
+  // --- Messages in bottles ---
+  // Is a rival or the King close to this blob or its tail?
+  stalked(p){
+    if(!p.out)return false;
+    const foes=this.alive.filter(q=>q!==p&&!q.shot&&!this.friends(p,q));
+    if(this.king)foes.push(this.king);
+    const close=(x,y)=>foes.some(q=>Math.hypot(q.x-x,q.y-y)<BOTTLE.peril);
+    if(close(p.x,p.y))return true;
+    for(let i=0;i<p.points.length;i+=3)if(close(...p.points[i]))return true;
+    return false;
+  }
+  // The beach near somebody, a few steps away from their feet, and far from anybody who has to run.
+  strand(p,busy){
+    const {random}=this.sea,out=Math.hypot(p.x-MID,p.y-MID);
+    let best=null,most=-Infinity;
+    for(let i=0;i<24;i++){
+      const a=(out>12?Math.atan2(p.y-MID,p.x-MID):random()*2*Math.PI)+(random()-.5)*(.3+i*.06),d=RADIUS-2.5-random()*3;
+      const x=Math.round((MID+Math.cos(a)*d)*10)/10,y=Math.round((MID+Math.sin(a)*d)*10)/10,far=Math.hypot(x-p.x,y-p.y);
+      if(far<BOTTLE.near||busy.some(q=>Math.hypot(q.x-x,q.y-y)<30))continue;
+      const o=this.owner[at(x,y)],score=-Math.max(0,far-BOTTLE.far)-(o&&o!==p.id?10:0);
+      if(score>most){most=score;best=[x,y];}
+    }
+    return best;
+  }
+  tide(){
+    const {sea,time}=this;
+    if(!sea)return;
+    const folk=this.alive.filter(p=>p.guest&&!p.shot);
+    for(const b of [...this.bottles.values()]){
+      if(time>=b.until){this.bottles.delete(b.id);this.emit('bottlebye',b.id);continue;}
+      if(time<b.at+BOTTLE.roll)continue;
+      for(const p of folk){
+        if(p.bottle||Math.hypot(p.x-b.x,p.y-b.y)>BOTTLE.reach)continue;
+        // Which message is in it depends on who picks it up: nobody finds their own, or one they know.
+        const note=sea.draw(p.guest);
+        if(!note)continue;
+        p.bottle=note;p.home=0;
+        this.bottles.delete(b.id);
+        this.emit('bottlegot',b.id,p.id);
+        break;
+      }
+    }
+    // Safely home, and only then does the cork pop.
+    for(const p of folk)if(p.bottle){
+      if(p.out)p.home=0;
+      else if(++p.home>=BOTTLE.home){
+        const note=p.bottle;
+        p.bottle=null;
+        this.emit('cork',p.id);
+        this.onletter?.(p,note);
+      }
+    }
+    if(time<this.bottleAt)return;
+    this.bottleAt=time+2*HZ;
+    if(this.bottles.size>=BOTTLE.most)return;
+    const calm=folk.filter(p=>!this.stalked(p)),busy=folk.filter(p=>!calm.includes(p));
+    const able=calm.filter(p=>!p.bottle&&time-p.born>=BOTTLE.settle&&sea.any(p.guest));
+    if(!able.length)return;
+    const place=this.strand(able[Math.floor(sea.random()*able.length)],busy);
+    if(!place)return;
+    const b={id:++this.ids,x:place[0],y:place[1],at:time,until:time+BOTTLE.stay};
+    this.bottles.set(b.id,b);
+    this.bottleAt=time+Math.round(BOTTLE.every*(.7+sea.random()*.6));
+    this.emit('bottle',b.id,b.x,b.y,b.until);
+  }
+  // Back into the surf, for somebody else.
+  dropBottle(p){
+    this.sea.release(p.bottle);
+    p.bottle=null;
+    this.emit('bottlelost',Math.round(p.x*10)/10,Math.round(p.y*10)/10);
   }
   // --- The volcano ---
   // Free ground, away from everybody, so that it takes a race to get there.

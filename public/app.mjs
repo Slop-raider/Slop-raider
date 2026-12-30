@@ -6,12 +6,14 @@ import {View,TILT} from './view.mjs';
 import {Hud,DARES,PRIZE,causes,pct} from './hud.mjs';
 import {HATS,COLORS,KINGLY,YELLOW,PAPER} from './look.mjs';
 import {Pace,PIXELS,DUST} from './pace.mjs';
+import {handful,proper,sentence,tidings} from './words.mjs';
+import {STAY,BYE} from './post.mjs';
 import {play,music,unlock,setMute,rest} from './sound.mjs';
 
 const main=document.querySelector('main'),canvas=document.querySelector('#game'),status=document.querySelector('#status');
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
 function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch{}}
-const authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1',muteKey='slopraider_muted',bestKey='slopraider_land_v1',purseKey='slopraider_hats_v1',dareKey='slopraider_dare_v1',learntKey='slopraider_loops_v1',bookKey='slopraider_sketchbook_v1';
+const authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1',muteKey='slopraider_muted',bestKey='slopraider_land_v1',purseKey='slopraider_hats_v1',dareKey='slopraider_dare_v1',learntKey='slopraider_loops_v1',bookKey='slopraider_sketchbook_v1',postKey='slopraider_bottles_v1';
 
 const purse=read(purseKey,{}),whole=n=>Number.isInteger(n)&&n>=0?n:0;
 const savedBook=read(bookKey,{}),cleanBook={};
@@ -22,11 +24,16 @@ if(savedBook&&typeof savedBook==='object'){
       cleanBook[s.id]={n:Math.max(1,whole(e.n)||1),s:Number(e.s)||0,c:e.c,a:Number(e.a)||0,m:e.m?1:0,k:whole(e.k)||1};
   }
 }
+// My bottles, with everything the ducklings have told me about them, and which ones of others I have read.
+const oldPost=read(postKey,{}),post={
+  mine:(Array.isArray(oldPost?.mine)?oldPost.mine:[]).filter(b=>typeof b?.id==='string').slice(-20).map(({id,told})=>({id,told:Array.from({length:4},(_,i)=>whole(told?.[i]))})),
+  read:(Array.isArray(oldPost?.read)?oldPost.read:[]).filter(id=>typeof id==='string').slice(-100)};
+const keepPost=()=>save(postKey,{mine:post.mine.map(({id,told})=>({id,told})),read:post.read});
 const ui={mode:'title',t:0,w:1,h:1,r:1,island:null,view:null,table:[],look:null,eye:0,color:1+Math.floor(Math.random()*6),
   wallet:whole(purse.coins),owned:[0,...(Array.isArray(purse.owned)?purse.owned.filter(i=>HATS[i]&&i):[])],hat:0,
   book:cleanBook,bookPage:0,bestDrawing:null,rivalClose:false,
   best:Number(read(bestKey,0))||0,mute:!!read(muteKey,false),dare:null,nemesis:0,danger:0,hint:'',peak:0,voted:false,loopedKing:false,
-  toast:'',toastAt:0,toastEnd:0,hover:'',down:'',stick:null,end:null,endAt:0,cause:'',earned:'',from:'title'};
+  toast:'',toastAt:0,toastEnd:0,hover:'',down:'',stick:null,end:null,endAt:0,news:null,letter:null,cask:null,pen:null,thrownAt:0,cause:'',earned:'',from:'title'};
 if(ui.owned.includes(purse.hat))ui.hat=purse.hat;
 const keep=()=>save(purseKey,{coins:ui.wallet,owned:ui.owned.filter(i=>i),hat:ui.hat});
 const keepBook=()=>save(bookKey,ui.book);
@@ -107,6 +114,7 @@ function connect(){
     socket.onopen=()=>{
       mine.open=true;
       socket.send(JSON.stringify({t:'hello',auth:{player_id,token,name},code:myCode}));
+      askPost();
       if((ui.mode==='join'||ui.waiting)&&!local)ask();
       else if(ui.mode!=='play'&&!resting)socket.send('{"t":"watch"}');
     };
@@ -152,6 +160,33 @@ function say(m){
 function ask(){
   asked=ui.t;
   say({t:'play',join:joinCode(),hat:ui.hat});
+}
+// Has anybody found my bottles?
+function askPost(){
+  if(line?.open)line.socket.send(JSON.stringify({t:'mail',mine:post.mine.map(b=>b.id),read:post.read}));
+}
+function gotPost(list){
+  const sum=[0,0,0,0];
+  let many=0,sunk=true;
+  for(const b of post.mine){
+    const now=list.find(([id])=>id===b.id)?.slice(1);
+    if(!now)continue;
+    b.now=now;
+    const more=now.map((n,i)=>Math.max(0,n-b.told[i]));
+    if(!more.some(n=>n))continue;
+    more.forEach((n,i)=>sum[i]+=n);
+    // A stamp can come after the news of its reader. That reader still counts for the story.
+    many++;if(now[0]<10)sunk=false;
+  }
+  const lines=tidings({found:Math.max(sum[0],sum[1]+sum[2]+sum[3]),stamps:sum.slice(1)},many>1);
+  ui.news=lines.length?{lines,sunk}:null;
+  if(ui.news&&ui.mode==='title')status.textContent=lines.join(' ');
+}
+// It is told once. Whoever closes the page before playing hears it again.
+function toldPost(){
+  if(!ui.news)return;
+  for(const b of post.mine)if(b.now)b.told=b.now.map((n,i)=>Math.max(n,b.told[i]));
+  ui.news=null;keepPost();
 }
 let homecoming=null,pendingDraw=null,inspectSpot=null;
 function rivalNearby(me){
@@ -232,6 +267,21 @@ function hear(m){
       if(ui.mode!=='join'&&!ui.waiting)return say({t:'leave'});
       return begin(m);
     case 'end':return finish(m);
+    case 'mail':return gotPost(m.news);
+    case 'thrown':
+      if(!m.id){ui.thrownAt=0;return notify('THE TIDE IS OUT. TRY AGAIN LATER');}
+      post.mine.push({id:m.id,told:[0,0,0,0]});
+      if(post.mine.length>20)post.mine.shift();
+      return keepPost();
+    case 'letter':
+      if(!proper(m.w))return;
+      post.read.push(m.id);
+      if(post.read.length>100)post.read.shift();
+      keepPost();
+      if(ui.mode!=='play')return;
+      ui.letter={id:m.id,w:m.w,c:m.c,d:m.d,s:m.s,last:!!m.last,at:ui.t,word:0,dim:1,sent:0,stamp:0,gone:0};
+      status.textContent=(m.c?'A message in a bottle from a stranger: ':'A message in a bottle from your own ducklings: ')+sentence(m.w);
+      return;
   }
 }
 function begin(m){
@@ -241,7 +291,7 @@ function begin(m){
   // That blob may be somebody else by now.
   const foe=island.players.get(ui.nemesis);
   if(!foe||foe.name!==ui.foeName)ui.nemesis=0;
-  Object.assign(ui,{mode:'play',waiting:false,color:m.you,eye:m.you,want:me.dir,peak:0,voted:false,loopedKing:false,counted:0,danger:0,rivalClose:false,bestDrawing:null,earned:'',shared:false,first:false,loops:0,hintEnd:0,stick:null,aim:null});
+  Object.assign(ui,{mode:'play',waiting:false,letter:null,cask:null,pen:null,thrownAt:0,color:m.you,eye:m.you,want:me.dir,peak:0,voted:false,loopedKing:false,counted:0,danger:0,rivalClose:false,bestDrawing:null,earned:'',shared:false,first:false,loops:0,hintEnd:0,stick:null,aim:null});
   acc=0;
   play.start();
   status.textContent='Playing';
@@ -265,7 +315,7 @@ function finish(end){
   island.me=null;island.you=0;island.mine=end.ghost||0;
   ui.record=end.top>ui.best;
   if(ui.record){ui.best=end.top;save(bestKey,ui.best);}
-  Object.assign(ui,{mode:'over',end,endAt:ui.t,stick:null,hint:'',danger:0,nemesis:end.id||0,foeName:end.by,
+  Object.assign(ui,{mode:'over',end,endAt:ui.t,letter:null,cask:local?null:end.pen||null,pen:null,thrownAt:0,stick:null,hint:'',danger:0,nemesis:end.id||0,foeName:end.by,
     cause:end.how==='mum'&&!end.by?causes.mum(''):(causes[end.how]||causes.cut)(end.by||(end.how==='knot'?'':'Somebody'))});
   if(end.crowned&&end.by)ui.cause+=' and stole your crown!';
   if(last)ui.look=[last.x,last.y];
@@ -828,6 +878,28 @@ function event(type,a,what){
         if(!view.flight)play.crown();
       }
       return;
+    // Messages from strangers.
+    case 'bottle':{
+      const [,x,y]=a,near=ui.look?Math.hypot(x-ui.look[0],y-ui.look[1]):99;
+      if(ui.mode!=='play')return;
+      play.clink(Math.max(.25,1-near/40));
+      if(near<34)notify('CLINK! A MESSAGE WASHED ASHORE','#a8f0ff',3);
+      return;
+    }
+    case 'bottlegot':
+      if(what&&loud(what.x,what.y))view.splash(what.x,what.y,'#a8f0ff',6,.5);
+      if(a[1]===you&&you){play.scoop();buzz(20);notify('A MESSAGE IN A BOTTLE! BRING IT HOME','#a8f0ff',3);}
+      return;
+    case 'bottlebye':if(what)view.adrift(what.x,what.y);return;
+    case 'bottlelost':view.adrift(...a);return;
+    case 'cork':{
+      const p=island.players.get(a[0]),mine=a[0]===you&&you;
+      if(!p)return;
+      const x=p.sx??p.x,y=p.sy??p.y,far=loud(x,y);
+      if(far||mine){view.splash(x,y,PAPER,8,.7);view.say(x,y-1,'POP!',PAPER,1.1);}
+      if(ui.mode==='play')play.cork(mine?1:.7*far);
+      return;
+    }
     case 'sunset':
       if(ui.mode==='play'){play.sunset();notify('THE SUN IS SETTING! NIGHT IN 5s','#ffb35c',3.5);}
       return;
@@ -915,6 +987,8 @@ window.addEventListener('keydown',e=>{
   }
   if(e.repeat)return;
   if(e.code==='KeyM')return act('sound');
+  if(ui.letter&&/^(Digit|Numpad)[123]$/.test(e.code))return act('stamp'+(Number(e.code.at(-1))-1));
+  if(e.code==='Escape'&&ui.pen)return act('penback');
   if(e.code==='Escape')return act({play:'leave',hats:'back',book:'back',over:'title'}[ui.mode]);
   if((e.code==='Space'||e.code==='Enter')&&!e.target?.dataset?.id){
     e.preventDefault();
@@ -991,17 +1065,43 @@ function act(id){
   if(!id)return;
   unlock();
   if(id==='start'&&ui.mode==='title'||id==='again'&&ui.mode==='over'&&!ui.waiting&&ui.t-ui.endAt>.45){
-    today();play.tap();
+    today();play.tap();if(ui.mode==='title')toldPost();
     if(ui.mode==='title')ui.mode='join';else ui.waiting=true;
     // Move over to the server as soon as it is there.
     if(line?.open)local=null;
     asked=ui.t;
     if(local||line?.open)ask();else connect();
   }else if(id==='leave'&&ui.mode==='play'){
-    Object.assign(ui,{mode:'title',hint:'',danger:0,stick:null,eye:0});
+    Object.assign(ui,{mode:'title',hint:'',danger:0,stick:null,eye:0,letter:null});
     island.me=null;island.you=0;
-    play.tap();say({t:'leave'});
-  }else if(id==='title'&&!ui.waiting)ui.mode='title';
+    play.tap();say({t:'leave'});askPost();
+  }else if(id==='title'&&!ui.waiting){ui.mode='title';ui.pen=null;askPost();}
+  else if(id==='bottle'&&ui.mode==='over'&&ui.cask&&!ui.thrownAt&&!ui.pen){ui.pen={w:[],hand:handful([])};ui.toastEnd=0;play.page();}
+  else if(ui.pen&&ui.mode==='over'&&/^(tile\d|pen(back|mix)|throw)$/.test(id)){
+    const {pen}=ui,n=pen.w.length;
+    if(id==='throw'){
+      if(n<3)return;
+      ui.pen=null;ui.thrownAt=ui.t;
+      say({t:'throw',w:pen.w});play.toss();
+      notify('OFF IT GOES. SOMEBODY WILL FIND IT','#a8f0ff',3);
+      return;
+    }
+    if(id==='penback'){if(!n)ui.pen=null;else pen.w.pop();}
+    else if(id==='penmix'){if(n<3)pen.hand=handful(pen.w);}
+    else{
+      const i=pen.hand[Number(id.at(-1))];
+      if(n>2||i===undefined)return;
+      pen.w.push(i);
+    }
+    play.page();
+    if(ui.pen&&id!=='penmix'&&pen.w.length<3)pen.hand=handful(pen.w);
+  }else if(/^stamp[012]$/.test(id)){
+    const {letter}=ui;
+    if(ui.mode!=='play'||!letter||letter.sent||letter.word<3)return;
+    letter.stamp=Number(id.at(-1));letter.sent=ui.t;
+    say({t:'stamp',id:letter.id,kind:letter.stamp});
+    play.stamped();buzz(20);
+  }
   else if(id==='hats'&&(ui.mode==='title'||ui.mode==='over')&&!ui.waiting){ui.from=ui.mode;ui.mode='hats';play.tap();}
   else if(id==='book'&&(ui.mode==='title'||ui.mode==='over')&&!ui.waiting){ui.from=ui.mode;ui.mode='book';play.page();}
   else if(id==='bookprev'&&ui.mode==='book'&&ui.bookPage>0){ui.bookPage--;play.page();}
@@ -1097,6 +1197,18 @@ function watchOut(me){
   if(ui.danger&&ui.t>alarmAt){alarmAt=ui.t+.7;play.alarm();}
 }
 
+// One tile after the other, very seriously. Then it waits a while for a stamp.
+function readOut(me,dt){
+  const {letter:l}=ui;
+  if(!l)return;
+  const age=ui.t-l.at,word=Math.max(0,Math.min(3,Math.floor((age-.35)/.75)));
+  if(word>l.word){l.word=word;play.speak(word);}
+  l.dim+=((ui.danger?.25:ui.rivalClose&&me.flags&1?.55:1)-l.dim)*Math.min(1,dt*6);
+  // Then they are off, or at once when it gets dangerous.
+  if(ui.danger||me.flags&1&&age>5||l.sent&&ui.t-l.sent>1.1)l.gone||=ui.t;
+  if(l.sent&&!l.off&&ui.t-l.sent>1.1){l.off=true;play.toss();}
+  if(l.sent?ui.t-l.sent>BYE:age>STAY)ui.letter=null;
+}
 let last=0,errors=0;
 function frame(now){
   requestAnimationFrame(frame);
@@ -1131,7 +1243,7 @@ function frame(now){
       const [first]=ui.table;
       if(first===me&&!ui.first&&ui.loops>1){ui.first=true;notify('YOU ARE THE BIGGEST ON THE ISLAND!',YELLOW);play.crown();}
       else if(first!==me&&ui.first&&island.land[first.id]>island.land[me.id]*1.1)ui.first=false;
-      teach(me);watchOut(me);ui.rivalClose=rivalNearby(me);
+      teach(me);watchOut(me);ui.rivalClose=rivalNearby(me);readOut(me,dt);
     }else if(ui.mode!=='over'||ui.t-ui.endAt>2){
       // Follow somebody interesting.
       let star=island.players.get(ui.eye);

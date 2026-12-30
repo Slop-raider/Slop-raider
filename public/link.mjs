@@ -7,10 +7,11 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),ties:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),night:null,flies:new Map(),shapes:[],firsts:new Map(m.firsts||[]),you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),ties:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),night:null,flies:new Map(),bottles:new Map(),shapes:[],firsts:new Map(m.firsts||[]),you:m.you,best:m.best||[]});
     for(const s of m.shapes||[])this.addShape(...s);
     if(m.night)this.night={dusk:m.night[0],dark:m.night[1],dawn:m.night[2],end:m.night[3]};
     for(const [id,x,y,a] of m.flies||[])this.flies.set(id,{id,x,y,a,at:-99});
+    for(const b of m.o||[])this.washUp(...b);
     this.artist=m.artist||null;
     this.signature=m.signature||null;
     this.ball=m.ball?{...m.ball,at:-99}:null;
@@ -126,6 +127,7 @@ export class Island{
     const u=Math.min(1,Math.max(0,(now-b.from)/(b.to-b.from)));
     return {x:b.x0+(b.x1-b.x0)*u,y:b.y0+(b.y1-b.y0)*u,z:b.z*(1-u)+4*u*(1-u),u,flying:true};
   }
+  washUp(id,x,y,at,until){this.bottles.set(id,{id,x,y,at,until});}
   ghost(id,x,y,seat,hat,name,until,at=this.n){this.ghosts.set(id,{id,x,y,seat,hat,name,until,at});}
   addShape(id,idx,cx,cy,r,ang,mirror,score,runner,first,firstName,born,until){
     const s={id,idx,cx,cy,r,ang,mirror:!!mirror,score,runner,first:!!first,firstName:firstName||'',born,until};
@@ -255,6 +257,8 @@ export class Island{
       }
       case 'flygot':what=this.flies.get(id);this.flies.delete(id);break;
       case 'firework':break;
+      case 'bottle':this.washUp(id,b,c,this.n,d);break;
+      case 'bottlegot':case 'bottlebye':what=this.bottles.get(id);this.bottles.delete(id);break;
       case 'shape':what=this.addShape(...a);break;
     }
     this.onevent(type,a,what);

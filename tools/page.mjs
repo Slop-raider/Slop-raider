@@ -78,6 +78,7 @@ export async function open({storage={},width=1280,height=720,ratio=1,hash='',onl
       if(m.t==='hello'){s.name=plainName(m.auth.name||'P');hall.host(s,m.code);s.send({t:'auth',auth:{player_id:'1',token:'new',name:s.name},progress:{votes:0}});}
       else if(m.t==='play')hall.play(s,m.join,m.hat);
       else if(m.t==='watch')hall.watch(s);
+      else if(m.t==='mail'||m.t==='throw'||m.t==='stamp')hall.post(s,m);
       else if(m.t==='rest')hall.rest(s);
       else if(m.t==='leave'){hall.rest(s);hall.watch(s);}
     }

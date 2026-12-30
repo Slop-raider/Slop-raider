@@ -11,6 +11,8 @@ import {raccoonIcon} from './raccoon.mjs';
 import {ballIcon} from './ball.mjs';
 import {bow} from './knot.mjs';
 import {SKY,nightMood,skyIcon} from './night.mjs';
+import {bottle} from './bottle.mjs';
+import {empty,letter,news,pen} from './post.mjs';
 import {SHAPES} from './shapes.mjs';
 import {drawContourShape,drawBestDrawingCard} from './sketch.mjs';
 
@@ -208,10 +210,12 @@ export class Hud{
     text(c,'RAIDER',mx,y+104*s-bob,70*s,YELLOW,'center',18*s);
     // The two lessons take turns.
     const pair=ui.t%16<8;
-    text(c,pair?'TIE TAILS WITH A STRANGER!':'PAINT A SECOND HOME!',mx,y+160*s,18*s,PAPER,'center',6*s,360*s);
+    text(c,ui.news?'NEWS FROM THE SEA!':pair?'TIE TAILS WITH A STRANGER!':'PAINT A SECOND HOME!',mx,y+160*s,18*s,PAPER,'center',6*s,360*s);
     y+=186*s;
-    if(side){this[pair?'together':'lesson'](mx-170*s,y,340*s,Math.min(150*s,h-y-14));y=h/2-150*s;}
-    else{this[pair?'together':'lesson'](m-170*s,y,340*s,150*s);y+=172*s;}
+    // Unless the ducklings have something to tell.
+    const card=ui.news?(...a)=>news(this,...a):(...a)=>this[pair?'together':'lesson'](...a);
+    if(side){card(mx-170*s,y,340*s,Math.min(150*s,h-y-14));y=h/2-150*s;}
+    else{card(m-170*s,y,340*s,150*s);y+=172*s;}
     const bx=side?w*.73:m,wide=300*s;
     const busy=ui.mode==='join';
     this.button('start',busy?'JOINING...':'PLAY',bx-wide/2,y,wide,76*s,{color:'#2fc45c',size:40*s,off:busy});
@@ -269,7 +273,7 @@ export class Hud{
       if(mood.phase!=='dawn')text(c,secs+'s',193,0,16,secs<=5?'#ffaa55':PAPER,'right',0);
       c.restore();
     }
-    const myFlies=me?me.flags>>7:0;
+    const myFlies=me?me.flags>>7&31:0;
     if(myFlies>0){
       const y=badgeY();
       c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
@@ -297,6 +301,14 @@ export class Hud{
       c.save();c.translate(22,5);c.scale(12,12);ghost(c,{color:boo.by,boo:true},12*ui.r*badgeS);c.restore();
       text(c,me.flags&1?'SAFE OUT HERE':'LEAVE HOME!',43,0,16,me.flags&1?'#8bf071':'#ff9db1','left',0,112);
       text(c,left+'s',193,0,16,PAPER,'right',0);
+      c.restore();
+    }
+    if(me&&me.flags&4096){
+      const y=badgeY();
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
+      slab(c,0,-17,205,34,13,INK);
+      c.save();c.translate(22,1);c.rotate(.25);c.scale(12,12);bottle(c,true,12*ui.r*badgeS);c.restore();
+      text(c,'BRING IT HOME!',43,0,16,'#a8f0ff','left',0,152);
       c.restore();
     }
     // Tied to somebody. Whoever gets to the land of the other one first wins it for both.
@@ -425,6 +437,7 @@ export class Hud{
       else mouseIcon(c,s*ui.r);
       c.restore();
     }
+    for(const b of island.bottles.values()){const s=small?4:5.5;c.save();c.translate(x0+(b.x-MID)*k,y0+(b.y-MID)*k*.86);c.rotate(.5);c.scale(s,s);bottle(c,true,s*ui.r);c.restore();}
     if(sig)paw(c,x0+(sig.x-MID)*k,y0+(sig.y-MID)*k*.86,small?5:8,COLORS[sig.by].light);
     const hill=island.volcano;
     if(hill){
@@ -516,6 +529,11 @@ export class Hud{
     this.button('leave','Leave',12,h-bs-18,bs,bs,{color:'#7d58d8',icon:(x,y)=>{const {c}=this;c.strokeStyle=PAPER;c.lineWidth=4;c.lineCap='round';c.beginPath();c.moveTo(x-7,y-7);c.lineTo(x+7,y+7);c.moveTo(x+7,y-7);c.lineTo(x-7,y+7);c.stroke();}});
     this.button('sound',ui.mute?'Sound on':'Sound off',12+bs+12,h-bs-18,bs,bs,{color:'#7d58d8',icon:(x,y)=>this.speaker(x,y)});
     if(!me)return;
+    // The nearest message on the beach. One at a time is plenty.
+    if(!(me.flags&4096)&&!ui.letter){
+      const b=[...island.bottles.values()].sort((a,b)=>Math.hypot(a.x-me.sx,a.y-me.sy)-Math.hypot(b.x-me.sx,b.y-me.sy))[0];
+      if(b)this.arrow(b.x,b.y,'#7fdcc0',()=>{c.save();c.rotate(.35);c.scale(.82,.82);bottle(c,true,ui.r*(small?17:21)*.62);c.restore();});
+    }
     if(target&&target!==me)this.arrow(target.sx,target.sy,wearer?COLORS[wearer.id].main:YELLOW,()=>coronet(c,.53,1.05,ui.r*(small?17:21)*.75));
     if(hill)this.arrow(hill.x,hill.y,'#ff9626',()=>{c.save();c.scale(.6,.6);c.translate(0,.75);ventIcon(c,ui.r*(small?17:21)*.45);c.restore();});
     if(lost)this.arrow(lost.x,lost.y,YELLOW,()=>waddle(c,{size:1.45,face:1,open:true},ui.r*(small?17:21)*1.08));
@@ -533,13 +551,14 @@ export class Hud{
     const foe=island.players.get(ui.nemesis);
     if(foe&&foe!==wearer&&mood.dark<=.65)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
     const power=me.flags&2?['HOT SAUCE: RUN!','#ff9626']:me.flags&4?['BUBBLE: YOUR TAIL IS SAFE','#a8f0ff']:null;
-    if(power&&!ui.hint&&!ui.aim)text(c,power[0],w/2,h-(small?112:50),small?15:19,power[1],'center',6,w-40);
+    if(ui.letter&&!ui.aim)letter(this);
+    if(power&&!ui.hint&&!ui.aim&&!ui.letter)text(c,power[0],w/2,h-(small?112:50),small?15:19,power[1],'center',6,w-40);
     if(ui.aim&&shot&&!shot.landAt&&island.n>=shot.aimAt){
       const left=Math.max(1,Math.ceil((shot.fireAt-island.n)/HZ));
       text(c,(ui.aim.own?'AIM! ':'STEER TO AIM! ')+left,w/2,h-(small?112:70),small?24:30,YELLOW,'center',7,w-40,1+(ui.view.calm?0:.05*Math.sin(ui.t*14)));
     }
     if(ui.danger>0)text(c,pal?'HURRY!':'GO HOME!',w/2,h/2-(small?92:116),small?24:32,'#ff6f93','center',8,0,1+.06*Math.sin(ui.t*20));
-    if(ui.hint){
+    if(ui.hint&&!ui.letter){
       const y=h*(small?.76:.8),size=small?16:21;
       const across=Math.min(w-24,wide(ui.hint,size)+44);
       this.panel(w/2-across/2,y-size*1.15,across,size*2.3);
@@ -594,6 +613,7 @@ export class Hud{
     const by=side?(draw?w*.82:w*.73):m;
     if(ui.survivors)this.survivors(by,h/2-(side?120:315)*s,s);
     let y=(side?h/2-194*s:compact?h/2-358*s:h/2-300*s)-(1-in_)*40;
+    const topY=y;
     const titleSize=(compact?52:66)*s;
     text(c,end.how==='left'||end.how==='away'?'BYE!':'SPLAT!',mx,y+titleSize*.58,titleSize,'#ff6f93','center',14*s);
     text(c,ui.cause,mx,y+titleSize+18*s,(compact?16:20)*s,PAPER,'center',5*s,Math.min(w-24,side?w*(draw?.36:.52):wideDesk?pw+30:w-20));
@@ -607,6 +627,8 @@ export class Hud{
       text(c,String(n),x,y+(compact?110:142)*s,(compact?20:26)*s,i===2?YELLOW:PAPER,'center',0);
       text(c,label,x,y+(compact?130:167)*s,(compact?10:11)*s,'#cbbcf0','center',0);
     });
+    // An empty bottle for whoever has something to say to a stranger.
+    if(ui.cask&&!ui.pen)empty(this,mx+pw/2-62*s,y+(compact?8:14)*s,56*s,(compact?82:92)*s);
     // The next hat is always in sight.
     const next=HATS.findIndex((hat,i)=>i&&!ui.owned.includes(i));
     if(next>0){
@@ -639,6 +661,11 @@ export class Hud{
     this.button('share',ui.shared?'COPIED!':'SHARE',by-btnW/2,rowY,third,(compact?42:48)*s,{color:'#3f8cff',size:(compact?15:17)*s});
     this.button('book','BOOK',by-btnW/2+third+8*s,rowY,third,(compact?42:48)*s,{color:'#ff9626',size:(compact?15:17)*s});
     this.button('hats','HATS',by-btnW/2+2*(third+8*s),rowY,third,(compact?42:48)*s,{color:'#7d58d8',size:(compact?15:17)*s});
+    if(ui.pen){
+      // Everything but the way back into the game makes room.
+      const px=side?10:m-Math.min(w-20,(wideDesk?620:Math.max(pw,356*s)))/2,py=side?10:Math.max(8,topY);
+      pen(this,px,py,side?by-btnW/2-26-px:(m-px)*2,(side?h-20:btnY-14)-(side?0:py));
+    }
     const noteY=rowY+(compact?58:72)*s;
     if(ui.earned&&noteY<h-14){text(c,ui.earned,by,noteY,16*s,YELLOW,'center',5,w-20);}
     const spirit=ui.island.ghosts.get(ui.island.mine),left=spirit?Math.ceil((spirit.until-ui.island.n)/HZ):0;

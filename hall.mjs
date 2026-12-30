@@ -1,5 +1,6 @@
 // Which island everybody is on, today's best, and invite links.
 import {Arena,CROWD} from './public/arena.mjs';
+import {Sea} from './sea.mjs';
 
 // Names come from people.
 export function plainName(name){
@@ -8,11 +9,11 @@ export function plainName(name){
 }
 export class Hall{
   // report(s,top,kings) is called whenever somebody gets further. busy() says whether another island is too much.
-  constructor({report=()=>{},random=Math.random,most=12,busy=()=>false,warm=45*30}={}){
-    Object.assign(this,{report,random,most,busy,warm,arenas:new Set(),hosts:new Map(),today:new Map(),day:0,list:[]});
+  constructor({report=()=>{},random=Math.random,most=12,busy=()=>false,warm=45*30,sea=new Sea()}={}){
+    Object.assign(this,{report,random,most,busy,warm,sea,arenas:new Set(),hosts:new Map(),today:new Map(),day:0,list:[]});
   }
   add(){
-    const arena=new Arena({random:this.random,report:this.report,warm:this.warm,best:()=>this.list,onend:(s,end)=>this.remember(s,end.top)});
+    const arena=new Arena({random:this.random,report:this.report,warm:this.warm,sea:this.sea,best:()=>this.list,onend:(s,end)=>this.remember(s,end.top)});
     this.arenas.add(arena);
     return arena;
   }
@@ -48,6 +49,16 @@ export class Hall{
     if(!arena.join(s,hat))s.send({t:'full'});
   }
   rest(s){s.arena?.leave(s);}
+  // Everything about messages in bottles.
+  post(s,m){
+    if(m.t==='mail')s.send({t:'mail',news:this.sea.mail(s,m.mine,m.read)});
+    else if(m.t==='stamp')this.sea.stamp(s,m.id,m.kind);
+    else if(m.t==='throw'&&s.pen){
+      const b=this.sea.toss(s,m.w,s.pen.c,s.pen.d);
+      if(b)s.pen=null;
+      s.send({t:'thrown',id:b?.id||''});
+    }
+  }
   // An invite link carries its owner's code, for as long as the owner is around.
   host(s,code){if(!this.hosts.has(code)){this.hosts.set(code,s);s.code=code;}}
   drop(s){

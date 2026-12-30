@@ -15,6 +15,7 @@ import {Preview} from './preview.mjs';
 import {Fives,arrows,bow,knotted,ribbon} from './knot.mjs';
 import {cannon,flyer,aimArc,loft,Volley} from './cannon.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,disc,poly,slab,outline,blob,thing,coronet,star,text,setGlass,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
+import {bottle,washing,ebb,audience,listener} from './bottle.mjs';
 import {play} from './sound.mjs';
 
 export {TILT};
@@ -76,9 +77,9 @@ export class View{
   base=20;zoom=1; // k is these two together. The zoom is only for shots from the cannon.
   // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
   dust=1;seen=0;era=0;
-  lands=new Map();bits=[];words=[];flashes=[];quips=[];lava=[];fireworks=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];strays=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  lands=new Map();bits=[];words=[];flashes=[];quips=[];lava=[];fireworks=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];strays=[];tides=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
-  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.quips=[];this.lava=[];this.fireworks=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.strays=[];this.volley=new Volley();this.fives=new Fives();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.quips=[];this.lava=[];this.fireworks=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.strays=[];this.tides=[];this.volley=new Volley();this.fives=new Fives();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
   launchFireworks(id,x0,y0,list,n){
     const color=COLORS[id]||COLORS[1];
     for(let i=0;i<list.length;i+=4){
@@ -114,6 +115,8 @@ export class View{
     this.reclaims.push({id,kind,x,y,sx,sy,ex,ey,cx:sx,cy:sy,t:0});
     if(this.reclaims.length>3)this.reclaims.shift();
   }
+  // A bottle rolls back into the surf.
+  adrift(x,y){this.tides.push(ebb(x,y));if(this.tides.length>4)this.tides.shift();}
   // The cannon goes back to sleep under the sand.
   tuckIn(x,y){this.naps.push({x,y,t:0});if(this.naps.length>2)this.naps.shift();}
   // The parade of the player jumps into the barrel instead of into the land.
@@ -426,7 +429,8 @@ export class View{
     const rc=island.raccoon;
     this.parade.bandit=!!(rc&&rc.state>=1&&rc.bandit&&me&&rc.by===me.id);
     this.parade.setNight(dark>=.7,t);
-    this.parade.follow(this.volley.busy?null:trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*this.base),mp);
+    // Nobody walks in a parade while there is a letter to hear.
+    this.parade.follow(this.volley.busy||ui.letter&&!ui.letter.gone?null:trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*this.base),mp);
     this.parade.draw(c,stand,t,this.calm,fine,ballAt);
     this.fives.draw(c,stand,seen,t,dt,fine,this.calm,(birds,t)=>this.parade.plunge(birds,t));
     const ties=new Set(island.ties.values());
@@ -481,6 +485,19 @@ export class View{
       if(!gone)s.done=true;else if(seen(gone.x,gone.y,4))up.push({x:gone.x,y:gone.y,ball:gone});
     }
     this.strays=this.strays.filter(s=>!s.done);
+    for(const b of island.bottles.values()){
+      const at=washing(b,now,t,this.calm);
+      if(seen(at.x,at.y,3))up.push({x:at.x,y:at.y,bottle:at});
+    }
+    for(const b of this.tides){
+      b.t+=dt;
+      const u=Math.min(1,b.t/b.dur);
+      b.x=b.x0+(b.ex-b.x0)*u;b.y=b.y0+(b.ey-b.y0)*u;
+      if(u>=1){b.done=true;if(seen(b.x,b.y,8)){this.splash(b.x,b.y,PAPER,9,.8);this.splash(b.x,b.y,'#8ee6ea',9,.7);}}
+      else if(seen(b.x,b.y,3))up.push({x:b.x,y:b.y,bottle:{u,z:this.calm?0:Math.abs(Math.sin(b.t*7))*.5,turn:this.calm?1.15:b.t*9*(b.ex<b.x0?-1:1)}});
+    }
+    this.tides=this.tides.filter(b=>!b.done);
+    if(me&&ui.letter&&!me.aloft)for(const d of audience(me,ui.letter,t,dt))up.push(d);
     for(const r of this.raccoonRun){
       r.t+=dt;
       const u=Math.min(1,r.t/r.dur);
@@ -654,6 +671,18 @@ export class View{
         stand(o.x,o.y+.6,BALL.r,z);
         beachBall(c,{by,roll:o.ball.roll,squash:o.ball.squash},fine*BALL.r);
         c.globalAlpha=1;
+      }else if(o.bottle){
+        const {z,turn,u}=o.bottle;
+        ground();c.globalAlpha=.2;disc(c,o.x,o.y+.2,1.05,.6,INK);c.globalAlpha=1;
+        stand(o.x,o.y,1,z+.35);c.rotate(turn);
+        bottle(c,true,fine);
+        // A glint, now and then.
+        const shine=(t*.55+o.x)%1;
+        if(u>=1&&shine<.3){const s=(this.calm?.6:Math.sin(shine/.3*Math.PI));stand(o.x,o.y,1,.95);disc(c,.35,-.3,.09,.5*s+.05,'#ffffff');disc(c,.35,-.3,.5*s+.05,.09,'#ffffff');}
+      }else if(o.duckling!==undefined){
+        ground();c.globalAlpha=.2*o.pop;disc(c,o.x,o.y+.3,.6,.4,INK);c.globalAlpha=1;
+        stand(o.x,o.y,1,(me&&me.flags&1?0:THICK)+.45);
+        listener(c,o,ui.letter,t,fine,this.calm);
       }else if(o.raccoon){
         const r=o.raccoon,face=Math.cos(r.sd)<0?-1:1;
         const pose=r.state===0?(r.glance?'glance':'sneak'):r.state===1?(r.bandit?'shrug':'salute'):r.state===2?'sprint':'bolt';
@@ -745,7 +774,7 @@ export class View{
           }
         }
       }else{
-        const {p,hidden}=o,color=COLORS[p.id],home=!(p.flags&1),flies=p.flags>>7;
+        const {p,hidden}=o,color=COLORS[p.id],home=!(p.flags&1),flies=p.flags>>7&31;
         const grow=1.22*Math.min(1,.3+(island.n-p.born)/12);
         if(hidden){
           // Away from glowing land at night: just a pair of blinking eyes in the dark.
@@ -814,6 +843,12 @@ export class View{
             c.strokeStyle='#ffffff';c.lineWidth=.11;c.beginPath();c.ellipse(0,-.66,1.62,1.62,0,royal?5.7:0,royal?10:2*Math.PI);c.stroke();
             c.lineWidth=.16;c.beginPath();c.ellipse(0,-.66,1.3,1.3,0,3.5,royal?3.85:4.4);c.stroke();c.globalAlpha=1;
           }
+        }
+        // A message in a bottle, balanced on the hat until they are home.
+        if(p.flags&4096&&!hidden){
+          stand(o.x+Math.cos(p.sd)*.2,o.y,.8,(home?THICK:.12)+o.z+2.65+(p.hat||(p.flags>>4)&3?1.35:0)+(island.crown===p.id?1.3:0));
+          c.rotate(this.calm?.2:Math.sin(t*6.5+p.id)*.2);
+          bottle(c,true,fine*.8);
         }
         // Carried fireflies circle the blob's hat, glowing brightly even in the dark!
         if(flies>0){

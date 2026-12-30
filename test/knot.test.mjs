@@ -293,6 +293,7 @@ test('on the page: a bow says that you could, then a knot, arrows, high fives, a
     assert.ok(!w.here(pal)&&!w.here(b));assert.ok(words.has('TWO FOR ONE!'));
     // And the other way around: my partner's tail is cut.
     const c=w.enter({name:'PAL'}),d=w.enter({name:'CUTTER'});
+    d.x+=25; // Not on top of the tail yet.
     me.out=c.out=true;me.bubble=c.spared=me.spared=0;w.tie(me,c);await page.run(8);
     w.untie(me.knot,c);await page.run(8);assert.match(page.ui.toast,/PAL WENT HOME/);
     me.out=c.out=true;w.tie(me,c);await page.run(8);

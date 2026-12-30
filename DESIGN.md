@@ -1,6 +1,6 @@
 # Slop Raider: loop it and it's yours
 
-A live land grab for everybody on the site at once. Leave your patch, drag a tail around something and come home: everything inside the loop is yours. Land, coins, slimes, chests, rivals and the Slop King. If anybody touches your tail while you are out, you are splatted. Unless you meet a stranger nose to nose: then your tails knot together, and the two of you can draw one enormous loop.
+A live land grab for everybody on the site at once. Leave your patch, drag a tail around something and come home: everything inside the loop is yours. Land, coins, slimes, chests, rivals and the Slop King. If anybody touches your tail while you are out, you are splatted. Unless you meet a stranger nose to nose: then your tails knot together, and the two of you can draw one enormous loop. And whoever is splatted can leave something behind: a message in a bottle, for a stranger who finds it tomorrow.
 
 This describes the game as it is now. Anything in it can change.
 
@@ -50,6 +50,15 @@ This describes the game as it is now. Anything in it can change.
 - Every matched shape goes into a 5-page sketchbook saved in your own browser (`localStorage`), keeping your own drawn outline and draw count. Empty pages show only a vague hint ("it swims", "grandma pours it") with no shape names or instructions.
 - The first real player to draw each shape on an island that UTC day gets their name on it ("First whale today: PIM"), shown on the living shape, in the sketchbook, and on the game-over card. Bots still trigger the 3-second living land for nearby players, but never claim "First today".
 - When you get splatted, the game-over screen shows your best drawing of that life (a matched shape if you drew one, otherwise your best potato) on a tilted card signed by your ducklings with little webbed footprints.
+- **Messages in bottles.** The game-over card has a small empty bottle in the corner of the results. Tap it and build one sentence from three tiles: a start, a middle and an end ("Never trust / a quiet / teapot."). Eight tiles at a time, with a button for other words. Every start only offers middles that go with it, and those only the right ends, so it always makes a sentence. Nothing can be typed. The composer lies over the results; "play again" stays exactly where it is and works all the time. One bottle for each life.
+- The bottle carries the outline of the best loop of that life in your color, signed with your ducklings' footprints. The server draws that outline from the loop it saw, so nobody can send a drawing of their own.
+- Now and then (about every 50 seconds while people play, the first soon after you start) a bottle rolls onto the beach with a "clink", near somebody but not under their feet. Two at most, for 45 seconds, then the sea takes them back. None comes for somebody with a rival or the King within 9 steps of their tail, nor within 30 steps of such a person.
+- Walk over it to pick it up, no loop needed. It rides on your hat until you are home, and then the cork pops. Four ducklings run along beside you while one of them reads it aloud, tile by tile, on a card at the bottom of the screen. The card fades when a rival comes close. Get splatted on the way and the bottle rolls back into the surf unread.
+- One stamp for each reading: a heart, a laugh or a tear (tap, or the keys 1, 2 and 3), within 16 seconds. Then it drifts on, with its stamps on it. After ten readers it is worn out.
+- Which message is in a bottle is only decided when somebody picks it up: never their own, never one they have read, never one that somebody is carrying, and the least read first.
+- When there is nothing for you out there, you find one of the ducklings' own eight messages, each once. The card says "written by your ducklings" and has one big footprint instead of a drawing.
+- Next time, the ducklings have news on the title screen, where the lessons usually are: "Your bottle was found 7 times. Four people laughed. One cried a bit." It is told once, and stays until you press Play.
+- Bots never write bottles and walk past them. A bottle gives no land and no coins. Without the server there are none.
 - Coins only buy hats, and hats only look good.
 - The star marks the biggest patch. Loop the Slop King for 60 coins and his crown. Until he whistles it back 35 seconds later, the wearer gets bows from their ducklings and extra attention from nearby bots. Splat the wearer to take the crown and 25 bonus coins on top of the usual 10. Transfers keep the original deadline and give no ballot credit. If the wearer leaves or has no surviving killer, the King keeps the crown for his return.
 
@@ -64,9 +73,15 @@ Own 5% of the island → Vote. Loop the Slop King → Idea. Both count only on t
 - `public/link.mjs` the browser's copy. It walks ahead with the same `stride()` as the server. A step is a direction, or null for hands off: that is how the cannon knows that nobody is aiming.
 - `public/look.mjs`, `view.mjs`, `hud.mjs`, `ducks.mjs`, `ghosts.mjs`, `crab.mjs`, `cannon.mjs`, `raccoon.mjs`, `artist.mjs`, `ball.mjs`, `night.mjs`, `knot.mjs`, `sketch.mjs` drawing, `public/shapes.mjs` silhouettes and contour matching, `public/app.mjs` everything else.
 
+- `sea.mjs` is everything about bottles that the server knows, `public/words.mjs` the tiles, `public/bottle.mjs` bottles, stamps and listening ducklings, `public/post.mjs` the composer, the letter and the news on the glass. `tide()` in `world.mjs` washes them up and pops the corks. A world without a sea never has any. The sea has its own dice, so bottles change nothing else on an island.
+- The sea keeps the latest 500 bottles in one JSON file: a random number, three tile numbers, a color, 32 points of an outline, how often it was read and its stamps. Nothing says who threw it. The browser remembers the numbers of its own last 20 bottles and the last 100 it has read (`slopraider_bottles_v1`), and asks the server how they are doing (`mail`). In another browser you are a stranger to your own bottles.
+- The file is written two seconds after a change and when the server is told to stop. A new version of the game starts in a new folder, so the file is somewhere else: `SLOP_BOTTLES_FILE`, or `bottles.json` in the first of these where the server may write: `$STATE_DIRECTORY`, `$XDG_STATE_HOME/slop-raider`, `~/.local/state/slop-raider`, `slop-raider-<uid>` in the temporary folder. The first lines of the server's log say which one it is. A file that can't be read is put aside as `bottles.json.broken`.
+- Bottles hold the places of words in the lists in `words.mjs`, so words that move there change what is written in bottles already at sea. New ones go at the end.
+- One player can throw 12 bottles an hour. After that the tide is out.
+
 - A knot is one object in `world.ties`, and both blobs point to it (`p.knot`). `unwind()` unties, so a blob without a tail is never tied. `snip()` is the one way for a tail to be cut, whatever did it. The ribbon between the two heads is part of both tails, or the loop would leak at the bow.
 - The browser hears `knot`, `untie` and `unite`. `Preview.update()` takes the tail of the other one along and fills in the same way as `unite()` in `world.mjs`.
-- The title screen has two lessons, eight seconds each: the shared loop and the mouse.
+- The title screen has two lessons, eight seconds each: the shared loop and the mouse. News from the sea takes their place.
 
 - The beach ball is a chain of hops. The server only tells where each one starts and ends and when (`ballhop`), and the browser works out the rest (`bouncing()` in `link.mjs`). So the ball costs no news in between, and every bounce is in the same place for everybody.
 - Wild fireflies drift deterministically from their spawn anchor (`fireflyAt()` in `world.mjs`), so drifting costs no per-tick news either, and carried counts travel inside the player's `flags` bits.
@@ -83,7 +98,7 @@ Own 5% of the island → Vote. Loop the Slop King → Idea. Both count only on t
 ## Checking
 
 - `node --test test/*.test.mjs`. About a minute of work, so `--test-concurrency=2` helps on two cores.
-- `node tools/crowd.mjs 120 60 30` puts 120 players and 60 watchers on the real server. Last time: nobody dropped, news every 65 ms (99% within 92 ms), a third of one core.
+- `node tools/crowd.mjs 120 60 30` puts 120 players and 60 watchers on the real server. Last time: nobody dropped, news every 65 ms (99% within 120 ms), 40% of one core.
 - `tools/page.mjs` runs the real app without a browser, and `tools/paint.py` paints what it drew with Cairo.
 - On an island of bots a volcano is mostly looped 5 to 20 seconds after it rises, and hardly ever left to burp.
 - On an island of bots there are two ghosts at any time, half of them get looped, and a haunting mostly takes 0.1 to 0.3% of the island.

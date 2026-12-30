@@ -198,6 +198,13 @@ export const play={
     if(matched){quack(660,0,.09);tone(784,1047,.12,.06,'triangle',.06);tone(1047,1319,.16,.15,'sine',.05);}
     else{quack(430,0,.08);tone(310,230,.12,.09,'triangle',.055);}
   },
+  // Bottles: glass on sand, picked up, the cork, one word after the other, a stamp on paper, and off into the sea.
+  clink(far=1){if(far<.05)return;tone(2093,2050,.32,0,'sine',.07*far);tone(3136,3080,.2,.012,'sine',.04*far);tone(2349,2300,.26,.15,'sine',.045*far);},
+  scoop(){tone(1568,1568,.1,0,'sine',.08);tone(2093,2093,.22,.08,'sine',.08);crunch(1400,.07,.08);},
+  cork(far=1){if(far<.05)return;tone(260,1250,.07,0,'sine',.3*far);crunch(1900,.05,.3*far);for(let i=0;i<3;i++)tone(700+i*130,900+i*160,.06,.14+i*.07,'sine',.05*far);},
+  speak(n){quack(520-n*45,0,.08);quack(560-n*50,.13,.06);},
+  stamped(){tone(190,90,.09,0,'triangle',.24);crunch(700,.05,.2);tone(1047,1047,.16,.09,'triangle',.07);tone(1319,1319,.2,.17,'triangle',.07);},
+  toss(){tone(420,900,.28,0,'sine',.08);crunch(1000,.4,.28,.62);tone(260,90,.25,.62,'sine',.16);},
   page(){crunch(2600,.06,.07);tone(480,620,.05,0,'sine',.04);},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}

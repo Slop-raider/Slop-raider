@@ -3,6 +3,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {VOTE} from './public/world.mjs';
 import {Hall,plainName} from './hall.mjs';
+import {Sea,preserve,shelf} from './sea.mjs';
 import {accept,frame} from './socket.mjs';
 
 const host=process.env.HOST||'127.0.0.1',port=Number(process.env.PORT||8092);
@@ -70,7 +71,8 @@ setInterval(()=>{
   load=performance.eventLoopUtilization(now,before).utilization;
   before=now;
 },2000).unref();
-export const hall=new Hall({report,busy:()=>load>BUSY});
+const sea=new Sea();
+export const hall=new Hall({sea,report,busy:()=>load>BUSY});
 const people=new Set(),packed=new WeakMap();
 async function identify(s){
   const {player_id='',token='',name=''}=s.claims;
@@ -116,6 +118,7 @@ function hear(s,m){
     if(!s.id&&!s.asking)s.asking=identify(s).finally(()=>s.asking=null);
   }
   else if(m.t==='watch')hall.watch(s);
+  else if(m.t==='mail'||m.t==='throw'||m.t==='stamp')hall.post(s,m);
   else if(m.t==='rest')hall.rest(s);
   else if(m.t==='leave'){hall.rest(s);hall.watch(s);}
 }
@@ -187,6 +190,12 @@ async function request(req,res){
   send(res,200,{ok:true});
 }
 server.listen(port,host,()=>{
+  // Not before the port is ours: the version before this one has put its last bottles away by then.
+  try{
+    const file=shelf(),save=preserve(sea,file);
+    console.log(file?'Bottles in '+file+': '+sea.bottles.size:'Nowhere to keep bottles: they last until the next start');
+    for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{save();process.exit(0);});
+  }catch(err){console.warn('Bottles are not kept:',err.message);}
   hall.add(); // So that the first visitor finds an island where things happen.
   console.log('Slop Raider listening on',host,server.address().port);
   platform('game/goal',{goal}).catch(err=>console.warn('Ballot offline:',err.message));

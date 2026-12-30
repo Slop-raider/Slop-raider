@@ -1,9 +1,10 @@
 // A crowd on the real server: node tools/crowd.mjs [players] [watchers] [seconds]
 // Everybody connects within a few seconds, and starts again when splatted.
 import {spawn} from 'node:child_process';
+import {tmpdir} from 'node:os';
 import {Island} from '../public/link.mjs';
 const [people=120,fans=60,secs=40]=process.argv.slice(2).map(Number),port=18092,sleep=ms=>new Promise(done=>setTimeout(done,ms));
-const server=spawn(process.execPath,[new URL('../server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:port,HOST:'127.0.0.1',SLOP_PLATFORM_URL:'http://127.0.0.1:9',SLOP_INTERNAL_TOKEN_FILE:'/nope'},stdio:['ignore','ignore','pipe']});
+const server=spawn(process.execPath,[new URL('../server.mjs',import.meta.url).pathname],{env:{...process.env,PORT:port,HOST:'127.0.0.1',SLOP_PLATFORM_URL:'http://127.0.0.1:9',SLOP_INTERNAL_TOKEN_FILE:'/nope',SLOP_BOTTLES_FILE:`${tmpdir()}/crowd-${process.pid}/bottles.json`},stdio:['ignore','ignore','pipe']});
 let noise='';server.stderr.on('data',d=>noise+=d);
 for(let i=0;i<50;i++){try{if((await fetch(`http://127.0.0.1:${port}/health`)).ok)break;}catch{}await sleep(100);}
 const all=[],waits=[],gaps=[],offs=[];

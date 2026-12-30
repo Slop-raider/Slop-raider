@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import {mkdtemp,readdir,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join as path} from 'node:path';
 import {once} from 'node:events';
@@ -24,7 +24,7 @@ test('HTTP, sockets and the ballot contract, with rewards for what the server sa
   const startup=new Promise(done=>ready=done),folder=await mkdtemp(path(tmpdir(),'slop-')),tokenFile=path(folder,'token'),token='internal-token';
   t.after(()=>rm(folder,{recursive:true}));
   await writeFile(tokenFile,token+'\n');
-  Object.assign(process.env,{SLOP_INTERNAL_TOKEN_FILE:tokenFile,SLOP_PLATFORM_URL:'http://platform',HOST:'127.0.0.1',PORT:'0'});
+  Object.assign(process.env,{SLOP_INTERNAL_TOKEN_FILE:tokenFile,SLOP_BOTTLES_FILE:path(folder,'sea','bottles.json'),SLOP_PLATFORM_URL:'http://platform',HOST:'127.0.0.1',PORT:'0'});
   t.mock.method(console,'log',()=>{});
   t.mock.method(console,'warn',()=>{});
   const failed=t.mock.method(console,'error',()=>{});
@@ -146,6 +146,20 @@ test('HTTP, sockets and the ballot contract, with rewards for what the server sa
   await until(()=>four[0].ends.length);
   assert.equal(four[0].ends[0].by,'EVE');assert.equal(four[0].ends[0].kings,1);
   assert.equal(four[0].ends[0].best[0][0],'ANN');
+
+  // A message for a stranger, kept in a file outside the game.
+  four[0].say({t:'throw',w:[0,1,0]});four[0].say({t:'throw',w:[2,2,2]});four[0].say({t:'throw',w:[2,2,2]});
+  await until(()=>four[0].of('thrown').length===2);
+  const [no,yes]=four[0].of('thrown').map(m=>m.id);
+  assert.equal(no,'','that was no sentence');assert.match(yes,/^[0-9a-f]{12}$/);
+  assert.equal(hall.sea.bottles.size,1,'one for each life');
+  hall.sea.open({},hall.sea.bottles.get(yes));
+  four[0].say({t:'mail',mine:[yes],read:'nonsense'});
+  await until(()=>four[0].of('mail').length);
+  assert.deepEqual(four[0].of('mail')[0].news,[[yes,1,0,0,0]]);
+  let kept='';
+  for(let i=0;i<200&&!kept.includes('"n":1');i++){await sleep(20);kept=await readFile(process.env.SLOP_BOTTLES_FILE,'utf8').catch(()=>'');}
+  assert.equal(JSON.parse(kept).bottles[0].id,yes);
 
   // Coming and going all the time is not welcome.
   const pest=await join('Pest',false);
