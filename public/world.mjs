@@ -25,6 +25,8 @@ export const ARTIST={every:75*HZ,stay:45*HZ,paint:8*HZ,signature:15*HZ};
 export const BALL={every:80*HZ,stay:45*HZ,fly:8*HZ,rally:30*HZ,speed:20,hop:14,r:2.3,touch:3.3,cut:1.6,stamp:2.9,pop:6,edge:RADIUS-1.5,again:12};
 // Whoever is splatted leaves a grumpy ghost. It works for whoever loops it, and haunts the killer.
 export const GHOST={stay:20*HZ,most:3,haunt:8*HZ,revenge:12*HZ,burst:6,step:8};
+// Night falls on the whole island at once: 5s sunset, 45s dark, 3s sunrise. First after ~2m, then every 4m.
+export const NIGHT={first:120*HZ,every:240*HZ,sunset:5*HZ,dark:45*HZ,dawn:3*HZ,clouds:7,perCloud:3,maxWild:22,botMax:3,maxCarry:24,pickup:2.3,scatterWait:10,sprinkle:2.0};
 const CRUMB=12; // Cells that slop from the sky and ghosts always leave to a rival.
 const STOCK=[46,16,8,1],SPARED=5*HZ;
 
@@ -34,6 +36,21 @@ export let LAND=0;
 for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(Math.hypot(x+.5-MID,y+.5-MID)<RADIUS+.8){isle[y*N+x]=1;LAND++;}
 export const percent=land=>land/LAND*100;
 export const turnTo=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
+// Where a wild firefly is at tick `now`. Deterministic so server and browsers agree without per-tick news.
+export function fireflyAt(f,now){
+  let x=f.x,y=f.y;
+  if(f.fx!==undefined&&now<f.at+NIGHT.scatterWait){
+    const u=Math.max(0,Math.min(1,(now-f.at)/NIGHT.scatterWait)),e=1-(1-u)*(1-u);
+    x=f.fx+(f.x-f.fx)*e;y=f.fy+(f.y-f.fy)*e;
+  }else{
+    const t=now/HZ;
+    x+=Math.sin(t*1.15+f.a)*1.5+Math.cos(t*.67+f.a*1.7)*.7;
+    y+=Math.cos(t*1.03+f.a*1.3)*1.3+Math.sin(t*.59+f.a*.7)*.6;
+  }
+  const dx=x-MID,dy=y-MID,d=Math.hypot(dx,dy);
+  if(d>RADIUS-1.5){x=MID+dx/d*(RADIUS-1.5);y=MID+dy/d*(RADIUS-1.5);}
+  return [x,y];
+}
 
 // One step of walking. The browser runs this ahead of the server, so it depends on nothing else.
 export function stride(p,want,fast){
@@ -61,6 +78,7 @@ export function runs(cells){
 export class World{
   time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;crab=null;crabAt=75*HZ;cannon=null;cannonAt=48*HZ;raccoon=null;raccoonAt=85*HZ;ghosts=[];haunts=[];
   artist=null;artistAt=46*HZ;signature=null;ball=null;ballAt=70*HZ;
+  night=null;nightAt=NIGHT.first;flies=new Map();rockets=[];
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   #seen=new Uint8Array(N*N);
@@ -135,7 +153,7 @@ export class World{
     if(id>SEATS)return null;
     const [x,y]=this.home(p);
     Object.assign(p,{id,x,y,dir:Math.atan2(MID-y,MID-x),out:false,trip:p.trip||0,cells:[],points:[],land:0,top:0,coins:0,kills:0,kings:0,loot:[0,0,0,0],
-      sauce:0,bubble:0,splash:false,house:0,houseUntil:0,shot:false,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
+      sauce:0,bubble:0,splash:false,house:0,houseUntil:0,shot:false,flies:0,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
     p.want=p.dir;
     this.players.set(id,p);
     this.emit('in',id,p.name,p.bot?1:0,p.hat||0);
@@ -166,6 +184,7 @@ export class World{
       this.passCrown(p,killer);
     }
     p.end={how,by:killer,crowned,ghost:how==='left'?0:this.linger(p,how==='mum'?null:killer)};
+    if(p.flies>0)this.scatterFlies(p,how);
     if(how!=='left')for(let i=0,n=Math.min(12,3+Math.floor(share/2));i<n;i++){
       const a=this.random()*2*Math.PI,d=1+this.random()*4;
       this.put(COIN,p.x+Math.cos(a)*d,p.y+Math.sin(a)*d);
@@ -272,6 +291,7 @@ export class World{
     }
     this.unwind(p);
     this.claim(p,take.filter(c=>isle[c]),true);
+    if(p.flies>0&&this.here(p))this.launchFireworks(p);
   }
   // --- One tick ---
   // want: a direction, or null for hands off the wheel.
@@ -348,6 +368,7 @@ export class World{
     this.sketch();
     this.volley();
     this.spook();
+    this.daylight();
     for(const item of [...this.items.values()]){
       if(item.kind!==SLIME&&item.kind!==GOLD||item.hop>this.time)continue;
       item.hop=this.time+(item.kind===GOLD?16:32)+Math.floor(this.random()*30);
@@ -1332,5 +1353,144 @@ export class World{
         else this.splat(v,null,'king');
       }
     }
+  }
+  // --- Night, fireflies and fireworks ---
+  isDark(){return !!this.night&&this.time>=this.night.dark&&this.time<this.night.dawn;}
+  daylight(){
+    const n=this.time;
+    if(this.rockets.length){
+      const due=this.rockets.filter(r=>r.at<=n);
+      this.rockets=this.rockets.filter(r=>r.at>n);
+      for(const r of due)if(this.here(r.p))this.sprinkle(r);
+    }
+    const nt=this.night;
+    if(!nt){
+      if(n<this.nightAt)return;
+      const dusk=n,dark=dusk+NIGHT.sunset,dawn=dark+NIGHT.dark,end=dawn+NIGHT.dawn;
+      this.night={dusk,dark,dawn,end};
+      return this.emit('sunset',dusk,dark,dawn,end);
+    }
+    if(n===nt.dark){
+      this.emit('night',nt.dawn);
+      for(let i=0;i<NIGHT.clouds;i++)this.spawnCloud(2+(i%2?1:Math.floor(this.random()*2)));
+    }
+    if(this.isDark()){
+      for(const f of [...this.flies.values()]){
+        if(f.fx!==undefined&&n<f.at+NIGHT.scatterWait)continue;
+        const [fx,fy]=fireflyAt(f,n);
+        let best=null,close=NIGHT.pickup;
+        for(const p of this.players.values()){
+          if(p.shot||p.flies>=(p.bot?NIGHT.botMax:NIGHT.maxCarry))continue;
+          const d=Math.hypot(p.x-fx,p.y-fy);
+          if(d<close){close=d;best=p;}
+        }
+        if(best){
+          this.flies.delete(f.id);
+          best.flies++;
+          this.emit('flygot',f.id,best.id,best.flies);
+        }
+      }
+      if(n>nt.dark&&(n-nt.dark)%(3*HZ)===0&&n<nt.dawn-4*HZ&&this.flies.size<=NIGHT.maxWild-3){
+        this.spawnCloud(2+Math.floor(this.random()*2));
+      }
+    }
+    if(n===nt.dawn){
+      this.flies.clear();
+      this.emit('dawn',nt.end);
+    }
+    if(n>=nt.end){
+      const born=nt.dusk;
+      this.night=null;
+      this.nightAt=Math.max(n+30*HZ,born+NIGHT.every);
+    }
+  }
+  // A little cloud of fireflies drifting over free sand.
+  spawnCloud(count=NIGHT.perCloud){
+    let best=null,most=-Infinity;
+    for(let i=0;i<30;i++){
+      const [x,y]=this.spot(6);
+      if(this.owner[at(x,y)])continue;
+      let score=24;
+      for(const f of this.flies.values())score=Math.min(score,Math.hypot(f.x-x,f.y-y));
+      for(let dy=-4;dy<=4;dy+=2)for(let dx=-4;dx<=4;dx+=2)if(this.owner[at(x+dx,y+dy)])score-=2;
+      if(score>most){most=score;best=[x,y];}
+    }
+    if(!best)return;
+    const [cx,cy]=best,out=[];
+    for(let i=0;i<count&&this.flies.size<NIGHT.maxWild;i++){
+      const a=i/count*2*Math.PI+this.random()*.9,r=1.1+this.random()*1.8;
+      let x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;
+      const d=Math.hypot(x-MID,y-MID);
+      if(d>RADIUS-3){x=MID+(x-MID)/d*(RADIUS-3);y=MID+(y-MID)/d*(RADIUS-3);}
+      x=Math.round(x*10)/10;y=Math.round(y*10)/10;
+      const phase=Math.round(this.random()*628)/100;
+      const f={id:++this.ids,x,y,a:phase,at:this.time};
+      this.flies.set(f.id,f);
+      out.push(f.id,x,y,phase);
+    }
+    if(out.length)this.emit('flies',...out);
+  }
+  // Splatted while carrying fireflies: they scatter where you fell, free for anyone to grab.
+  scatterFlies(p,how){
+    const count=p.flies;
+    p.flies=0;
+    if(how==='left'||!this.isDark())return;
+    const fx=Math.round(p.x*10)/10,fy=Math.round(p.y*10)/10,out=[fx,fy];
+    for(let i=0;i<count;i++){
+      const a=i/count*2*Math.PI+this.random()*.5,r=2.5+this.random()*3.5;
+      let x=p.x+Math.cos(a)*r,y=p.y+Math.sin(a)*r;
+      const d=Math.hypot(x-MID,y-MID);
+      if(d>RADIUS-2.5){x=MID+(x-MID)/d*(RADIUS-2.5);y=MID+(y-MID)/d*(RADIUS-2.5);}
+      x=Math.round(x*10)/10;y=Math.round(y*10)/10;
+      const phase=Math.round(this.random()*628)/100;
+      const f={id:++this.ids,x,y,a:phase,fx,fy,at:this.time};
+      this.flies.set(f.id,f);
+      out.push(f.id,x,y,phase);
+    }
+    this.emit('flydrop',...out);
+  }
+  // Home in a closed loop: one rocket for every firefly, visible across the island.
+  launchFireworks(p){
+    const count=p.flies;
+    p.flies=0;
+    const x0=Math.round(p.x*10)/10,y0=Math.round(p.y*10)/10,base=this.random()*2*Math.PI,list=[];
+    for(let i=0;i<count;i++){
+      let tx=x0,ty=y0,far=12;
+      for(let tries=0;tries<24;tries++){
+        const a=base+(i+this.random()*.6)/count*2*Math.PI+(tries>3?this.random()*6.28:0);
+        far=10+(i%3)*8+this.random()*9;
+        tx=x0+Math.cos(a)*far;ty=y0+Math.sin(a)*far;
+        if(Math.hypot(tx-MID,ty-MID)<RADIUS-5)break;
+      }
+      const d=Math.hypot(tx-MID,ty-MID);
+      if(d>RADIUS-5){tx=MID+(tx-MID)/d*(RADIUS-5);ty=MID+(ty-MID)/d*(RADIUS-5);}
+      tx=Math.round(tx*10)/10;ty=Math.round(ty*10)/10;
+      const delay=i*4,flight=Math.round(24+Math.hypot(tx-x0,ty-y0)*.42);
+      this.rockets.push({p,x:tx,y:ty,at:this.time+delay+flight});
+      list.push(tx,ty,delay,flight);
+    }
+    this.emit('firework',p.id,x0,y0,...list);
+  }
+  // A small sprinkle of land where a rocket bursts. Spares newcomers and everybody's last bit.
+  sprinkle({p,x,y}){
+    const raw=new Set(this.disc(x,y,NIGHT.sprinkle));
+    // Add a few sprinkled outer specks for a starry burst look.
+    for(let i=0;i<4;i++){
+      const a=i*Math.PI/2+this.random()*.9,r=NIGHT.sprinkle+.5+this.random()*.9;
+      const gx=Math.floor(x+Math.cos(a)*r),gy=Math.floor(y+Math.sin(a)*r);
+      if(gx>=0&&gx<N&&gy>=0&&gy<N&&isle[gy*N+gx])raw.add(gy*N+gx);
+    }
+    const left=new Map(),take=[];
+    const far=c=>Math.hypot(c%N+.5-x,Math.floor(c/N)+.5-y);
+    for(const c of [...raw].sort((a,b)=>far(a)-far(b))){
+      const v=this.players.get(this.owner[c]);
+      if(v&&v!==p){
+        const rest=left.get(v)??v.land;
+        if(v.spared>this.time||rest<=CRUMB||this.cursed(p,c))continue;
+        left.set(v,rest-1);
+      }
+      take.push(c);
+    }
+    this.claim(p,take,false,10);
   }
 }

@@ -252,6 +252,14 @@ function event(type,a,what){
         if(id===you&&n>40)view.say(x,y+7,'+'+(n/LAND*100).toFixed(1)+'%',COLORS[id].light,1.3);
         return;
       }
+      // Small sprinkle of land dropped by a firework burst.
+      if(loop===10){
+        const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+.5;
+        if(id!==you&&!loud(x,y))return;
+        const n=view.flash(cells,COLORS[id]);
+        if(id===you&&loud(x,y))view.say(x,y+1,'+'+Math.max(.1,n/LAND*100).toFixed(1)+'%',COLORS[id].light,.85);
+        return;
+      }
       // Slop from the volcano comes down far from whoever set it off.
       if(loop===2){
         const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+1.5,far=loud(x,y);
@@ -680,6 +688,42 @@ function event(type,a,what){
         if(!view.flight)play.crown();
       }
       return;
+    case 'sunset':
+      if(ui.mode==='play'){play.sunset();notify('THE SUN IS SETTING! NIGHT IN 5s','#ffb35c',3.5);}
+      return;
+    case 'night':
+      if(ui.mode==='play'){play.owl();notify('NIGHT FALLS! CATCH FIREFLIES FOR FIREWORKS','#9cc4ff',3.5);}
+      return;
+    case 'dawn':
+      if(ui.mode==='play'){play.rooster();notify('GOOD MORNING! THE SUN IS UP',YELLOW,3);}
+      return;
+    case 'flygot':{
+      const [,by,count]=a;
+      if(what&&loud(what.x,what.y))view.splash(what.x,what.y,'#d8ff66',6,.5);
+      if(by===you&&you){
+        play.firefly(count);
+        if(count===1)notify('FIREFLY! CARRY IT HOME IN A LOOP','#d8ff66',2.8);
+      }
+      return;
+    }
+    case 'flydrop':{
+      const [fx,fy]=a,far=loud(fx,fy);
+      if(far){view.splash(fx,fy,'#e8ff7a',14,.8);if(ui.mode==='play')play.flyScatter(far);}
+      return;
+    }
+    case 'firework':{
+      const [id,x0,y0,...list]=a,count=list.length/4,mine=id===you&&you;
+      view.launchFireworks(id,x0,y0,list,island.n);
+      if(ui.mode!=='play')return;
+      if(mine){
+        view.say(x0,y0,count+(count===1?' FIREWORK!':' FIREWORKS!'),YELLOW,1.5);
+        notify(count+' FIREWORK'+(count>1?'S':'')+'! SPRINKLING LAND',COLORS[id].light,3.2);
+        buzz(50);
+      }else if(count>=4){
+        notify(name(id)+' LAUNCHED '+count+' FIREWORKS!',COLORS[id]?.light||YELLOW,2.8);
+      }
+      return;
+    }
     case 'clang':if((a[0]===you||a[1]===you)&&you&&ui.t>clangAt){clangAt=ui.t+.4;play.clang();}
   }
 }

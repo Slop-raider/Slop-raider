@@ -3,7 +3,7 @@ import {N,COIN,SLIME,CHEST,GOLD} from './world.mjs';
 import {sheet,stamp,recall,keep} from './stamp.mjs';
 
 export const INK='#2b1b4d',PAPER='#fff8e6',YELLOW='#ffd23f',FONT='"Arial Rounded MT Bold","Nunito","Trebuchet MS","DejaVu Sans",system-ui,sans-serif';
-const mix=(a,b,u)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-u)+parseInt(b.slice(i,i+2),16)*u).toString(16).padStart(2,'0')).join('');
+export const mix=(a,b,u)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-u)+parseInt(b.slice(i,i+2),16)*u).toString(16).padStart(2,'0')).join('');
 // Two neighbours in this list never look alike.
 export const COLORS=[null,...('#ff4f79,#3f8cff,#2fc45c,#ff9626,#a25bff,#17bfae,#ff6fd0,#8bc926,#e2483d,#5661e8,#f2b705,#1fa3e0,#c93f9f,#4aa36a,#ff7d5c,#7d7bff,'+
   '#b5761f,#e0559a,#35b58c,#c65bff,#d99a1c,#4d79c9,#9aa32b,#ef6a86').split(',').map(main=>({main,dark:mix(main,INK,.42),light:mix(main,'#ffffff',.45),deep:mix(main,INK,.68)}))];
@@ -255,7 +255,7 @@ export function blob(c,{color,dir=1.2,t=0,go=1,hat=0,lead=false,king=false,royal
   c.restore();
 }
 // Things on the sand. The pictures hold still, so what moves is added here. scale: real pixels in one unit.
-export function thing(c,kind,t,scale){
+export function thing(c,kind,t,scale,night=false){
   if(kind===COIN)return stamp(c,'coin',scale,-.85,-.5,1.7,1.1,g=>still(g,kind));
   if(kind===CHEST){
     stamp(c,'chest',scale,-1.05,-1.3,2.1,1.75,g=>still(g,kind));
@@ -265,10 +265,10 @@ export function thing(c,kind,t,scale){
   }
   const w=1+Math.sin(t*6)*.06;
   c.save();c.scale(w,1/w);
-  stamp(c,'slime'+kind,scale,-1,-1.25,2,1.65,g=>still(g,kind));
+  stamp(c,'slime'+kind+(night?'n':''),scale,-1.1,-1.65,2.35,2.05,g=>still(g,kind,night));
   c.restore();
 }
-function still(c,kind){
+function still(c,kind,night=false){
   if(kind===COIN){
     for(const [x,y] of [[-.34,.08],[.36,.1],[0,-.12]]){disc(c,x,y+.1,.42,.33,INK);disc(c,x,y+.05,.34,.25,'#d9920f');disc(c,x,y-.03,.34,.25,YELLOW);disc(c,x-.06,y-.07,.14,.08,'#fff3b8');}
   }else if(kind===CHEST){
@@ -283,7 +283,26 @@ function still(c,kind){
       c.fillStyle=fill;c.beginPath();c.moveTo(-.72-g,.14+g);c.bezierCurveTo(-.8-g,-1.05-g,.8+g,-1.05-g,.72+g,.14+g);c.closePath();c.fill();
     }
     disc(c,-.3,-.42,.09,.15,gold?'#fff8d0':'#c8ffab');
-    disc(c,-.17,-.2,.09,.13,INK);disc(c,.23,-.2,.09,.13,INK);
+    if(night){
+      // Sleepy happy eyes and a cozy droopy nightcap!
+      c.strokeStyle=INK;c.lineWidth=.1;c.lineCap='round';c.beginPath();
+      c.moveTo(-.3,-.2);c.quadraticCurveTo(-.17,-.12,-.04,-.2);
+      c.moveTo(.1,-.2);c.quadraticCurveTo(.23,-.12,.36,-.2);
+      c.stroke();
+      const cap=gold?'#6d3fd1':'#3f5ec9',stripe=gold?YELLOW:'#8cc4ff';
+      const cone=(g,fill)=>{
+        c.fillStyle=fill;c.beginPath();
+        c.moveTo(-.56-g,-.68);c.quadraticCurveTo(-.15,-1.52-g,.48+g,-1.44-g);
+        c.quadraticCurveTo(.92+g,-1.34-g,.96+g,-.88);c.quadraticCurveTo(.72,-.96,.52,-.68);
+        c.closePath();c.fill();
+      };
+      cone(.11,INK);cone(0,cap);
+      disc(c,.22,-1.16,.11,.11,stripe);disc(c,-.08,-1.02,.08,.08,stripe);
+      slab(c,-.64,-.84,1.24,.28,.13,INK);slab(c,-.56,-.77,1.08,.15,.07,PAPER);
+      disc(c,.95,-.86,.2,.2,INK);disc(c,.95,-.86,.13,.13,PAPER);
+    }else{
+      disc(c,-.17,-.2,.09,.13,INK);disc(c,.23,-.2,.09,.13,INK);
+    }
   }
 }
 function mountain(c,lava,glow){

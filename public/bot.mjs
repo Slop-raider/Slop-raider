@@ -1,5 +1,5 @@
 // Computer blobs. They see the island like anybody else, and only steer.
-import {N,MID,RADIUS,SPEED,HZ,CHEST,COIN,CANNON,BALL,at,isle,percent} from './world.mjs';
+import {N,MID,RADIUS,SPEED,HZ,CHEST,COIN,CANNON,BALL,NIGHT,fireflyAt,at,isle,percent} from './world.mjs';
 
 const NAMES='GLOOP,MR DRIP,BLORB,SQUISH,OOZY,PUDDLE,SLIMON,GOOBER,SPLOTCH,JELLY JAN,MUCK,BLOBERT,DRIZZLE,GUNK,SOUPY,STICKY RIK,WOBBLES,SLURP,PLOP,GRAVY,CUSTARD,FONDUE,SIR OOZE,GLOBBY'.split(',');
 export function newBot(taken,random=Math.random){
@@ -111,9 +111,19 @@ export function steer(w,p,m=p.mind){
   if(m.rush&&m.rush!==target){m.rush=null;m.plan=null;}
   if(p.out){
     const home=nearestHome(w,p),danger=threat(w,p);
-    // Home before anybody gets to the tail, if it pays attention.
-    const hurry=w.artist?.p===p&&home[2]+4>=(w.artist.until-w.time)/HZ*SPEED;
+    // Home before anybody gets to the tail, if it pays attention. Bots with 3 fireflies head home to launch them.
+    const hurry=w.artist?.p===p&&home[2]+4>=(w.artist.until-w.time)/HZ*SPEED||!m.rush&&p.flies>=NIGHT.botMax;
     if(hurry||p.points.length*2/HZ*SPEED>m.greed*(m.rush?9:5)||!w.safe(p)&&danger<home[2]*(.45+m.wary*.8)+m.wary*4){m.plan=null;m.chase=null;goal=home;}
+  }
+  // At night, bots also gather nearby fireflies (up to three at a time), without dropping an active visitor rush.
+  if(!goal&&!m.rush&&w.isDark()&&p.flies<NIGHT.botMax&&w.flies.size&&(!p.out||p.points.length<24)){
+    let bestFly=null,nearD=14;
+    for(const f of w.flies.values()){
+      if(f.fx!==undefined&&w.time<f.at+NIGHT.scatterWait)continue;
+      const pos=fireflyAt(f,w.time),d=far(p,pos);
+      if(d<nearD){nearD=d;bestFly=pos;}
+    }
+    if(bestFly){m.plan=null;goal=bestFly;}
   }
   // Chase down a bolting raccoon carrying stolen land!
   const rc=w.raccoon;

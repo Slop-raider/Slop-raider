@@ -1,6 +1,7 @@
 // The island and everybody on it.
-import {N,MID,RADIUS,HZ,ARTIST,BALL,KING,CRAB,CANNON,RACCOON,GOLD,SLIME} from './world.mjs';
+import {N,MID,RADIUS,HZ,ARTIST,BALL,KING,CRAB,CANNON,RACCOON,GOLD,SLIME,fireflyAt} from './world.mjs';
 import {Ground,TILT,THICK,shore} from './ground.mjs';
+import {SKY,nightMood,glow,nightEyes,firefly,sparkle} from './night.mjs';
 import {turn} from './stamp.mjs';
 import {Parade,waddle,giantMum,webbedFoot,mumState} from './ducks.mjs';
 import {ghost,drift} from './ghosts.mjs';
@@ -17,6 +18,14 @@ export {TILT};
 const sizeOf=item=>item.kind===2?1.05:item.kind===GOLD?1.15:.85;
 const clamp01=x=>Math.min(1,Math.max(0,x));
 const lit=new Uint8Array(N*N); // Scratch paper for the outline of new land.
+function nearLand(owner,x,y){
+  const cx=Math.floor(x),cy=Math.floor(y);
+  for(let dy=-2;dy<=2;dy+=2)for(let dx=-2;dx<=2;dx+=2){
+    const gx=cx+dx,gy=cy+dy;
+    if(gx>=0&&gx<N&&gy>=0&&gy<N&&owner[gy*N+gx])return true;
+  }
+  return false;
+}
 
 function ring(c,x,y,r,angle){
   c.strokeStyle='#ffffff';c.lineWidth=.3;c.globalAlpha=.8;c.beginPath();
@@ -63,9 +72,17 @@ export class View{
   base=20;zoom=1; // k is these two together. The zoom is only for shots from the cannon.
   // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
   dust=1;seen=0;era=0;
-  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];strays=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  lands=new Map();bits=[];words=[];flashes=[];lava=[];fireworks=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];strays=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
-  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.strays=[];this.volley=new Volley();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.fireworks=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.strays=[];this.volley=new Volley();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
+  launchFireworks(id,x0,y0,list,n){
+    const color=COLORS[id]||COLORS[1];
+    for(let i=0;i<list.length;i+=4){
+      const [tx,ty,delay,flight]=list.slice(i,i+4);
+      this.fireworks.push({id,x0,y0,tx,ty,from:n+delay,to:n+delay+flight,high:11+flight*.14,color,launched:false,burst:false,age:0});
+    }
+    if(this.fireworks.length>60)this.fireworks.splice(0,this.fireworks.length-60);
+  }
   fleeRaccoon(x0,y0,ex,ey,caught=false){
     this.raccoonRun.push({x0,y0,ex,ey,x:x0,y:y0,t:0,caught,dur:Math.max(.55,Math.hypot(ex-x0,ey-y0)/RACCOON.flee)});
     if(this.raccoonRun.length>3)this.raccoonRun.shift();
@@ -238,19 +255,20 @@ export class View{
     const ground=(dx=0,dy=0)=>c.setTransform(k*ratio,0,0,k*TILT*ratio,(ui.w/2+ox-(X-dx)*k)*ratio,(ui.h/2+oy-(Y-dy)*k*TILT)*ratio);
     const stand=(x,y,s=1,z=0)=>c.setTransform(k*s*ratio,0,0,k*s*ratio,(ui.w/2+ox+(x-X)*k)*ratio,(ui.h/2+oy+(y-Y)*k*TILT-z*k)*ratio);
     const wide=ui.w/2/k+3,high=ui.h/2/k/TILT+4,seen=(x,y,m=0)=>Math.abs(x-X)<wide+m&&Math.abs(y-Y)<high+m;
+    // Where the server is by now, in ticks, but smooth.
+    const now=island.show+3,mood=nightMood(island.night,now),sky=SKY[mood.step],dark=mood.dark,nightCaps=dark>=.55;
     c.globalAlpha=1;c.lineCap='round';c.lineJoin='round';
     // The sea, with rings of foam.
     const far=Math.hypot(Math.abs(X-MID)+wide,Math.abs(Y-MID)+high);
     if(!this.ground.cacheSea&&far>RADIUS-2){
       c.setTransform(1,0,0,1,0,0);
-      c.fillStyle='#2fb5cf';c.fillRect(0,0,canvas.width,canvas.height);
+      c.fillStyle=sky.sea;c.fillRect(0,0,canvas.width,canvas.height);
       ground();
-      shore(c,Math.sin(t*1.3)*.35);
+      shore(c,Math.sin(t*1.3)*.35,sky);
     }
-    this.ground.draw(c,this.lands,{x:X,y:Y,k,ratio,ox,oy,still:k===goal,rough:this.zoom<1?this.base*small*ratio:0},canvas.width,canvas.height);
+    this.ground.draw(c,this.lands,{x:X,y:Y,k,ratio,ox,oy,still:k===goal,rough:this.zoom<1?this.base*small*ratio:0,step:mood.step},canvas.width,canvas.height);
     const lift=THICK/TILT;
-    // Where the server is by now, in ticks, but smooth.
-    const now=island.show+3,mp=mumState(island.mum,now);
+    const mp=mumState(island.mum,now);
     // Keep every tail (including its danger flash) visible over the parade.
     const art=island.artist,painter=island.players.get(art?.by),canvasSpot=art?.canvas;
     const target=canvasSpot||art,paintColor=COLORS[art?.thief||art?.by];
@@ -370,19 +388,21 @@ export class View{
     for(const h of island.haunts.values())if(h.own&&me&&h.by===me.id)this.parade.sheet=true;
     const rc=island.raccoon;
     this.parade.bandit=!!(rc&&rc.state>=1&&rc.bandit&&me&&rc.by===me.id);
+    this.parade.setNight(dark>=.7,t);
     this.parade.follow(this.volley.busy?null:trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*this.base),mp);
     this.parade.draw(c,stand,t,this.calm,fine,ballAt);
-    // Tails.
+    // Tails. At night, every tail glows so you can see what to bite and what to avoid.
     for(const p of island.players.values()){
       const list=p===me?trail:island.tail(p);
       if(!list||list.length<2)continue;
       const path=tailPath(list,X-wide,Y-high,X+wide,Y+high);
       if(!path)continue;
       const color=COLORS[p.id],mine=p.id===island.you,hot=mine&&ui.danger>0&&Math.sin(t*22)>0;
-      ground(0,.3);c.strokeStyle=color.deep;c.lineWidth=1.3;c.stroke(path);
+      if(dark>.4){ground(0,-.1);c.strokeStyle=color.light;c.lineWidth=2.15;c.globalAlpha=.3*dark;c.stroke(path);c.globalAlpha=1;}
+      else{ground(0,.3);c.strokeStyle=color.deep;c.lineWidth=1.3;c.stroke(path);}
       if(p.flags&4){ground(0,-.1);c.strokeStyle='#ffffff';c.lineWidth=1.75;c.globalAlpha=.75;c.stroke(path);c.globalAlpha=1;}
       ground(0,-.1);c.strokeStyle=hot?'#ffffff':color.main;c.lineWidth=1.05;c.stroke(path);
-      ground(-.04,-.32);c.strokeStyle=hot?'#ff4f79':color.light;c.lineWidth=.24;c.stroke(path);
+      ground(-.04,-.32);c.strokeStyle=hot?'#ff4f79':color.light;c.lineWidth=.24+.12*dark;c.stroke(path);
     }
     // Where somebody is going to come down, and their shadow on the way there.
     const pilot=shot&&island.players.get(shot.id),flying=pilot?.aloft;
@@ -481,7 +501,7 @@ export class View{
     }
     for(const o of this.craters){o.t+=dt*1.4;if(o.t<1&&seen(o.x,o.y,5))up.push({x:o.x,y:o.y,crater:o});}
     this.craters=this.craters.filter(o=>o.t<1);
-    const lead=ui.table[0];
+    const lead=ui.table[0],refX=me?me.sx:X,refY=me?me.sy:Y;
     for(const p of island.players.values()){
       if(p.aloft?.phase==='in'||p.aloft?.phase==='air')continue;
       // Boing! In a bow from under the splash to where the server has put them.
@@ -492,7 +512,10 @@ export class View{
         if(b.t>=1||this.calm)p.boing=null;
         else{x=b.x+(p.sx-b.x)*b.t;y=b.y+(p.sy-b.y)*b.t;z=4*b.t*(1-b.t)*4.5;spin=Math.sin(b.t*Math.PI)*.9*(p.sx<b.x?-1:1);}
       }else if(p.aloft){z=4*p.aloft.u*(1-p.aloft.u)*2.5+p.aloft.u*3;}
-      if(seen(x,y,2))up.push({x,y,p,z,spin});
+      if(seen(x,y,2)){
+        const hidden=dark>.65&&p.id!==island.you&&island.crown!==p.id&&!nearLand(island.owner,x,y)&&Math.hypot(x-refX,y-refY)>10.5;
+        up.push({x,y,p,z,spin,hidden});
+      }
     }
     up.sort((a,b)=>a.y-b.y);
     // The shadows of all the little things at once.
@@ -503,7 +526,7 @@ export class View{
       if(o.i){
         const s=sizeOf(o.i),born=o.i.kind===0||o.i.kind===2?Math.min(1,.2+o.u*1.1):1;
         stand(o.x,o.y,s*born,o.z+(o.i.kind===0?Math.sin(t*3+o.i.id)*.08+.1:.1));
-        thing(c,o.i.kind,t+o.i.id,fine*s);
+        thing(c,o.i.kind,t+o.i.id,fine*s,nightCaps);
       }else if(o.hill){
         // First only smoke and a trembling heap, then all of it.
         const wait=hill.up-now,out=Math.min(1,Math.max(0,-wait/12)),late=Math.max(0,1-(hill.until-now)/240);
@@ -511,6 +534,7 @@ export class View{
         ground();
         ring(c,o.x,o.y,4.1,-t*.5);
         c.globalAlpha=.24;disc(c,o.x,o.y+.35,3.2,2.3,INK);c.globalAlpha=1;
+        if(dark>.2){stand(o.x,o.y,1,1.6);c.globalAlpha=dark;glow(c,'volc','#ff6e26',YELLOW,4.6,fine);c.globalAlpha=1;}
         stand(o.x+tremble,o.y,2);
         if(wait>0)heap(c,high);else volcano(c,{t:this.calm?0:t,rise,rage:this.calm?0:late,scale:2*fine});
         stand(o.x,o.y,2,1.5*2*rise);
@@ -575,6 +599,10 @@ export class View{
         ground();
         if(o.ball===pose&&!ball.to)ring(c,ball.x,ball.y,3.7,this.calm?0:-t*.6);
         c.globalAlpha=(ball?.to?.36:.24)*fade;disc(c,o.x,o.y+.3,BALL.r*low,BALL.r*.8*low,INK);c.globalAlpha=fade;
+        if(dark>.2){
+          stand(o.x,o.y+.6,1,z+BALL.r*.85);
+          c.globalAlpha=dark*fade;glow(c,'ball'+by,COLORS[by]?.main||YELLOW,COLORS[by]?.light||PAPER,BALL.r*2.15,fine);c.globalAlpha=fade;
+        }
         stand(o.x,o.y+.6,BALL.r,z);
         beachBall(c,{by,roll:o.ball.roll,squash:o.ball.squash},fine*BALL.r);
         c.globalAlpha=1;
@@ -658,6 +686,7 @@ export class View{
         // Loop here.
         ring(c,o.x,o.y,KING.r*1.75,t*(dizzy?1.4:.5));
         c.globalAlpha=.22;disc(c,o.x,o.y+.3,KING.r*(dizzy?1.25:1.1),KING.r*.95,INK);c.globalAlpha=1;
+        if(dark>.2){stand(o.x,o.y,1,KING.r*.9);c.globalAlpha=dark;glow(c,'king',island.crown?KINGLY.main:YELLOW,PAPER,KING.r*2.2,fine);c.globalAlpha=1;}
         stand(o.x,o.y,KING.r*.92,dizzy?0:Math.abs(Math.sin(t*3.2))*.35);
         if(dizzy)c.scale(1.16,.84);
         blob(c,{color:KINGLY,dir:king.sd,t:t*.6,go:dizzy?0:1,king:true,royal:!this.flight,dizzy,scale:fine*KING.r*.92});
@@ -668,56 +697,87 @@ export class View{
           }
         }
       }else{
-        const {p}=o,color=COLORS[p.id],home=!(p.flags&1);
-        ground();c.globalAlpha=.24;disc(c,o.x,o.y+.25,1.35,1.25,INK);c.globalAlpha=1;
+        const {p,hidden}=o,color=COLORS[p.id],home=!(p.flags&1),flies=p.flags>>7;
         const grow=1.22*Math.min(1,.3+(island.n-p.born)/12);
-        // Down the barrel head first.
-        stand(o.x,o.y,grow*(p.aloft?1-.45*p.aloft.u:1),(home?THICK:.12)+o.z);
-        if(o.spin)c.rotate(o.spin);
-        // A mighty headbutt: back, and then all of it forward.
-        const butt=(t-p.butt)/.42;
-        if(butt<1&&!this.calm){
-          const push=Math.sin(butt*Math.PI*1.5-.6)*(1-butt)*1.1;
-          c.translate(Math.cos(p.sd)*push,Math.sin(p.sd)*push*TILT);c.rotate(Math.cos(p.sd)*push*.5);c.scale(1+push*.22,1-push*.22);
-        }
-        // Hot Sauce burns behind the back, not in the face.
-        if(p.flags&2)for(let i=0;i<3;i++){const u=(t*2.4+i/3)%1;c.globalAlpha=1-u;poly(c,i%2?'#ff9626':'#ff4f29',-.85+i*.85-.16,.1-u*.2,-.85+i*.85,-1.3-u*1.1,-.85+i*.85+.16,.1-u*.2);c.globalAlpha=1;}
-        const royal=island.crown===p.id&&!this.flight;
-        const released=t-p.released,landed=t-p.landed;
-        const press=royal?1:this.flight?.to===p.id?this.flight.press:0;
-        let hatHeight=1-.8*press;
-        if(!this.calm){
-          if(!royal&&released<.65)hatHeight=1-.8*Math.exp(-released*7)*Math.cos(released*21);
-          if(royal&&landed<.35){
-            const squash=.2*Math.sin(Math.PI*landed/.35)**2;
-            c.scale(1+squash,1-squash);
+        if(hidden){
+          // Away from glowing land at night: just a pair of blinking eyes in the dark.
+          stand(o.x,o.y,grow*(p.aloft?1-.45*p.aloft.u:1),.12+o.z);
+          nightEyes(c,{dir:p.sd,t:t+p.id*.37,scale:fine*1.22});
+        }else{
+          ground();c.globalAlpha=.24;disc(c,o.x,o.y+.25,1.35,1.25,INK);c.globalAlpha=1;
+          const royal=island.crown===p.id&&!this.flight;
+          if(royal&&dark>.2){
+            stand(o.x,o.y,1,1.1+o.z);
+            c.globalAlpha=dark;glow(c,'crown',YELLOW,'#ffffff',3.3,fine);c.globalAlpha=1;
           }
-        }
-        const houseKind=(p.flags>>4)&3,wearing=houseKind&&this.houseFly?.to!==p.id;
-        const hLand=t-p.houseLanded;
-        if(!this.calm&&wearing&&hLand<.32){
-          const squash=.22*Math.sin(Math.PI*hLand/.32)**2;
-          c.scale(1+squash,1-squash);
-        }
-        if(wearing)houseWearer(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,kind:houseKind,wobble:!!(p.flags&64),scale:fine*1.22,calm:this.calm});
-        else blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,mood:home?'':'brave',scale:fine*1.22});
-        if(royal){
-          if(!this.calm&&landed<.54){
-            const u=landed/.54;
-            for(let i=0;i<7;i++){
-              const a=i*Math.PI/6,d=2.2+u*1.6;
-              star(c,Math.cos(a)*d,-2-Math.sin(a)*d,.31*(1-u*u));
+          // Down the barrel head first.
+          stand(o.x,o.y,grow*(p.aloft?1-.45*p.aloft.u:1),(home?THICK:.12)+o.z);
+          if(o.spin)c.rotate(o.spin);
+          // A mighty headbutt: back, and then all of it forward.
+          const butt=(t-p.butt)/.42;
+          if(butt<1&&!this.calm){
+            const push=Math.sin(butt*Math.PI*1.5-.6)*(1-butt)*1.1;
+            c.translate(Math.cos(p.sd)*push,Math.sin(p.sd)*push*TILT);c.rotate(Math.cos(p.sd)*push*.5);c.scale(1+push*.22,1-push*.22);
+          }
+          // Hot Sauce burns behind the back, not in the face.
+          if(p.flags&2)for(let i=0;i<3;i++){const u=(t*2.4+i/3)%1;c.globalAlpha=1-u;poly(c,i%2?'#ff9626':'#ff4f29',-.85+i*.85-.16,.1-u*.2,-.85+i*.85,-1.3-u*1.1,-.85+i*.85+.16,.1-u*.2);c.globalAlpha=1;}
+          const released=t-p.released,landed=t-p.landed;
+          const press=royal?1:this.flight?.to===p.id?this.flight.press:0;
+          let hatHeight=1-.8*press;
+          if(!this.calm){
+            if(!royal&&released<.65)hatHeight=1-.8*Math.exp(-released*7)*Math.cos(released*21);
+            if(royal&&landed<.35){
+              const squash=.2*Math.sin(Math.PI*landed/.35)**2;
+              c.scale(1+squash,1-squash);
             }
           }
-          for(const side of [-1,1]){
-            const r=this.calm?.13:.12+.09*Math.sin(t*7+side*2);
-            disc(c,side*1.72,-2.36,r,r*.27,PAPER);disc(c,side*1.72,-2.36,r*.27,r*1.25,PAPER);
+          const houseKind=(p.flags>>4)&3,wearing=houseKind&&this.houseFly?.to!==p.id;
+          const hLand=t-p.houseLanded;
+          if(!this.calm&&wearing&&hLand<.32){
+            const squash=.22*Math.sin(Math.PI*hLand/.32)**2;
+            c.scale(1+squash,1-squash);
+          }
+          if(wearing)houseWearer(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,kind:houseKind,wobble:!!(p.flags&64),scale:fine*1.22,calm:this.calm});
+          else blob(c,{color,dir:p.sd,t:t+p.id*.37,hat:p.hat,lead:p===lead,royal,hatHeight,mood:home?'':'brave',scale:fine*1.22});
+          if(royal){
+            if(!this.calm&&landed<.54){
+              const u=landed/.54;
+              for(let i=0;i<7;i++){
+                const a=i*Math.PI/6,d=2.2+u*1.6;
+                star(c,Math.cos(a)*d,-2-Math.sin(a)*d,.31*(1-u*u));
+              }
+            }
+            for(const side of [-1,1]){
+              const r=this.calm?.13:.12+.09*Math.sin(t*7+side*2);
+              disc(c,side*1.72,-2.36,r,r*.27,PAPER);disc(c,side*1.72,-2.36,r*.27,r*1.25,PAPER);
+            }
+            if(dark>.2){
+              // Extra bright crown sparkles in the dark: no hiding for the crown wearer!
+              for(let i=0;i<4;i++){
+                const a=(this.calm?0:t*3.2)+i*Math.PI/2,sr=(this.calm?.28:.24+.14*Math.sin(t*9+i*1.7))*dark;
+                c.save();c.translate(Math.cos(a)*1.9,-1.8+Math.sin(a)*.85);c.scale(sr,sr);
+                sparkle(c,fine*.38);
+                c.restore();
+              }
+            }
+          }
+          if(p.flags&12){
+            c.globalAlpha=.2;disc(c,0,-.66,1.62,1.62,'#ffffff');c.globalAlpha=.9;
+            c.strokeStyle='#ffffff';c.lineWidth=.11;c.beginPath();c.ellipse(0,-.66,1.62,1.62,0,royal?5.7:0,royal?10:2*Math.PI);c.stroke();
+            c.lineWidth=.16;c.beginPath();c.ellipse(0,-.66,1.3,1.3,0,3.5,royal?3.85:4.4);c.stroke();c.globalAlpha=1;
           }
         }
-        if(p.flags&12){
-          c.globalAlpha=.2;disc(c,0,-.66,1.62,1.62,'#ffffff');c.globalAlpha=.9;
-          c.strokeStyle='#ffffff';c.lineWidth=.11;c.beginPath();c.ellipse(0,-.66,1.62,1.62,0,royal?5.7:0,royal?10:2*Math.PI);c.stroke();
-          c.lineWidth=.16;c.beginPath();c.ellipse(0,-.66,1.3,1.3,0,3.5,royal?3.85:4.4);c.stroke();c.globalAlpha=1;
+        // Carried fireflies circle the blob's hat, glowing brightly even in the dark!
+        if(flies>0){
+          const rad=1.25+Math.min(6,flies)*.08;
+          for(let fi=0;fi<flies;fi++){
+            const a=(this.calm?0:t*3.4)+fi*2*Math.PI/flies;
+            const z=2.25+o.z+(this.calm?0:Math.sin(t*4.5+fi*1.7)*.25);
+            stand(o.x+Math.cos(a)*rad,o.y+Math.sin(a)*rad*.55,.58,z);
+            c.globalAlpha=this.calm?.9:.72+.28*Math.sin(t*7+fi*2.1);
+            firefly(c,fine*.58);
+          }
+          c.globalAlpha=1;
         }
       }
     }
@@ -763,6 +823,73 @@ export class View{
       disc(c,0,0,1.16,1.16,INK);disc(c,0,0,1,1,b.color.main);disc(c,-.3,-.34,.32,.26,b.color.light);
     }
     this.lava=this.lava.filter(b=>!b.done);
+    // Wild fireflies drifting over the free sand.
+    if(island.flies.size){
+      for(const f of island.flies.values()){
+        const [fx,fy]=fireflyAt(f,now);
+        if(!seen(fx,fy,3))continue;
+        const bob=this.calm?.85:.85+Math.sin(t*2.6+f.a)*.35;
+        stand(fx,fy,.74,bob);
+        c.globalAlpha=this.calm?.88:.65+.35*Math.sin(t*5.2+f.id*1.9);
+        firefly(c,fine*.74);
+      }
+      c.globalAlpha=1;
+    }
+    // Fireworks: climbing rockets and bright colorful bursts visible high in the sky!
+    for(const fw of this.fireworks){
+      if(now<fw.from)continue;
+      if(!fw.launched){
+        fw.launched=true;
+        if(ui.mode==='play'||ui.mode==='over')play.rocket(Math.max(.22,1-Math.hypot(fw.x0-X,fw.y0-Y)/62));
+      }
+      if(now<fw.to){
+        const u=(now-fw.from)/Math.max(1,fw.to-fw.from);
+        const rx=fw.x0+(fw.tx-fw.x0)*u,ry=fw.y0+(fw.ty-fw.y0)*u,rz=1.2+Math.sin(u*Math.PI*.62)*fw.high;
+        if(seen(fw.tx,fw.ty,3)){
+          ground();c.globalAlpha=.18+.22*u;
+          c.strokeStyle=fw.color.light;c.lineWidth=.22;c.beginPath();c.ellipse(fw.tx,fw.ty,2.2*(1-u*.3),2.2*(1-u*.3),0,0,2*Math.PI);c.stroke();
+          c.globalAlpha=1;
+        }
+        if(seen(rx,ry-rz/TILT,6)){
+          for(let i=3;i>0;i--){
+            const v=Math.max(0,u-i*.04);
+            const tx=fw.x0+(fw.tx-fw.x0)*v,ty=fw.y0+(fw.ty-fw.y0)*v,tz=1.2+Math.sin(v*Math.PI*.62)*fw.high;
+            stand(tx,ty,1,tz);
+            c.globalAlpha=.75-i*.18;disc(c,0,0,.38-i*.07,.38-i*.07,i===1?YELLOW:fw.color.light);
+          }
+          c.globalAlpha=1;
+          stand(rx,ry,1,rz);
+          disc(c,0,0,.5,.5,fw.color.main);disc(c,0,0,.28,.28,'#ffffff');
+        }
+      }else{
+        if(!fw.burst){
+          fw.burst=true;fw.age=0;
+          if(ui.mode==='play'||ui.mode==='over')play.firework(Math.max(.25,1-Math.hypot(fw.tx-X,fw.ty-Y)/68));
+        }
+        fw.age+=dt;
+        const b=fw.age/.95;
+        if(b<1&&seen(fw.tx,fw.ty-fw.high/TILT,14)){
+          const rad=(1-(1-b)*(1-b))*5.2,drop=b*b*2.6,fade=Math.max(0,1-b*b);
+          if(b<.45){
+            stand(fw.tx,fw.ty,1,fw.high-drop*.3);
+            c.globalAlpha=(1-b/.45)*.85;glow(c,'fw'+fw.id,fw.color.main,fw.color.light,3.4+b*4.5,fine);c.globalAlpha=1;
+          }
+          stand(fw.tx,fw.ty,1,fw.high-drop);
+          const cols=[fw.color.light,fw.color.main,YELLOW];
+          for(let ci=0;ci<3;ci++){
+            c.fillStyle=cols[ci];c.globalAlpha=fade;c.beginPath();
+            for(let s=ci;s<12;s+=3){
+              const a=s*Math.PI/6+fw.id*.3,r2=rad*(ci===2?.65:1),sx=Math.cos(a)*r2,sy=Math.sin(a)*r2*.82;
+              const sr=(.34-b*.18)*(ci===0?1.15:1);
+              if(sr>.02){c.moveTo(sx+sr,sy);c.ellipse(sx,sy,sr,sr,0,0,2*Math.PI);}
+            }
+            c.fill();
+          }
+          c.globalAlpha=1;
+        }
+      }
+    }
+    this.fireworks=this.fireworks.filter(fw=>!fw.burst||fw.age<.95);
     // Draw adjacent drops of the same colour in a single path, in screen order.
     let ink=null;
     for(const b of this.bits){
@@ -834,7 +961,7 @@ export class View{
     for(const o of up)if(o.ghost&&(t*.45+o.ghost.id*.37)%1<.6)this.bubble('hmpf',o.x,o.y,o.ghost.hat?4.8:3.6,50);
       else if(o.haunt?.there&&(t*.9+o.haunt.id*.37)%1<.6)this.bubble('boo!',o.x,o.y,o.haunt.hat?5.4:4.1,48);
     const size=Math.round(Math.max(10,Math.min(15,this.base*.62))*2)/2;
-    for(const o of up)if(o.p&&o.p.id!==island.you){
+    for(const o of up)if(o.p&&o.p.id!==island.you&&!o.hidden){
       const [x,y]=this.put(o.x,o.y,-1.35);
       text(c,o.p.name,x,y,size,o.p.id===ui.nemesis?'#ff9db1':PAPER,'center',3.5,0,Math.max(.72,this.zoom));
     }

@@ -9,6 +9,7 @@ import {cannonIcon} from './cannon.mjs';
 import {artist,easel,mouseIcon,paw,thread} from './artist.mjs';
 import {raccoonIcon} from './raccoon.mjs';
 import {ballIcon} from './ball.mjs';
+import {SKY,nightMood,skyIcon} from './night.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
 export const DARES=[
@@ -201,6 +202,28 @@ export class Hud{
     const wearer=island.players.get(island.crown);
     let slot=0;
     const badgeY=()=>by+(small?60:77)+slot++*(small?27:39),badgeS=small?.69:1;
+    const mood=nightMood(island.night,island.show+3);
+    if(mood.phase!=='day'){
+      const y=badgeY(),secs=Math.max(1,Math.ceil(mood.left));
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
+      slab(c,0,-17,205,34,13,INK);
+      c.save();c.translate(22,0);c.scale(13,13);skyIcon(c,mood.phase,13*ui.r*badgeS);c.restore();
+      const label=mood.phase==='sunset'?'SUNSET!':mood.phase==='night'?'NIGHT':'SUNRISE!';
+      const col=mood.phase==='sunset'?'#ffb35c':mood.phase==='night'?'#9cc4ff':YELLOW;
+      text(c,label,43,0,16,col,'left',0,115);
+      if(mood.phase!=='dawn')text(c,secs+'s',193,0,16,secs<=5?'#ffaa55':PAPER,'right',0);
+      c.restore();
+    }
+    const myFlies=me?me.flags>>7:0;
+    if(myFlies>0){
+      const y=badgeY();
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
+      slab(c,0,-17,205,34,13,INK);
+      c.save();c.translate(22,0);c.scale(14,14);skyIcon(c,'fly',14*ui.r*badgeS);c.restore();
+      text(c,myFlies+(myFlies===1?' FIREFLY':' FIREFLIES'),42,0,14,'#d8ff66','left',0,96);
+      text(c,'LOOP!',194,0,13,YELLOW,'right',0);
+      c.restore();
+    }
     if(wearer){
       const seconds=Math.max(0,Math.ceil((island.kingAt-island.n)/HZ)),y=badgeY();
       c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
@@ -318,11 +341,11 @@ export class Hud{
     // The whole island.
     const mr=small?42:72,x0=w-mr-(small?12:20),y0=h-mr*.86-(small?14:20),k=mr/RADIUS;
     // Land changes hands all the time. A few times a second is often enough on something this small.
-    const {view}=ui,due=view.era+':'+view.seen;
-    if(due!==this.charted&&(ui.t-this.chartAt>.35||!this.charted.startsWith(view.era+':'))){this.charted=due;this.chartAt=ui.t;}
+    const {view}=ui,due=view.era+':'+view.seen+':'+mood.step;
+    if(due!==this.charted&&(ui.t-this.chartAt>.35||!this.charted.startsWith(view.era+':')||!this.charted.endsWith(':'+mood.step))){this.charted=due;this.chartAt=ui.t;}
     this.on(this.chart,this.charted,x0-mr-6,y0-(mr+6)*.86,mr*2+12,(mr+6)*1.72,()=>{
-      const {c}=this;
-      c.globalAlpha=.85;disc(c,x0,y0,mr+5,(mr+5)*.86,INK);c.globalAlpha=1;disc(c,x0,y0,mr,mr*.86,'#f0dfb4');
+      const {c}=this,sky=SKY[mood.step];
+      c.globalAlpha=.85;disc(c,x0,y0,mr+5,(mr+5)*.86,INK);c.globalAlpha=1;disc(c,x0,y0,mr,mr*.86,sky.checker);
       c.translate(x0-MID*k,y0-MID*k*.86);c.scale(k,k*.86);
       for(const [id,{path}] of view.lands){c.fillStyle=COLORS[id].main;c.fill(path);}
     });
@@ -396,8 +419,21 @@ export class Hud{
       }
       dot(mp.x,mp.y,small?4:5.2,YELLOW);
     }
-    // Everybody sees where the slop is flying.
+    // Everybody sees where the slop is flying, and every firework burst across the island!
     for(const b of ui.view.lava){const u=Math.min(1,Math.max(0,(island.show+3-b.from)/(b.to-b.from)));dot(b.x0+(b.x-b.x0)*u,b.y0+(b.y-b.y0)*u,1.6+Math.sin(u*Math.PI)*1.6,b.color.main);}
+    for(const fw of ui.view.fireworks){
+      const now=island.show+3;
+      if(now<fw.from)continue;
+      if(!fw.burst){
+        const u=Math.min(1,(now-fw.from)/Math.max(1,fw.to-fw.from));
+        dot(fw.x0+(fw.tx-fw.x0)*u,fw.y0+(fw.ty-fw.y0)*u,1.7,fw.color.light);
+      }else if(fw.age<.95){
+        const u=fw.age/.95,X=x0+(fw.tx-MID)*k,Y=y0+(fw.ty-MID)*k*.86;
+        c.globalAlpha=1-u;c.strokeStyle=fw.color.main;c.lineWidth=2;c.beginPath();c.ellipse(X,Y,2+u*8,(2+u*8)*.86,0,0,2*Math.PI);c.stroke();
+        c.strokeStyle=YELLOW;c.lineWidth=1.2;c.beginPath();c.ellipse(X,Y,1+u*5,(1+u*5)*.86,0,0,2*Math.PI);c.stroke();
+        c.globalAlpha=1;
+      }
+    }
     if(me)dot(me.sx,me.sy,small?3:4,'#ffffff');
     const target=wearer||island.king;
     if(target){
@@ -425,7 +461,7 @@ export class Hud{
     const spirit=island.ghosts.get(island.mine);
     if(spirit)this.arrow(spirit.x,spirit.y,PAPER,()=>{c.save();c.scale(.75,.75);c.translate(0,.6);ghost(c,{color:spirit.seat},ui.r*(small?17:21)*.56);c.restore();});
     const foe=island.players.get(ui.nemesis);
-    if(foe&&foe!==wearer)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
+    if(foe&&foe!==wearer&&mood.dark<=.65)this.arrow(foe.sx,foe.sy,'#ff4f79',()=>{c.save();c.scale(.62,.62);c.translate(0,.62);blob(c,{color:COLORS[foe.id],t:ui.t,hat:0});c.restore();});
     const power=me.flags&2?['HOT SAUCE: RUN!','#ff9626']:me.flags&4?['BUBBLE: YOUR TAIL IS SAFE','#a8f0ff']:null;
     if(power&&!ui.hint&&!ui.aim)text(c,power[0],w/2,h-(small?112:50),small?15:19,power[1],'center',6,w-40);
     if(ui.aim&&shot&&!shot.landAt&&island.n>=shot.aimAt){

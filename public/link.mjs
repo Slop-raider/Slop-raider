@@ -7,7 +7,9 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),night:null,flies:new Map(),you:m.you,best:m.best||[]});
+    if(m.night)this.night={dusk:m.night[0],dark:m.night[1],dawn:m.night[2],end:m.night[3]};
+    for(const [id,x,y,a] of m.flies||[])this.flies.set(id,{id,x,y,a,at:-99});
     this.artist=m.artist||null;
     this.signature=m.signature||null;
     this.ball=m.ball?{...m.ball,at:-99}:null;
@@ -152,6 +154,7 @@ export class Island{
     const shot=this.cannon?.shot;
     if(shot&&m.b&&!shot.landAt)[shot.tx,shot.ty]=m.b;
     if(shot&&this.n>shot.fireAt+CANNON.after+6)this.cannon=null;
+    if(this.night&&this.n>=this.night.end)this.night=null;
     if(Math.abs(this.n-LAG-this.show)>10)this.show=this.n-LAG;
   }
   hear([type,...a]){
@@ -221,6 +224,17 @@ export class Island{
         this.crown=id;
         if(a[4])this.kingAt=a[4];
         break;
+      case 'sunset':this.night={dusk:a[0],dark:a[1],dawn:a[2],end:a[3]};break;
+      case 'night':if(this.night){this.night.dark=this.n;this.night.dawn=a[0];}break;
+      case 'dawn':this.flies.clear();if(this.night){this.night.dawn=this.n;this.night.end=a[0];}break;
+      case 'flies':for(let i=0;i<a.length;i+=4)this.flies.set(a[i],{id:a[i],x:a[i+1],y:a[i+2],a:a[i+3],at:this.n});break;
+      case 'flydrop':{
+        const [fx,fy]=a;
+        for(let i=2;i<a.length;i+=4)this.flies.set(a[i],{id:a[i],x:a[i+1],y:a[i+2],a:a[i+3],fx,fy,at:this.n});
+        break;
+      }
+      case 'flygot':what=this.flies.get(id);this.flies.delete(id);break;
+      case 'firework':break;
     }
     this.onevent(type,a,what);
   }

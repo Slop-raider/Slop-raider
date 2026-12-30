@@ -2,6 +2,7 @@
 // Also draws the lost duckling, giant mum, and her big webbed footprints as ready-made pictures.
 import {N,DUCK} from './world.mjs';
 import {COLORS,INK,PAPER,YELLOW,disc,poly,slab,star} from './look.mjs';
+import {lantern} from './night.mjs';
 import {stamp} from './stamp.mjs';
 import {play} from './sound.mjs';
 
@@ -305,8 +306,74 @@ function landing({x,y},runs){
 
 export class Parade{
   birds=[];divers=[];fans=[];hop=0;sheet=false;bandit=false; // Dressed up as ghosts (revenge) or bandits (leader heist).
+  lit=false;blowout=null;
+  setNight(dark,t){
+    if(dark){
+      this.lit=true;this.blowout=null;
+    }else if(this.lit){
+      this.lit=false;
+      if(this.birds.length)this.blowout={start:t,n:this.birds.length,heard:new Set()};
+    }
+  }
+  // Lantern state for duckling i at time t: {mode:0|1|2, puff:0..1, smoke:0..1, huff, open, tries}.
+  // Non-last ducklings blow out one by one; the last duckling always needs three tries!
+  lanternState(i,t){
+    if(this.lit)return {mode:0,puff:0,smoke:0,huff:false,open:false,tries:0};
+    const b=this.blowout;
+    if(!b||!this.birds.length)return null;
+    const count=Math.min(b.n,this.birds.length),last=count-1;
+    if(i>last)return null;
+    const base=b.start+.25+i*.42;
+    if(i<last){
+      const e=t-base;
+      if(e<0)return {mode:0,puff:0,smoke:0,huff:false,open:false,tries:0};
+      if(e<.22)return {mode:1,puff:e/.22,smoke:0,huff:false,open:true,tries:1,cue:'p'+i};
+      if(e<.82)return {mode:2,puff:0,smoke:(e-.22)/.6,huff:false,open:false,tries:1};
+      return null;
+    }
+    // Last duckling: tries 1 and 2 sputter back on; try 3 finally blows it out!
+    const e=t-base,gap=.62;
+    if(e<0)return {mode:0,puff:0,smoke:0,huff:false,open:false,tries:0};
+    for(let k=0;k<3;k++){
+      const te=e-k*gap;
+      if(te<0)break;
+      if(te<.22)return {mode:1,puff:te/.22,smoke:0,huff:k>0,open:true,tries:k+1,cue:'l'+k,fail:k<2};
+      if(k<2&&te<gap)return {mode:0,puff:0,smoke:0,huff:k>0,open:false,tries:k+1,flare:Math.max(0,1-(te-.22)/.24)};
+      if(k===2){
+        if(te<.85)return {mode:2,puff:0,smoke:(te-.22)/.63,huff:false,open:false,tries:3};
+        this.blowout=null;
+        return null;
+      }
+    }
+    return {mode:0,puff:0,smoke:0,huff:false,open:false,tries:0};
+  }
+  drawLantern(c,d,i,state,t,calm,scale){
+    if(!state)return;
+    const sway=calm?0:Math.sin(t*7.2+i*1.4)*.14+d.step*.08;
+    const lx=d.face*(.54+sway*.35),ly=-.06;
+    // Little wooden twig holding the paper lantern ahead of the duckling's bill.
+    c.strokeStyle=INK;c.lineWidth=.08;c.beginPath();c.moveTo(d.face*.22,-.04);c.lineTo(lx,ly-.26);c.stroke();
+    c.save();c.translate(lx,ly);c.rotate(sway);
+    const pulse=state.mode===0&&!calm?(state.flare?1+.22*state.flare:1+.05*Math.sin(t*11+i*2)):state.mode===1?.86:1;
+    c.scale(.54*pulse,.54*pulse);
+    lantern(c,state.mode,scale*.54);
+    c.restore();
+    if(state.puff>0){
+      const u=state.puff;
+      c.globalAlpha=(1-u)*.85;
+      disc(c,d.face*(.32+u*.32),-.12-u*.05,.09+u*.11,.06+u*.07,PAPER);
+      disc(c,d.face*(.42+u*.38),-.06,.06+u*.08,.05+u*.06,PAPER);
+      c.globalAlpha=1;
+    }
+    if(state.smoke>0){
+      const u=state.smoke;
+      c.globalAlpha=(1-u)*.65;
+      disc(c,lx+Math.sin(u*8)*.08,ly-.22-u*.58,.08+u*.12,.07+u*.1,PAPER);
+      c.globalAlpha=1;
+    }
+  }
   follow(path,p,t,dt,tilt,calm,room,mum=null){
-    if(!path){this.birds=[];this.trip=null;return;}
+    if(!path){this.birds=[];this.trip=null;this.blowout=null;return;}
     if(this.trip!==p.trip){
       this.trip=p.trip;this.start=t;this.birds=[];
       this.side=Math.cos(p.sd)>=0?1:-1;
@@ -347,7 +414,7 @@ export class Parade{
     this.birds.forEach((b,i)=>this.divers.push({...b,...landing(b,cells),
       face:sovereign?Math.sign(sovereign.x-b.x)||b.face:b.face,
       salute:!!sovereign,at:t+(sovereign?1.12+i*.055:.32+i*.09)}));
-    this.birds=[];this.trip=null;
+    this.birds=[];this.trip=null;this.blowout=null;
   }
   // Off somebody's head, into the land around them.
   dive(birds,t,p){
@@ -355,18 +422,27 @@ export class Parade{
   }
   draw(c,stand,t,calm,scale,at){
     if(this.fans.length&&(!this.hop||this.birds.length))this.release(t);
-    for(const d of this.fans){
+    for(let i=0;i<this.fans.length;i++){
+      const d=this.fans[i];
       stand(d.x,d.y,1,.3);
       c.globalAlpha=.22;disc(c,0,.26,.51,.15,INK);c.globalAlpha=1;
       stand(d.x,d.y,1,.6+this.hop*1.3);
-      waddle(c,{...d,face:at&&at.x<d.x?-1:1,sheet:this.sheet,bandit:this.bandit,size:1.18,cheer:this.hop>.3},scale*1.18);
+      const face=at&&at.x<d.x?-1:1;
+      waddle(c,{...d,face,sheet:this.sheet,bandit:this.bandit,size:1.18,cheer:this.hop>.3},scale*1.18);
+      if(this.lit)this.drawLantern(c,{...d,face},i,{mode:0,puff:0,smoke:0},t,calm,scale);
     }
-    for(const d of this.birds){
+    for(let i=0;i<this.birds.length;i++){
+      const d=this.birds[i],ls=this.lanternState(i,t);
+      if(ls?.cue&&this.blowout&&!this.blowout.heard.has(ls.cue)){
+        this.blowout.heard.add(ls.cue);
+        play.puff(!!ls.fail);
+      }
       const pop=clamp((t-d.born)*6),hop=(calm?0:.32*arc(pop)+.09*Math.abs(d.step))+this.hop*1.1;
       stand(d.x,d.y,1);
       c.globalAlpha=.22;disc(c,0,.46,.51,.15,INK);c.globalAlpha=1;
       stand(d.x,d.y,1,hop-.26*d.trip);
-      waddle(c,{...d,sheet:this.sheet,bandit:this.bandit,size:1.13*(calm?1:.55+.45*pop+.24*arc(pop)),open:pop<1,cheer:this.hop>.3,tilt:d.trip*1.14},scale*1.13);
+      waddle(c,{...d,sheet:this.sheet,bandit:this.bandit,size:1.13*(calm?1:.55+.45*pop+.24*arc(pop)),open:pop<1||!!ls?.open,huff:!!ls?.huff,cheer:this.hop>.3,tilt:d.trip*1.14},scale*1.13);
+      if(ls)this.drawLantern(c,d,i,ls,t,calm,scale);
       if(d.trip>.6){
         for(const s of [-1,1]){
           disc(c,s*.45,-.84,.05,.16,PAPER);disc(c,s*.45,-.84,.14,.05,PAPER);

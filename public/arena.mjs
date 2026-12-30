@@ -33,12 +33,13 @@ export class Arena{
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
       items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),c:this.crab(),r:this.raccoon(),v:this.volcano(),
       artist:this.artist(),ball:this.ball(),signature:w.signature,d:this.duck(),m:this.mum(),b:this.cannon(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
-      h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
+      h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),night:this.night(),flies:[...w.flies.values()].map(f=>[f.id,f.x,f.y,f.a]),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
   }
   flags(p){
     const {world:w}=this;
-    return (p.out?1:0)|(p.sauce>w.time?2:0)|(p.bubble>w.time?4:0)|(p.spared>w.time?8:0)|((p.house&3)<<4)|(p.house&&p.houseUntil-w.time<=CRAB.wobble?64:0);
+    return (p.out?1:0)|(p.sauce>w.time?2:0)|(p.bubble>w.time?4:0)|(p.spared>w.time?8:0)|((p.house&3)<<4)|(p.house&&p.houseUntil-w.time<=CRAB.wobble?64:0)|(Math.min(31,p.flies||0)<<7);
   }
+  night(){const {night:nt}=this.world;return nt?[nt.dusk,nt.dark,nt.dawn,nt.end]:0;}
   king(){const {king:k}=this.world;return k?[cent(k.x),cent(k.y),cent(k.dir),k.dizzy>this.world.time?k.dizzy:0]:0;}
   crab(){const {crab:c}=this.world;return c?[cent(c.x),cent(c.y),cent(c.dir),c.kind,c.peekUntil>this.world.time?1:0,c.until]:0;}
   raccoon(){

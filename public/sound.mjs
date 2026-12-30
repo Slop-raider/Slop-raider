@@ -157,6 +157,37 @@ export const play={
   header(far=1){if(far<.05)return;crunch(520,.09,.42*far);tone(150,620,.17,0,'triangle',.3*far);tone(310,1240,.2,.03,'sine',.13*far);},
   bop(i=0,far=1,beach=false){if(far<.05)return;const hz=note(i%8);tone(hz*.5,hz,.13,0,'sine',.22*far);crunch(420,.07,.2*far);if(beach)tone(hz*2,hz*3,.14,.05,'triangle',.08*far);},
   ballPop(far=1){if(far<.05)return;crunch(2600,.12,.8*far);crunch(700,.3,.55*far,.01);tone(420,40,.24,0,'square',.13*far);for(let i=0;i<5;i++)tone(note(i*2+5),note(i*2+5),.16,.14+i*.05,'triangle',.07*far);},
+  // Night cycle: warm sunset chime, cozy owl hoot, joyful rooster crow, fireflies, fireworks and lantern puffs.
+  sunset(){chord([587,523,440,392],.11,.36,'sine',.07);},
+  owl(){
+    if(!audio||mute)return;
+    const at=audio.currentTime;
+    for(const [d,hz0,hz1,len,vol] of [[0,430,375,.28,.13],[.36,415,435,.13,.11],[.5,435,345,.52,.14]]){
+      const osc=audio.createOscillator(),g=fade(vol,at+d+len*.4,len*.6);
+      osc.type='sine';
+      g.gain.setValueAtTime(.0001,at+d);g.gain.linearRampToValueAtTime(vol,at+d+.04);
+      osc.frequency.setValueAtTime(hz0,at+d);
+      osc.frequency.exponentialRampToValueAtTime(hz1,at+d+len);
+      osc.connect(g);osc.start(at+d);osc.stop(at+d+len+.02);
+    }
+  },
+  rooster(){
+    if(!audio||mute)return;
+    const at=audio.currentTime;
+    for(const [d,hz0,hz1,len,vol] of [[0,620,880,.11,.12],[.13,780,1040,.1,.12],[.25,920,1240,.12,.13],[.4,1260,820,.58,.15]]){
+      const osc=audio.createOscillator(),band=audio.createBiquadFilter(),g=fade(vol,at+d+len*.35,len*.65);
+      osc.type='sawtooth';
+      band.type='bandpass';band.Q.value=3.2;band.frequency.setValueAtTime(hz0*2.1,at+d);
+      g.gain.setValueAtTime(.0001,at+d);g.gain.linearRampToValueAtTime(vol,at+d+.02);
+      osc.frequency.setValueAtTime(hz0,at+d);osc.frequency.exponentialRampToValueAtTime(hz1,at+d+len);
+      osc.connect(band);band.connect(g);osc.start(at+d);osc.stop(at+d+len+.02);
+    }
+  },
+  firefly(n=1){const hz=note(7+Math.min(10,n));tone(hz,hz*1.25,.14,0,'sine',.09);tone(hz*1.5,hz*1.5,.16,.05,'triangle',.045);},
+  flyScatter(far=1){if(far<.05)return;for(let i=0;i<4;i++)tone(1400-i*210,1100-i*190,.12,i*.045,'sine',.07*far);},
+  rocket(far=1,delay=0){if(far<.05)return;tone(360,1520,.38,delay,'sine',.055*far);crunch(2600,.34,.08*far,delay);},
+  firework(far=1){if(far<.05)return;crunch(1800,.22,.34*far);crunch(620,.34,.26*far,.03);tone(220,58,.2,0,'triangle',.16*far);for(let i=0;i<4;i++)tone(note(9+i*2),note(10+i*2),.18,.04+i*.04,'sine',.05*far);},
+  puff(fail=false){crunch(3200,.12,.14);if(fail)tone(480,760,.11,.18,'sine',.07);else tone(520,280,.1,.08,'sine',.05);},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}
 };
