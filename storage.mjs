@@ -1,83 +1,14 @@
-// Persistent storage for standing towers and the Field of Brass Plaques.
-// Survives restarts and daily deploys by writing outside the repo directory.
-
-import { readFileSync, writeFileSync, renameSync, mkdirSync, accessSync, constants } from 'node:fs';
-import { writeFile, rename } from 'node:fs/promises';
+// Keeps the gallery on disk, outside the repo, so people stay hidden through
+// restarts and deploys.
+import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { rename, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 
-const MAX_PLAQUES = 200;
-const MAX_TOWERS = 12;
-
-export class WorldStore {
-  constructor() {
-    this.towers = [];
-    this.plaques = [];
-    this.onchange = () => {};
-  }
-
-  addPlaque(plaque) {
-    this.plaques.unshift(plaque);
-    if (this.plaques.length > MAX_PLAQUES) {
-      this.plaques.length = MAX_PLAQUES;
-    }
-    this.onchange();
-  }
-
-  rename(playerId, newName) {
-    let changed = false;
-    for (const p of this.plaques) {
-      if (p.breakerId === playerId && p.breakerName !== newName) {
-        p.breakerName = newName;
-        changed = true;
-      }
-      if (Array.isArray(p.contributors)) {
-        for (const c of p.contributors) {
-          if (c.ownerId === playerId && c.ownerName !== newName) {
-            c.ownerName = newName;
-            changed = true;
-          }
-        }
-      }
-    }
-    if (changed) this.onchange();
-  }
-
-  setTowersSnapshot(towers) {
-    this.towers = towers.slice(0, MAX_TOWERS);
-    this.onchange();
-  }
-
-  pack() {
-    return JSON.stringify({
-      version: 1,
-      towers: this.towers,
-      plaques: this.plaques,
-    });
-  }
-
-  unpack(text) {
-    const data = JSON.parse(text);
-    if (!data || typeof data !== 'object') throw Error('Invalid store format');
-    if (Array.isArray(data.towers)) {
-      this.towers = data.towers
-        .filter((t) => t && typeof t.id === 'string' && Array.isArray(t.bodies))
-        .slice(0, MAX_TOWERS);
-    }
-    if (Array.isArray(data.plaques)) {
-      this.plaques = data.plaques
-        .filter((p) => p && typeof p.id === 'string' && typeof p.breakerName === 'string')
-        .slice(0, MAX_PLAQUES);
-    }
-  }
-}
-
-export function resolveStorePath(env = process.env) {
-  if (env.SLOP_TOWER_FILE) return env.SLOP_TOWER_FILE;
+export function storePath(env = process.env) {
+  if (env.SLOP_GALLERY_FILE) return env.SLOP_GALLERY_FILE;
   let home = '';
-  try {
-    home = env.HOME || homedir();
-  } catch {}
+  try { home = env.HOME || homedir(); } catch {}
   const places = [
     env.STATE_DIRECTORY?.split(delimiter)[0],
     env.XDG_STATE_HOME && join(env.XDG_STATE_HOME, 'slop-raider'),
@@ -89,64 +20,54 @@ export function resolveStorePath(env = process.env) {
     try {
       mkdirSync(place, { recursive: true, mode: 0o700 });
       accessSync(place, constants.W_OK);
-      return join(place, 'wobbly-tower.json');
+      return join(place, 'hidden-in-the-picture.json');
     } catch {}
   }
   return null;
 }
 
-export function attachPersistence(store, file, debounceMs = 1500) {
-  if (!file) return () => {};
-  const tmpFile = file + '.new';
-  let timer = null;
-  let busy = null;
-  let dirty = false;
-
-  mkdirSync(dirname(file), { recursive: true });
-  try {
-    store.unpack(readFileSync(file, 'utf8'));
-  } catch (err) {
-    if (err.code !== 'ENOENT') {
-      console.warn('Tower store unreadable, starting fresh:', err.message);
-      try {
-        renameSync(file, file + '.broken');
-      } catch {}
-    }
+// Reads what was saved, or null. A file that can't be used is put aside, never overwritten.
+export function load(file, use) {
+  if (!file) return use(null);
+  let text;
+  try { text = readFileSync(file, 'utf8'); } catch (err) {
+    if (err.code !== 'ENOENT') console.warn('Gallery file unreadable:', err.message);
+    return use(null);
   }
+  try { return use(JSON.parse(text)); } catch (err) {
+    console.warn('Gallery file broken, starting a fresh one:', err.message);
+    try { renameSync(file, file + '.broken'); } catch {}
+    return use(null);
+  }
+}
 
-  const schedule = () => {
-    timer ??= setTimeout(flushAsync, debounceMs).unref();
-  };
-
-  async function flushAsync() {
+export function keeper(file, pack, wait = 3000) {
+  let timer = null, busy = false, dirty = false;
+  if (file) mkdirSync(dirname(file), { recursive: true });
+  async function save() {
     timer = null;
-    if (busy) return schedule();
+    if (busy) return later();
+    busy = true;
     dirty = false;
-    busy = writeFile(tmpFile, store.pack())
-      .then(() => rename(tmpFile, file))
-      .catch((err) => {
-        dirty = true;
-        console.warn('Tower store save failed:', err.message);
-      })
-      .finally(() => {
-        busy = null;
-      });
-  }
-
-  store.onchange = () => {
-    dirty = true;
-    schedule();
-  };
-
-  return () => {
-    if (!dirty && !busy) return;
-    clearTimeout(timer);
     try {
-      writeFileSync(file + '.last', store.pack());
-      renameSync(file + '.last', file);
-      dirty = false;
+      await writeFile(file + '.new', JSON.stringify(pack()));
+      await rename(file + '.new', file);
     } catch (err) {
-      console.warn('Tower store sync save failed:', err.message);
-    }
+      dirty = true;
+      console.warn('Gallery not saved:', err.message);
+    } finally { busy = false; }
+  }
+  function later() { timer ??= setTimeout(save, wait).unref(); }
+  return {
+    changed() { if (file) { dirty = true; later(); } },
+    flush() {
+      if (!file || (!dirty && !busy)) return;
+      clearTimeout(timer);
+      try {
+        writeFileSync(file + '.last', JSON.stringify(pack()));
+        renameSync(file + '.last', file);
+        dirty = false;
+      } catch (err) { console.warn('Gallery not saved on exit:', err.message); }
+    },
   };
 }

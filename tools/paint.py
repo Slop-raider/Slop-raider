@@ -55,7 +55,8 @@ def apply_style(c, style, alpha):
         r, g, b, a = parse_color(style, alpha)
         call('set_source_rgba', c, D(r), D(g), D(b), D(a))
 
-def render(w, h, ops):
+def render(w, h, ops, layers=(), done=None):
+    done = {} if done is None else done
     surface = L.cairo_image_surface_create(0, int(w), int(h))
     c = L.cairo_create(P(surface))
     st = dict(
@@ -120,6 +121,25 @@ def render(w, h, ops):
             call('curve_to', c, *nums(*a))
         elif n == 'rect':
             call('rectangle', c, *nums(*a))
+        elif n == 'drawImage':
+            i, x, y, dw, dh = a[:5]
+            if i not in done:
+                done[i] = render(layers[i]['width'], layers[i]['height'], layers[i]['ops'], layers, done)
+            call('save', c)
+            call('translate', c, *nums(x, y))
+            call('scale', c, *nums(dw / layers[i]['width'], dh / layers[i]['height']))
+            call('set_source_surface', c, P(done[i]), D(0), D(0))
+            call('paint_with_alpha', c, D(st['globalAlpha']))
+            call('restore', c)
+        elif n == 'clearRect':
+            call('save', c)
+            call('set_operator', c, 0)
+            call('new_path', c)
+            call('rectangle', c, *nums(*a))
+            call('fill', c)
+            call('restore', c)
+        elif n == 'clip':
+            call('clip_preserve', c)
         elif n == 'closePath':
             call('close_path', c)
         elif n == 'arc':
@@ -172,5 +192,5 @@ def render(w, h, ops):
 
 for path in sys.argv[1:]:
     shot = json.load(open(path))
-    surf = render(shot['width'], shot['height'], shot['ops'])
+    surf = render(shot['width'], shot['height'], shot['ops'], shot.get('layers', ()))
     L.cairo_surface_write_to_png(P(surf), (path[:-5] + '.png').encode('utf-8'))

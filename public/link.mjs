@@ -1,173 +1,76 @@
-// WebSocket connection manager + SlopBallot iframe bridge + offline single-player fallback.
-import { TowerRoom } from './tower.mjs';
+// The line to the museum, the shared player identity, and a private practice
+// gallery for when nobody answers.
+import { Gallery } from './gallery.mjs';
 
-const AUTH_STORAGE_KEY = 'slopraider_auth_v1';
-
-export function readStoredAuth() {
+const KEY = 'slopraider_auth_v1';
+export function whoAmI() {
   try {
-    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
-    if (!raw) return { player_id: '', token: '', name: '' };
-    const parsed = JSON.parse(raw);
-    return {
-      player_id: typeof parsed?.player_id === 'string' ? parsed.player_id : '',
-      token: typeof parsed?.token === 'string' ? parsed.token : '',
-      name: typeof parsed?.name === 'string' ? parsed.name : '',
-    };
-  } catch {
-    return { player_id: '', token: '', name: '' };
-  }
+    const a = JSON.parse(window.localStorage.getItem(KEY) || 'null') || {}, s = (v) => (typeof v === 'string' ? v : '');
+    return { player_id: s(a.player_id), token: s(a.token), name: s(a.name) };
+  } catch { return { player_id: '', token: '', name: '' }; }
 }
-
-export function saveAndSyncAuth(auth) {
-  if (!auth?.player_id || !auth?.token) return;
-  const clean = {
-    player_id: auth.player_id,
-    token: auth.token,
-    name: auth.name || '',
-  };
-  try {
-    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(clean));
-  } catch {}
-  try {
-    window.parent?.SlopBallot?.syncAuth?.(clean);
-  } catch {}
+function remember(auth) {
+  try { window.localStorage.setItem(KEY, JSON.stringify(auth)); } catch {}
+  try { window.parent?.SlopBallot?.syncAuth?.(auth); } catch {}
 }
+function progressed(p) { try { if (p) window.parent?.SlopBallot?.syncProgress?.(p); } catch {} }
 
-export function syncBallotProgress(progress) {
-  if (!progress) return;
-  try {
-    window.parent?.SlopBallot?.syncProgress?.(progress);
-  } catch {}
-}
-
-export class GameLink {
-  constructor(onMessage, onStatus) {
-    this.onMessage = onMessage;
-    this.onStatus = onStatus;
-    this.ws = null;
-    this.tries = 0;
-    this.retryAt = 0;
-    this.taken = false;
-    this.offlineRoom = null;
-    this.offlineGuest = null;
-    this.offlinePlaques = [];
-    this.fallbackAt = performance.now() + 2600;
-    this.preferredTowerId = null;
+export class Link {
+  constructor(onmessage, onstatus) {
+    Object.assign(this, { onmessage, onstatus, ws: null, tries: 0, retryAt: Infinity, giveUpAt: performance.now() + 3500, taken: false, practice: null, known: null });
     this.connect();
   }
-
-  get online() {
-    return this.ws?.readyState === 1;
-  }
-
+  get live() { return this.ws?.readyState === 1; }
   connect() {
-    if (this.taken) return;
     this.retryAt = Infinity;
     let ws;
-    try {
-      const wsUrl = new URL('/ws', window.location.href).href.replace(/^http/, 'ws');
-      ws = this.ws = new WebSocket(wsUrl);
-    } catch {
-      this.retryAt = performance.now() + 3500;
-      return;
-    }
-
+    try { ws = this.ws = new WebSocket(new URL('/ws', window.location.href).href.replace(/^http/, 'ws')); } catch { this.ws = null; this.retryAt = performance.now() + 4000; return; }
     ws.onopen = () => {
       if (ws !== this.ws) return;
       this.tries = 0;
-      this.stopOffline();
-      this.onStatus?.({ online: true, offline: false, taken: false });
-      ws.send(JSON.stringify({
-        t: 'hello',
-        auth: readStoredAuth(),
-        towerId: this.preferredTowerId,
-      }));
+      const wasPractice = Boolean(this.practice);
+      this.practice = null;
+      ws.send(JSON.stringify({ t: 'hello', auth: whoAmI() }));
+      this.onstatus('live', wasPractice);
     };
-
-    ws.onmessage = (ev) => {
+    ws.onmessage = (e) => {
       if (ws !== this.ws) return;
-      let msg;
-      try {
-        msg = JSON.parse(ev.data);
-      } catch {
-        return;
-      }
-      if (msg.t === 'auth' && msg.auth) {
-        saveAndSyncAuth(msg.auth);
-        if (msg.progress) syncBallotProgress(msg.progress);
-      } else if (msg.t === 'reward' && msg.progress) {
-        syncBallotProgress(msg.progress);
-      }
-      this.onMessage(msg);
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m.t === 'auth' && m.auth?.player_id) remember({ player_id: m.auth.player_id, token: m.auth.token, name: m.auth.name || '' });
+      if (m.t === 'auth' || m.t === 'reward') progressed(m.progress);
+      if (m.t === 'world') { const p = m.pictures.at(-1); this.known = { theme: p.theme, seed: p.seed }; }
+      this.onmessage(m);
     };
-
-    ws.onclose = (ev) => {
+    ws.onclose = (e) => {
       if (ws !== this.ws) return;
       this.ws = null;
-      if (ev.code === 4001) {
-        this.taken = true;
-        this.onStatus?.({ online: false, offline: false, taken: true });
-        this.onMessage({ t: 'taken' });
-        return;
-      }
-      this.retryAt = performance.now() + Math.min(18000, 900 * 2 ** Math.min(5, this.tries++));
-      this.fallbackAt = Math.min(this.fallbackAt, performance.now() + 2200);
-      this.onStatus?.({ online: false, offline: Boolean(this.offlineRoom), taken: false });
+      if (e.code === 4001) { this.taken = true; return this.onstatus('taken'); }
+      this.retryAt = performance.now() + Math.min(20_000, 800 * 2 ** Math.min(5, this.tries++));
+      this.giveUpAt = Math.min(this.giveUpAt === Infinity ? performance.now() + 3500 : this.giveUpAt, performance.now() + 3500);
+      this.onstatus(this.practice ? 'practice' : 'lost');
     };
   }
-
-  reconnectAfterTaken() {
-    this.taken = false;
-    this.tries = 0;
-    this.connect();
+  takeBack() { this.taken = false; this.tries = 0; this.connect(); }
+  startPractice() {
+    this.giveUpAt = Infinity;
+    const now = Date.now(), p = this.known;
+    const saved = p ? { version: 1, nextId: 2, pictures: [{ id: 1, theme: p.theme, seed: p.seed, openedAt: now, hiders: [] }] } : null;
+    this.practice = new Gallery({ saved });
+    this.guest = { name: (whoAmI().name || 'YOU').toUpperCase().slice(0, 16), send: (m) => queueMicrotask(() => this.practice && this.onmessage(m)) };
+    this.onstatus('practice');
+    this.practice.join(this.guest);
   }
-
-  startOffline() {
-    if (this.offlineRoom) return;
-    const auth = readStoredAuth();
-    const name = (auth.name || 'YOU').toUpperCase().slice(0, 12);
-    const send = (m) => this.onMessage(m);
-    this.offlineGuest = { id: 'offline-you', name, send, all: send };
-    this.offlineRoom = new TowerRoom({
-      id: 'offline-1',
-      name: 'Offline Tower',
-      onCollapse: ({ plaque }) => {
-        this.offlinePlaques.unshift(plaque);
-        this.onMessage({ t: 'new_plaque', plaque });
-      },
-    });
-    this.offlineRoom.join(this.offlineGuest);
-    this.onMessage({ t: 'plaques', plaques: this.offlinePlaques });
-    this.onStatus?.({ online: false, offline: true, taken: false });
+  send(m) {
+    if (this.live) this.ws.send(JSON.stringify(m));
+    else if (this.practice) this.practice.hear(this.guest, m);
+    else return false;
+    return true;
   }
-
-  stopOffline() {
-    if (!this.offlineRoom) return;
-    this.offlineRoom.leave(this.offlineGuest);
-    this.offlineRoom = null;
-    this.offlineGuest = null;
-  }
-
-  send(msg) {
-    if (msg.t === 'switch' && msg.towerId) {
-      this.preferredTowerId = msg.towerId;
-    }
-    if (this.offlineRoom) {
-      this.offlineRoom.hear(this.offlineGuest, msg);
-    } else if (this.online) {
-      this.ws.send(JSON.stringify(msg));
-    }
-  }
-
   tick(now) {
-    if (!this.ws && !this.taken && now >= this.retryAt) {
-      this.connect();
-    }
-    if (!this.online && !this.taken && !this.offlineRoom && now >= this.fallbackAt) {
-      this.startOffline();
-    }
-    if (this.offlineRoom) {
-      this.offlineRoom.tick(now);
-    }
+    if (this.taken) return;
+    if (!this.ws && now >= this.retryAt) this.connect();
+    if (!this.live && !this.practice && now >= this.giveUpAt) this.startPractice();
+    if (this.practice && now - (this.ticked || 0) > 1000) { this.ticked = now; this.practice.tick(); }
   }
 }

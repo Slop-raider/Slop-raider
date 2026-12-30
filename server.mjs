@@ -1,319 +1,188 @@
-// HTTP & WebSocket server for Wobbly Tower, adhering to PLATFORM.md.
+// HTTP and WebSocket front door of the museum. See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { accept, frame } from './socket.mjs';
-import { WorldStore, attachPersistence, resolveStorePath } from './storage.mjs';
-import { WorldHall, plainName } from './world.mjs';
+import { gzipSync } from 'node:zlib';
+import { accept } from './socket.mjs';
+import { keeper, load, storePath } from './storage.mjs';
+import { Gallery, PATIENCE } from './public/gallery.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL_TEXT = 'Place a thing that stays → Vote · Beat tower record → Idea';
+const GOAL = `Find a real person hiding in the picture → Vote · Stay hidden while ${PATIENCE} people search it → Idea`;
+const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 65536;
 
-const MAX_CONNECTIONS = 400;
-const MAX_PER_IP = 32;
-
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-};
-
-const assets = new Map();
-const publicDir = new URL('./public/', import.meta.url);
-for (const file of (await readdir(publicDir)).filter((f) => /^[\w-]+\.(mjs|js|html|css)$/.test(f))) {
-  const body = await readFile(new URL('./public/' + file, import.meta.url));
-  const ext = file.slice(file.lastIndexOf('.'));
-  assets.set('/' + file, {
-    body,
-    type: MIME[ext] || 'application/octet-stream',
-    tag: '"' + createHash('sha1').update(body).digest('base64url') + '"',
-  });
+const TYPES = { html: 'text/html', mjs: 'text/javascript', css: 'text/css' };
+const assets = new Map(), publicDir = new URL('./public/', import.meta.url);
+for (const file of await readdir(publicDir)) {
+  const type = TYPES[/^[\w-]+\.(\w+)$/.exec(file)?.[1]];
+  if (!type) continue;
+  const body = await readFile(new URL(file, publicDir));
+  assets.set('/' + file, { body, zip: gzipSync(body), type: type + '; charset=utf-8', tag: '"' + createHash('sha1').update(body).digest('base64url') + '"' });
 }
-if (assets.has('/index.html')) {
-  assets.set('/', assets.get('/index.html'));
+assets.set('/', assets.get('/index.html'));
+
+export function plainName(raw) {
+  return String(raw || '').replace(/[^\p{L}\p{N}_ -]/gu, '').trim().slice(0, 16).toUpperCase() || 'GUEST';
 }
 
-async function readInternalToken() {
-  const token = (await readFile(tokenFile, 'utf8')).trim();
-  if (!token) throw Error('Missing internal token');
-  return token;
+// ---------- the ballot desk ----------
+async function token() {
+  const t = (await readFile(tokenFile, 'utf8')).trim();
+  if (!t) throw Error('empty internal token');
+  return t;
 }
-
-async function platformFetch(path, body) {
+async function platform(path, body) {
   const res = await fetch(platformUrl + '/internal/' + path, {
-    method: body ? 'POST' : 'GET',
-    headers: {
-      'X-Internal-Token': await readInternalToken(),
-      'Content-Type': 'application/json',
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(3500),
+    method: 'POST',
+    headers: { 'X-Internal-Token': await token(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(4000),
   });
-  if (!res.ok) throw Error(path + ' returned ' + res.status);
-  const text = await res.text();
-  return text ? JSON.parse(text) : {};
+  if (!res.ok) throw Error(path + ' answered ' + res.status);
+  return JSON.parse((await res.text()) || '{}');
 }
 
-// --- Rewards: Only server-verified placements & tower records grant Ballot rewards. ---
-async function grantPlacementRewards(socket, playerId, { height, isRecord, recordHeight }) {
-  let progress;
-  try {
-    const target = Math.max(1, Math.round(recordHeight * 10));
-    const current = Math.min(target, Math.round(height * 10));
-    ({ progress } = await platformFetch('game/goal-progress', {
-      player_id: playerId,
-      label: isRecord ? 'New Tower Record!' : 'Height vs Record (dm)',
-      current: isRecord ? target : current,
-      target,
-    }));
-  } catch (err) {
-    console.warn('Ballot progress unavailable:', err.message);
-  }
-
-  const rewards = [];
-  const grants = [['Vote', 'vote', 'item_placed']];
-  if (isRecord) grants.push(['Idea', 'proposal', 'tower_record']);
-
-  for (const [label, kind, reason] of grants) {
-    try {
-      const res = await platformFetch('game/grant-' + kind, { player_id: playerId, reason });
-      if (res.progress) progress = res.progress;
-      if (res.granted) rewards.push(label);
-    } catch (err) {
-      console.warn('Ballot grant failed:', err.message);
-    }
-  }
-
-  if (progress || rewards.length) {
-    socket.send({ t: 'reward', rewards, progress, isRecord });
+const queues = new Map(); // one errand at a time per player
+function errand(id, job) {
+  const run = (queues.get(id) || Promise.resolve()).then(job).catch((err) => console.warn('Ballot desk:', err.message)).finally(() => { if (queues.get(id) === run) queues.delete(id); });
+  queues.set(id, run);
+  return run;
+}
+function report(kind, { id, current, target }) {
+  const tell = (m) => gallery.online(id)?.send({ t: 'reward', ...m });
+  if (kind === 'progress') {
+    errand(id, async () => { const r = await platform('game/goal-progress', { player_id: id, label: 'Searchers fooled', current, target }); if (r.progress) tell({ kind, progress: r.progress }); });
+  } else if (kind === 'found') {
+    errand(id, async () => { const r = await platform('game/grant-vote', { player_id: id, reason: 'found_person' }); tell({ kind, granted: r.granted === true, progress: r.progress }); });
+  } else if (kind === 'patient') {
+    gallery.owed[id] = true;
+    changed();
+    errand(id, () => payIdea(id));
   }
 }
-
-function reportReward(socket, kind, payload) {
-  if (kind !== 'placed') return;
-  socket.chain = (socket.chain || Promise.resolve())
-    .then(() => socket.asking)
-    .then(() => socket.id && grantPlacementRewards(socket, socket.id, payload))
-    .catch((err) => console.warn('Reward chain failed:', err.message));
+// Ideas have an hour's cooldown and hiders are often asleep, so an idea stays owed
+// until the desk really hands it over.
+async function payIdea(id) {
+  if (!gallery.owed[id]) return;
+  const r = await platform('game/grant-proposal', { player_id: id, reason: 'stayed_hidden' });
+  if (r.granted === true) { delete gallery.owed[id]; changed(); }
+  gallery.online(id)?.send({ t: 'reward', kind: 'patient', granted: r.granted === true, progress: r.progress });
 }
 
-// --- World & Connections ---
-const store = new WorldStore();
-const storeFile = resolveStorePath();
-let flushStore = () => {};
-try {
-  flushStore = attachPersistence(store, storeFile);
-} catch (err) {
-  console.warn('World persistence unavailable:', err.message);
-}
+// ---------- the gallery ----------
+let keep = null;
+const changed = () => keep?.changed();
+let file = storePath();
+export const gallery = load(file, (saved) => new Gallery({ saved, report, onchange: changed }));
+try { keep = keeper(file, () => gallery.pack()); } catch (err) { console.warn('Gallery will not be kept:', err.message); file = null; }
 
-export const hall = new WorldHall({ store, report: reportReward });
 const clients = new Set();
-const packedCache = new WeakMap();
-
-async function authenticate(socket) {
-  const { player_id = '', token = '', name = '' } = socket.claims || {};
-  if ([player_id, token, name].some((v) => typeof v !== 'string' || v.length > 512)) {
-    return socket.line.close(1008);
-  }
+async function authenticate(c) {
+  const { player_id = '', token: secret = '', name = '' } = c.claims;
+  if ([player_id, secret, name].some((v) => typeof v !== 'string' || v.length > 512)) return c.line.close(1008);
   try {
-    const { auth, progress } = await platformFetch('auth/ensure', { player_id, token, name });
-    if (!auth?.player_id || !auth.token) throw Error('Invalid platform auth');
-    if (socket.line.closed) return;
-
-    // One live crane seat per player: newest tab takes over cleanly.
-    for (const other of clients) {
-      if (other !== socket && other.id === auth.player_id) {
-        other.line.close(4001);
-      }
-    }
-    socket.id = auth.player_id;
-    socket.name = plainName(auth.name);
-    hall.identify(socket, socket.id, socket.name);
-    socket.send({
-      t: 'auth',
-      auth: { player_id: auth.player_id, token: auth.token, name: auth.name },
-      progress,
-    });
+    const { auth, progress } = await platform('auth/ensure', { player_id, token: secret, name });
+    if (!auth?.player_id || !auth.token) throw Error('no identity in the answer');
+    if (c.line.closed) return;
+    // The newest tab takes over.
+    for (const o of clients) if (o !== c && o.id === auth.player_id) o.line.close(4001);
+    c.claims = { player_id: auth.player_id, token: auth.token, name: auth.name || '' };
+    c.send({ t: 'auth', auth: c.claims, progress });
+    gallery.identify(c, auth.player_id, plainName(auth.name));
+    if (gallery.owed[c.id]) errand(c.id, () => payIdea(c.id));
   } catch (err) {
-    console.warn('Platform auth unavailable (guest mode):', err.message);
-    socket.send({ t: 'guest' });
+    console.warn('Ballot desk closed, playing as a guest:', err.message);
+    c.send({ t: 'guest' });
+    if (!c.line.closed) setTimeout(() => { if (!c.line.closed && !c.id) authenticate(c); }, 20_000).unref();
   }
 }
 
-function handleMessage(socket, msg) {
-  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
-    return socket.line.close(1008);
-  }
-  // Gentle leaky-bucket rate limiter (allows smooth 30Hz aiming while blocking floods)
+const COST = { look: 160, tap: 250, hide: 1500, museum: 500, visit: 500 };
+function onMessage(c, m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return c.line.close(1008);
   const now = performance.now();
-  const cost = msg.t === 'aim' ? 28 : 160;
-  socket.bucket = Math.max(socket.bucket ?? -Infinity, now - 5000) + cost;
-  if (socket.bucket > now + 1200) {
-    return socket.line.close(1008);
-  }
-
-  if (msg.t === 'hello' && !socket.greeted) {
-    socket.greeted = true;
-    if (typeof msg.auth?.name === 'string') {
-      socket.name = plainName(msg.auth.name);
-    }
-    socket.claims = msg.auth && typeof msg.auth === 'object' ? msg.auth : {};
-    // Join the tower immediately so players don't wait on auth roundtrip!
-    hall.join(socket, typeof msg.towerId === 'string' ? msg.towerId : null);
-    socket.asking = authenticate(socket).finally(() => {
-      socket.asking = null;
-    });
-  } else if (!socket.greeted) {
-    return;
-  } else if (msg.t === 'switch' && typeof msg.towerId === 'string') {
-    hall.join(socket, msg.towerId);
-  } else if (msg.t === 'leave') {
-    hall.leave(socket);
-  } else {
-    socket.room?.hear(socket, msg);
-  }
+  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (COST[m.t] || 300);
+  if (c.bucket > now + 1500) return c.line.close(1008);
+  if (m.t === 'hello') {
+    if (c.greeted) return;
+    c.greeted = true;
+    c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
+    c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
+    gallery.join(c); // the picture doesn't wait for the paperwork
+    authenticate(c);
+  } else if (c.greeted) gallery.hear(c, m);
 }
 
-function sendJson(res, status, body) {
+// ---------- http ----------
+function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
-
-async function handleRequest(req, res) {
+async function onRequest(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const path = (req.url || '/').split('?')[0];
-
-  if (req.method === 'GET') {
-    if (path === '/health') {
-      return sendJson(res, 200, { status: 'ok', online_players: hall.onlinePlayers });
-    }
-    if (assets.has(path)) {
-      const { body, type, tag } = assets.get(path);
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('ETag', tag);
-      const inm = String(req.headers['if-none-match'] || '');
-      if (inm.split(/\s*,\s*/).some((t) => t.replace(/^W\//, '') === tag)) {
-        res.writeHead(304);
-        return res.end();
-      }
-      res.writeHead(200, { 'Content-Type': type });
-      return res.end(body);
-    }
+  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: gallery.people.size });
+  if ((req.method === 'GET' || req.method === 'HEAD') && assets.has(path)) {
+    const { body, zip, type, tag } = assets.get(path);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('ETag', tag);
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).some((t) => t.replace(/^W\//, '') === tag)) { res.writeHead(304); return res.end(); }
+    const small = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+    res.writeHead(200, { 'Content-Type': type, ...(small ? { 'Content-Encoding': 'gzip' } : {}) });
+    return res.end(req.method === 'HEAD' ? undefined : small ? zip : body);
   }
-
   if (req.method === 'POST' && path === '/internal/rename') {
-    const want = Buffer.from(await readInternalToken());
-    const got = Buffer.from(String(req.headers['x-internal-token'] || ''));
-    if (want.length !== got.length || !timingSafeEqual(want, got)) {
-      return sendJson(res, 403, { error: 'forbidden' });
-    }
-    let raw = '';
+    const want = Buffer.from(await token()), got = Buffer.from(String(req.headers['x-internal-token'] || ''));
+    if (want.length !== got.length || !timingSafeEqual(want, got)) return json(res, 403, { error: 'forbidden' });
+    let raw = '', body;
     req.setEncoding('utf8');
-    for await (const chunk of req) {
-      raw += chunk;
-      if (raw.length > 4096) return sendJson(res, 413, { error: 'too large' });
-    }
-    let body;
-    try {
-      body = JSON.parse(raw);
-    } catch {
-      return sendJson(res, 400, { error: 'bad json' });
-    }
-    if (typeof body?.player_id !== 'string' || typeof body.name !== 'string') {
-      return sendJson(res, 400, { error: 'invalid payload' });
-    }
-    hall.rename(body.player_id, plainName(body.name));
-    return sendJson(res, 200, { ok: true });
+    for await (const chunk of req) if ((raw += chunk).length > 4096) return json(res, 413, { error: 'too large' });
+    try { body = JSON.parse(raw); } catch { return json(res, 400, { error: 'bad json' }); }
+    if (typeof body?.player_id !== 'string' || typeof body.name !== 'string') return json(res, 400, { error: 'player_id and name needed' });
+    gallery.rename(body.player_id, plainName(body.name));
+    return json(res, 200, { ok: true });
   }
-
-  return sendJson(res, 404, { error: 'not found' });
+  return json(res, 404, { error: 'not found' });
 }
 
 const server = http.createServer((req, res) => {
-  handleRequest(req, res).catch((err) => {
-    console.error('HTTP error:', err.message);
-    if (!res.headersSent) sendJson(res, 503, { error: 'unavailable' });
-    else res.end();
+  onRequest(req, res).catch((err) => {
+    console.error('Request failed:', err.message);
+    if (res.headersSent) res.end();
+    else json(res, 503, { error: 'unavailable' });
   });
 });
 
 server.on('upgrade', (req, stream, head) => {
   stream.on('error', () => {});
-  const ip = String(req.headers['x-real-ip'] || '');
-  let sameIp = 0;
-  if (ip) {
-    for (const c of clients) if (c.ip === ip) sameIp++;
-  }
-  const path = (req.url || '').split('?')[0];
-  if (path !== '/ws' || clients.size >= MAX_CONNECTIONS || sameIp >= MAX_PER_IP) {
-    return stream.end(
-      'HTTP/1.1 ' + (clients.size >= MAX_CONNECTIONS ? '503 Service Unavailable' : '404 Not Found') +
-      '\r\nConnection: close\r\n\r\n'
-    );
-  }
-
-  const socket = {
-    name: 'GUEST',
-    id: '',
-    ip,
-    room: null,
-    send: (m) => socket.line.send(m),
-    all: (m) => {
-      if (m?.t === 'f' && socket.line.backlog() > 60000) return;
-      let bytes = packedCache.get(m);
-      if (!bytes) {
-        bytes = frame(1, Buffer.from(JSON.stringify(m)));
-        packedCache.set(m, bytes);
-      }
-      socket.line.push(bytes);
-    },
-  };
-
-  const line = accept(req, stream, {
-    onmessage: (m) => handleMessage(socket, m),
-    onclose: () => {
-      clients.delete(socket);
-      hall.leave(socket);
-    },
-  });
+  const ip = String(req.headers['x-real-ip'] || ''), same = ip ? [...clients].filter((c) => c.ip === ip).length : 0;
+  const full = clients.size >= MAX_CONNECTIONS || same >= MAX_PER_IP;
+  if ((req.url || '').split('?')[0] !== '/ws' || full) return stream.end(`HTTP/1.1 ${full ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
+  const c = { ip, id: '', name: 'GUEST', claims: {}, send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); } };
+  const line = accept(req, stream, { most: LONGEST_MESSAGE, onmessage: (m) => onMessage(c, m), onclose: () => { clients.delete(c); gallery.leave(c); } });
   if (!line) return;
-  socket.line = line;
+  c.line = line;
+  clients.add(c);
   if (head?.length) stream.unshift(head);
-  clients.add(socket);
 });
 
 setInterval(() => {
   const now = Date.now();
-  for (const c of clients) {
-    if (now - c.line.heard > 18000) c.line.end();
-    else c.line.ping();
-  }
-}, 5000).unref();
-
-setInterval(() => {
-  try {
-    hall.tick(Date.now());
-  } catch (err) {
-    console.error('World tick error:', err);
-  }
-}, 16).unref();
+  for (const c of clients) if (now - c.line.heard > 45_000) c.line.end(); else c.line.ping();
+}, 15_000).unref();
+setInterval(() => { try { gallery.tick(); } catch (err) { console.error('Tick failed:', err); } }, 1000).unref();
+process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
 server.listen(port, host, () => {
-  console.log('Wobbly Tower listening on', host + ':' + server.address().port, '| store:', storeFile || 'memory');
-  for (const sig of ['SIGTERM', 'SIGINT']) {
-    process.once(sig, () => {
-      try {
-        flushStore();
-      } catch {}
-      process.exit(0);
-    });
-  }
-  platformFetch('game/goal', { goal: GOAL_TEXT }).catch((err) => {
-    console.warn('Ballot goal registration offline:', err.message);
+  console.log('The museum is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { keep?.flush(); process.exit(0); });
+  const register = (tries = 0) => platform('game/goal', { goal: GOAL }).catch((err) => {
+    console.warn('Goal not registered:', err.message);
+    if (tries < 10) setTimeout(register, 30_000, tries + 1).unref();
   });
+  register();
 });

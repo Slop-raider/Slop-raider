@@ -1,415 +1,155 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Wobbly Tower — One Tower Built By Everybody</title>
-  <link rel="modulepreload" href="./items.mjs">
-  <link rel="modulepreload" href="./physics.mjs">
-  <link rel="modulepreload" href="./bot.mjs">
-  <link rel="modulepreload" href="./tower.mjs">
-  <link rel="modulepreload" href="./sound.mjs">
-  <link rel="modulepreload" href="./art.mjs">
-  <link rel="modulepreload" href="./scene.mjs">
-  <link rel="modulepreload" href="./link.mjs">
-  <style>
-    * {
-      box-sizing: border-box;
-      user-select: none;
-      -webkit-user-select: none;
-      -webkit-touch-callout: none;
-      -webkit-tap-highlight-color: transparent;
-    }
-    html, body {
-      margin: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #6ec0f5;
-      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-      overscroll-behavior: none;
-    }
-    #game {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-      touch-action: none;
-      cursor: grab;
-    }
-    #game:active { cursor: grabbing; }
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Hidden in the Picture</title>
+<link rel="modulepreload" href="./brush.mjs">
+<link rel="modulepreload" href="./props.mjs">
+<link rel="modulepreload" href="./props2.mjs">
+<link rel="modulepreload" href="./scenes.mjs">
+<link rel="modulepreload" href="./body.mjs">
+<link rel="modulepreload" href="./easel.mjs">
+<link rel="modulepreload" href="./gallery.mjs">
+<link rel="modulepreload" href="./actors.mjs">
+<link rel="modulepreload" href="./replay.mjs">
+<link rel="modulepreload" href="./sound.mjs">
+<link rel="modulepreload" href="./link.mjs">
+<style>
+  :root { --paper: #fff8e6; --ink: #2b2028; --red: #d8432f; --gold: #d9a83c; --line: #cbb48a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #5d4a52; color: var(--ink); font: 15px/1.4 Georgia, 'Times New Roman', serif; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+  [hidden] { display: none !important; }
+  button { font: 700 15px/1.1 Georgia, 'Times New Roman', serif; color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 10px; padding: 10px 14px; min-height: 42px; cursor: pointer; touch-action: manipulation; }
+  button:active { transform: translateY(1px); }
+  button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  button.main { background: var(--red); color: #fff; }
+  button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 
-    .hud-top {
-      position: fixed;
-      top: max(10px, env(safe-area-inset-top));
-      left: 10px;
-      right: 10px;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-      pointer-events: none;
-      z-index: 10;
-    }
-    .hud-group {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-      pointer-events: auto;
-    }
-    .pill {
-      background: rgba(20, 24, 34, 0.78);
-      color: #fffdf5;
-      border: 2px solid rgba(255, 255, 255, 0.18);
-      border-radius: 999px;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 800;
-      letter-spacing: 0.03em;
-      backdrop-filter: blur(6px);
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .pill.gold {
-      background: rgba(245, 190, 46, 0.94);
-      color: #291b02;
-      border-color: #704e08;
-    }
-    .pill.warn {
-      background: #d9483b;
-      color: #fff;
-      border-color: #781a12;
-    }
-    button.pill {
-      cursor: pointer;
-      transition: transform 0.08s ease, background 0.12s ease;
-    }
-    button.pill:hover:not(:disabled) {
-      transform: translateY(-1px);
-      background: rgba(34, 42, 60, 0.92);
-    }
-    button.pill.active {
-      background: #f5be2e;
-      color: #261902;
-      border-color: #5e3e05;
-    }
+  .bar { position: fixed; left: 0; right: 0; display: flex; pointer-events: none; z-index: 5; }
+  .bar > * { pointer-events: auto; }
+  #top { top: max(8px, env(safe-area-inset-top)); padding: 0 8px; gap: 6px; justify-content: space-between; align-items: flex-start; }
+  #title { text-align: left; padding: 6px 12px; min-width: 0; max-width: 60vw; }
+  #title b { display: block; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title span { display: block; font-weight: 400; font-size: 12.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .busy #title { max-width: calc(100vw - 16px); }
+  #tools { display: flex; gap: 6px; flex: none; }
+  #tools button { padding: 8px 11px; font-size: 14px; }
 
-    #queue-strip {
-      position: fixed;
-      top: max(50px, calc(env(safe-area-inset-top) + 42px));
-      left: 10px;
-      right: 10px;
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 5px;
-      pointer-events: none;
-      z-index: 9;
-    }
-    .q-chip {
-      background: rgba(18, 22, 32, 0.62);
-      color: #dce6f5;
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 800;
-      border: 1.5px solid rgba(255, 255, 255, 0.15);
-    }
-    .q-chip.active {
-      background: #ffdf4d;
-      color: #261b02;
-      border-color: #6b4b06;
-    }
-    .q-chip.me:not(.active) {
-      border-color: #7ce8ff;
-      color: #fff;
-    }
-    .q-chip.bot:not(.active) {
-      color: #9dc8ff;
-    }
+  #zoom { position: fixed; right: 8px; top: 50%; transform: translateY(-50%); display: grid; gap: 6px; z-index: 5; }
+  #zoom button { width: 42px; padding: 0; font-size: 22px; }
 
-    .turn-banner {
-      position: fixed;
-      bottom: max(76px, calc(env(safe-area-inset-bottom) + 74px));
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(20, 24, 34, 0.84);
-      color: #fff;
-      border: 2px solid rgba(255, 255, 255, 0.22);
-      border-radius: 16px;
-      padding: 8px 16px 10px;
-      text-align: center;
-      min-width: min(320px, calc(100vw - 24px));
-      pointer-events: none;
-      z-index: 10;
-      backdrop-filter: blur(6px);
-    }
-    .turn-banner.mine {
-      border-color: #ffdf4d;
-      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
-    }
-    .turn-title {
-      font-size: 12px;
-      font-weight: 900;
-      letter-spacing: 0.04em;
-      color: #ffdf4d;
-    }
-    .item-badge {
-      font-size: 11px;
-      font-weight: 700;
-      color: #e4edf7;
-      margin-top: 2px;
-    }
-    .timer-track {
-      height: 5px;
-      background: rgba(255, 255, 255, 0.18);
-      border-radius: 99px;
-      margin-top: 6px;
-      overflow: hidden;
-    }
-    #timer-fill {
-      height: 100%;
-      width: 100%;
-      background: linear-gradient(90deg, #ff6b6b, #ffdf4d 40%, #6ee787);
-      transition: width 0.06s linear;
-    }
+  .dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 6; background: var(--paper); border: 2px solid var(--ink); border-radius: 14px; padding: 10px; display: grid; gap: 8px; width: max-content; max-width: calc(100vw - 16px); box-shadow: 0 4px 0 rgba(43, 32, 40, .35); }
+  .row { display: flex; gap: 6px; align-items: center; justify-content: center; }
+  .spread { justify-content: space-between; }
+  #seek { grid-auto-flow: column; align-items: center; gap: 14px; padding: 8px 12px; }
+  #dots { display: flex; gap: 5px; }
+  #dots i { width: 15px; height: 15px; border-radius: 50%; background: var(--red); border: 2px solid var(--ink); }
+  #dots i.gone { background: transparent; opacity: .4; }
+  #tapsay { font-size: 14px; min-width: 88px; }
 
-    .bottom-bar {
-      position: fixed;
-      bottom: max(12px, env(safe-area-inset-bottom));
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      z-index: 12;
-      max-width: calc(100vw - 20px);
-    }
-    .action-btn {
-      border: 2.5px solid #231f20;
-      border-radius: 16px;
-      padding: 12px 22px;
-      font-size: 15px;
-      font-weight: 900;
-      letter-spacing: 0.04em;
-      cursor: pointer;
-      box-shadow: 0 4px 0 #231f20;
-      transition: transform 0.07s ease, box-shadow 0.07s ease;
-      white-space: nowrap;
-    }
-    .action-btn:active:not(:disabled) {
-      transform: translateY(3px);
-      box-shadow: 0 1px 0 #231f20;
-    }
-    .action-btn:disabled {
-      opacity: 0.45;
-      cursor: default;
-      box-shadow: 0 2px 0 #231f20;
-    }
-    .btn-turn { background: #fff4c2; color: #231f20; }
-    .btn-drop { background: #ff595e; color: #fff; min-width: 132px; }
-    .btn-glue { background: #ffd147; color: #2b1d02; padding: 10px 14px; font-size: 13px; }
-    .btn-plank { background: #d99552; color: #241304; padding: 10px 14px; font-size: 13px; }
-    .btn-gust { background: #9ce0ff; color: #0b2b40; padding: 10px 14px; font-size: 13px; }
-    .wait-wrap {
-      flex-direction: column;
-      gap: 6px;
-    }
-    .wait-row {
-      display: flex;
-      gap: 8px;
-      justify-content: center;
-    }
-    #wait-hint {
-      background: rgba(20, 24, 34, 0.72);
-      color: #eef5ff;
-      padding: 3px 10px;
-      border-radius: 99px;
-      font-size: 11px;
-      font-weight: 700;
-    }
+  .pose, .tool { width: 52px; min-width: 0; height: 52px; padding: 2px; flex: 0 1 auto; }
+  .pose canvas, .tool canvas { width: 100%; height: 100%; display: block; object-fit: contain; pointer-events: none; }
+  .tool { width: 42px; height: 42px; }
+  .pose[aria-pressed="true"], .tool[aria-pressed="true"] { background: #f4cf6a; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+  #as { flex: 1; min-width: 0; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #as b { font-style: italic; }
 
-    #toast {
-      position: fixed;
-      top: 86px;
-      left: 50%;
-      transform: translate(-50%, -14px);
-      background: #222938;
-      color: #fff;
-      border: 2px solid #ffdf4d;
-      padding: 10px 18px;
-      border-radius: 14px;
-      font-size: 14px;
-      font-weight: 900;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.2s ease, transform 0.2s ease;
-      z-index: 30;
-      text-align: center;
-      max-width: calc(100vw - 24px);
-    }
-    #toast.show {
-      opacity: 1;
-      transform: translate(-50%, 0);
-    }
-    #toast[data-tone="reward"] {
-      background: linear-gradient(135deg, #ffe066, #f5a623);
-      color: #261602;
-      border-color: #5e3904;
-    }
+  #timer { position: fixed; top: calc(62px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6; font-size: 34px; font-weight: 700; line-height: 1; padding: 9px 16px; min-width: 82px; text-align: center; background: var(--paper); border: 2px solid var(--ink); border-radius: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+  #timer.hot { background: var(--red); color: #fff; }
+  #ink { width: 46px; height: 42px; flex: none; border-radius: 10px; border: 2px solid var(--ink); }
+  #recent { display: flex; gap: 4px; flex: 1; min-width: 0; overflow: hidden; }
+  #recent button { width: 30px; height: 42px; min-height: 0; padding: 0; flex: none; border-width: 1.5px; }
+  .size { width: 42px; padding: 0; display: grid; place-items: center; }
+  .size i { background: currentColor; border-radius: 50%; display: block; }
 
-    .card-modal {
-      position: fixed;
-      inset: 0;
-      background: rgba(12, 16, 26, 0.52);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 40;
-    }
-    .card-modal[hidden] { display: none; }
-    .card-box {
-      background: #fff9e8;
-      color: #241c12;
-      border: 3px solid #231f20;
-      border-radius: 20px;
-      padding: 20px;
-      max-width: 390px;
-      width: 100%;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-    }
-    .card-box h2 {
-      margin: 0 0 8px;
-      font-size: 19px;
-      font-weight: 900;
-    }
-    .card-box p {
-      margin: 0 0 16px;
-      font-size: 14px;
-      line-height: 1.45;
-      font-weight: 600;
-    }
-    .card-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-    #skyline-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 260px;
-      overflow-y: auto;
-      margin-bottom: 14px;
-    }
-    .sky-row {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 2px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      border: 2px solid #231f20;
-      background: #ffffff;
-      cursor: pointer;
-      text-align: left;
-    }
-    .sky-row.current {
-      background: #fff0b3;
-    }
-    .sky-row:disabled {
-      opacity: 0.72;
-      cursor: default;
-    }
-    .sky-name { font-weight: 900; font-size: 14px; color: #231f20; }
-    .sky-stats { font-weight: 700; font-size: 12px; color: #52473b; }
+  #toasts { position: fixed; top: calc(66px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 8; display: grid; gap: 6px; justify-items: center; pointer-events: none; width: min(92vw, 460px); }
+  .painting #toasts { top: calc(126px + env(safe-area-inset-top)); }
+  .toast { background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 9px; font-size: 15px; text-align: center; animation: drop .22s ease-out; }
+  .toast.hot { background: var(--red); }
+  .toast.gold { background: var(--gold); color: var(--ink); font-weight: 700; }
+  @keyframes drop { from { transform: translateY(-12px); opacity: 0; } }
 
-    [hidden] { display: none !important; }
-  </style>
+  #caption { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 7; width: max-content; max-width: min(92vw, 560px); background: var(--paper); border: 2px solid var(--ink); padding: 10px 18px; border-radius: 4px; font-size: 19px; font-style: italic; text-align: center; }
+  #skip { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 7; }
+
+  #card { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 14px; overflow: auto; pointer-events: none; }
+  #card.dim { background: rgba(43, 32, 40, .42); pointer-events: auto; }
+  #sheet { pointer-events: auto; background: var(--paper); border: 2px solid var(--ink); border-radius: 6px; padding: 22px 24px 20px; width: min(100%, 430px); box-shadow: 0 6px 0 rgba(43, 32, 40, .4); }
+  #sheet h1 { font-size: 25px; line-height: 1.18; margin: 0 0 10px; font-weight: 700; text-wrap: balance; }
+  #sheet p { margin: 0 0 12px; font-size: 16.5px; }
+  #sheet p.small { font-size: 14px; color: #6d5a52; margin: 12px 0 0; }
+  #sheet .portrait { display: block; width: 100%; max-width: 300px; aspect-ratio: 4 / 3; margin: 0 auto 16px; border: 9px solid var(--gold); outline: 2px solid #7a5a1c; }
+  #acts { display: grid; gap: 8px; margin-top: 16px; }
+
+  #museum { position: fixed; inset: 0; z-index: 11; overflow: auto; background: #7b2f35; color: var(--paper); padding: 16px max(16px, calc(50vw - 520px)) 40px; -webkit-overflow-scrolling: touch; }
+  #museum header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 20px; }
+  #museum h1 { margin: 0; font-size: 28px; line-height: 1.15; }
+  #museum header p { margin: 4px 0 0; opacity: .85; }
+  #frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 28px 24px; }
+  figure { margin: 0; text-align: center; }
+  figure .hang { border: 11px solid var(--gold); outline: 2px solid #7a5a1c; box-shadow: inset 0 0 0 3px #8a6420, 0 7px 14px rgba(0, 0, 0, .4); background: #5b2227; aspect-ratio: 4 / 3; display: grid; place-items: center; }
+  figure canvas { width: 100%; height: 100%; display: block; }
+  figure .hang span { opacity: .6; font-style: italic; padding: 10px; }
+  figcaption { display: inline-block; margin-top: 12px; background: #e4c36e; color: var(--ink); border-radius: 3px; padding: 7px 12px; font-size: 14px; line-height: 1.3; max-width: 100%; }
+  figcaption b { display: block; font-size: 15px; }
+
+  @media (max-width: 460px) {
+    #tools button { padding: 8px 9px; font-size: 13px; }
+    .dock { padding: 8px; width: calc(100vw - 16px); }
+    #seek { width: max-content; }
+    .tool { width: 100%; }
+    .pose { width: 100%; }
+    #sheet { padding: 18px; }
+    #sheet h1 { font-size: 22px; }
+  }
+  @media (max-height: 520px) {
+    #timer { top: 8px; left: auto; right: 8px; transform: none; font-size: 24px; min-width: 60px; padding: 6px 10px; }
+    .painting #toasts { top: 56px; }
+    .dock { gap: 5px; padding: 6px; }
+    .pose { height: 42px; }
+    #card { place-items: start center; }
+  }
+  @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+</style>
 </head>
 <body>
-  <canvas id="game" role="img" aria-label="Wobbly Tower: one giant shared tower built by everybody. Slide to swing your item on the crane, tap to turn it, let go to drop it. Hold for three seconds and it stays!"></canvas>
+<canvas id="c" tabindex="0" aria-label="A very large, very busy painting. Drag to look around, tap anybody suspicious."></canvas>
 
-  <div class="hud-top">
-    <div class="hud-group">
-      <span class="pill"><span id="hud-height">0.0m</span> · <span id="hud-count">0 things</span></span>
-      <span class="pill" id="hud-zone">THE MEADOW</span>
-      <span class="pill gold" id="hud-record">REC 8.0m</span>
-      <span class="pill warn" id="hud-offline" hidden>OFFLINE</span>
-    </div>
-    <div class="hud-group">
-      <button class="pill" id="btn-plaques" type="button">PLAQUES (0)</button>
-      <button class="pill" id="btn-skyline" type="button">TOWER #1</button>
-      <button class="pill" id="btn-sound" type="button" aria-pressed="true">SFX ON</button>
-    </div>
+<div id="top" class="bar">
+  <button id="title"><b id="t-name">Hanging the painting…</b><span id="t-count"></span></button>
+  <div id="tools">
+    <button id="b-me">Hide me</button>
+    <button id="b-museum">Museum</button>
+    <button id="b-sound" aria-pressed="false">Sound</button>
   </div>
+</div>
 
-  <div id="queue-strip" aria-label="Crane queue"></div>
+<div id="zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button></div>
 
-  <div id="turn-banner" class="turn-banner" hidden>
-    <div class="turn-title">YOUR TURN</div>
-    <div id="item-badge" class="item-badge">BATHTUB · STURDY</div>
-    <div class="timer-track"><div id="timer-fill"></div></div>
-  </div>
+<div id="seek" class="dock" hidden><div id="dots" aria-hidden="true"></div><div id="tapsay" role="status"></div></div>
 
-  <div id="controls-turn" class="bottom-bar" hidden>
-    <button id="btn-turn" class="action-btn btn-turn" type="button">↻ TURN</button>
-    <button id="btn-drop" class="action-btn btn-drop" type="button">DROP!</button>
-  </div>
+<div id="place" class="dock" hidden>
+  <div id="poses" class="row"></div>
+  <div class="row spread"><button id="as"></button><button id="go-paint" class="main">Paint me</button></div>
+</div>
 
-  <div id="controls-wait" class="bottom-bar wait-wrap" hidden>
-    <div id="wait-hint">Toss a gift while you wait!</div>
-    <div class="wait-row">
-      <button id="gift-glue" class="action-btn btn-glue" type="button">GLUE</button>
-      <button id="gift-plank" class="action-btn btn-plank" type="button">PLANK</button>
-      <button id="gift-gust" class="action-btn btn-gust" type="button">GUST</button>
-    </div>
-  </div>
+<div id="timer" role="timer" hidden></div>
+<div id="paint" class="dock" hidden>
+  <div class="row"><div id="ink" role="img" aria-label="Colour on your brush"></div><div id="recent"></div><button id="undo">Undo</button><button id="peek">Peek</button></div>
+  <div id="kit" class="row"></div>
+  <div class="row spread"><div id="sizes" class="row"></div><button id="freeze" class="main">Freeze!</button></div>
+</div>
 
-  <div id="stroll-bar" class="bottom-bar" hidden>
-    <button id="btn-stroll-left" class="action-btn btn-turn" type="button">◀</button>
-    <button id="btn-back-tower" class="action-btn btn-drop" type="button">BACK TO TOWER</button>
-    <button id="btn-stroll-right" class="action-btn btn-turn" type="button">▶</button>
-  </div>
-
-  <div id="toast" role="status" aria-live="polite"></div>
-
-  <div id="welcome-card" class="card-modal" hidden>
-    <div class="card-box">
-      <h2>Remember Your Thing?</h2>
-      <p id="welcome-text"></p>
-      <div class="card-actions">
-        <button id="welcome-close" class="action-btn btn-turn" type="button">OK</button>
-        <button id="welcome-action" class="action-btn btn-drop" type="button">SPOT IT</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="skyline-modal" class="card-modal" hidden>
-    <div class="card-box">
-      <h2>The Crooked Skyline</h2>
-      <p>Up to 6 builders share each crane. Pick a tower to build on or race for the highest record!</p>
-      <div id="skyline-list"></div>
-      <div class="card-actions">
-        <button id="btn-skyline-close" class="action-btn btn-turn" type="button">CLOSE</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="taken-modal" class="card-modal" hidden>
-    <div class="card-box">
-      <h2>Opened in Another Tab</h2>
-      <p>You joined the crane from a newer tab. Reclaim your crane seat here anytime.</p>
-      <div class="card-actions">
-        <button id="btn-reconnect" class="action-btn btn-drop" type="button">RECONNECT</button>
-      </div>
-    </div>
-  </div>
-
-  <script type="module" src="./app.mjs"></script>
+<div id="toasts" aria-live="polite"></div>
+<div id="caption" hidden></div>
+<button id="skip" hidden>Skip</button>
+<div id="card" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+<section id="museum" hidden aria-label="The museum">
+  <header><div><h1>The Long Hiders’ Gallery</h1><p id="m-note"></p></div><button id="m-back">Back</button></header>
+  <div id="frames"></div>
+</section>
+<script type="module" src="./app.mjs"></script>
 </body>
 </html>
