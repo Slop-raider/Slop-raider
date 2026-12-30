@@ -7,7 +7,8 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),ties:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),night:null,flies:new Map(),you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),ties:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),night:null,flies:new Map(),shapes:[],firsts:new Map(m.firsts||[]),you:m.you,best:m.best||[]});
+    for(const s of m.shapes||[])this.addShape(...s);
     if(m.night)this.night={dusk:m.night[0],dark:m.night[1],dawn:m.night[2],end:m.night[3]};
     for(const [id,x,y,a] of m.flies||[])this.flies.set(id,{id,x,y,a,at:-99});
     this.artist=m.artist||null;
@@ -126,6 +127,13 @@ export class Island{
     return {x:b.x0+(b.x1-b.x0)*u,y:b.y0+(b.y1-b.y0)*u,z:b.z*(1-u)+4*u*(1-u),u,flying:true};
   }
   ghost(id,x,y,seat,hat,name,until,at=this.n){this.ghosts.set(id,{id,x,y,seat,hat,name,until,at});}
+  addShape(id,idx,cx,cy,r,ang,mirror,score,runner,first,firstName,born,until){
+    const s={id,idx,cx,cy,r,ang,mirror:!!mirror,score,runner,first:!!first,firstName:firstName||'',born,until};
+    this.shapes.push(s);
+    if(this.shapes.length>14)this.shapes.shift();
+    if(s.firstName)this.firsts.set(idx,s.firstName);
+    return s;
+  }
   haunt({x,y,hat},id,by,to,from,start,until,own){this.haunts.set(id,{id,x,y,hat,by,to,from,start,until,own:!!own});}
   // The ghost that stays behind blob `id` the longest.
   haunter(id){
@@ -163,6 +171,7 @@ export class Island{
     if(shot&&m.b&&!shot.landAt)[shot.tx,shot.ty]=m.b;
     if(shot&&this.n>shot.fireAt+CANNON.after+6)this.cannon=null;
     if(this.night&&this.n>=this.night.end)this.night=null;
+    if(this.shapes.length)this.shapes=this.shapes.filter(s=>s.until+15>this.n);
     if(Math.abs(this.n-LAG-this.show)>10)this.show=this.n-LAG;
   }
   hear([type,...a]){
@@ -181,6 +190,7 @@ export class Island{
         this.land[id]=0;this.dirty.add(id);
         this.players.delete(id);
         if(this.signature?.by===id)this.signature=null;
+        if(this.shapes.length)this.shapes=this.shapes.filter(s=>s.id!==id);
         this.houses.delete(id);
         // Somebody else may get that seat soon.
         if(this.cannon?.shot?.id===id)this.cannon.shot.id=0;
@@ -245,6 +255,7 @@ export class Island{
       }
       case 'flygot':what=this.flies.get(id);this.flies.delete(id);break;
       case 'firework':break;
+      case 'shape':what=this.addShape(...a);break;
     }
     this.onevent(type,a,what);
   }

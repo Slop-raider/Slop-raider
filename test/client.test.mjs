@@ -20,7 +20,7 @@ function hand(p){
 test('a first game: watch, press Play, learn to loop, earn coins, lose, buy a hat',async()=>{
   const p=await open({storage:dare});
   assert.equal(p.ui.mode,'title');assert.ok(p.ui.island.players.size>=8);
-  assert.deepEqual([...p.buttons.keys()],['start','hats','invite','sound']);
+  assert.deepEqual([...p.buttons.keys()],['start','hats','book','invite','sound']);
   await p.join();
   assert.equal(p.ui.mode,'play');assert.match(p.ui.hint,/LEAVE YOUR PATCH/);
   assert.deepEqual(p.synced[0],{player_id:'1',token:'new',name:'P'});

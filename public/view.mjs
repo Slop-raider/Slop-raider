@@ -2,6 +2,8 @@
 import {N,MID,RADIUS,HZ,ARTIST,BALL,KING,CRAB,CANNON,RACCOON,GOLD,SLIME,fireflyAt} from './world.mjs';
 import {Ground,TILT,THICK,shore} from './ground.mjs';
 import {SKY,nightMood,glow,nightEyes,firefly,sparkle} from './night.mjs';
+import {SHAPES,SHAPE_STAY} from './shapes.mjs';
+import {drawLivingShape} from './sketch.mjs';
 import {turn} from './stamp.mjs';
 import {Parade,waddle,giantMum,webbedFoot,mumState} from './ducks.mjs';
 import {ghost,drift} from './ghosts.mjs';
@@ -74,9 +76,9 @@ export class View{
   base=20;zoom=1; // k is these two together. The zoom is only for shots from the cannon.
   // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
   dust=1;seen=0;era=0;
-  lands=new Map();bits=[];words=[];flashes=[];lava=[];fireworks=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];strays=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  lands=new Map();bits=[];words=[];flashes=[];quips=[];lava=[];fireworks=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];strays=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
-  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.fireworks=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.strays=[];this.volley=new Volley();this.fives=new Fives();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.quips=[];this.lava=[];this.fireworks=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.strays=[];this.volley=new Volley();this.fives=new Fives();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
   launchFireworks(id,x0,y0,list,n){
     const color=COLORS[id]||COLORS[1];
     for(let i=0;i<list.length;i+=4){
@@ -170,6 +172,15 @@ export class View{
     }
   }
   say(x,y,text,color=PAPER,big=1){this.words.push({x,y,text,color,big,t:0});if(this.words.length>12)this.words.shift();}
+  // Small, non-blocking duckling chatter beside your blob.
+  quip(yell,reply,tag,side=1,x=this.x,y=this.y){
+    this.quips=[{yell,reply,tag:tag||'',side:side||1,x,y,t:0,dur:3.4}];
+  }
+  // Light up a closed loop's outline for 1 second when the ducklings examine what you drew (reuses the flash path).
+  glowLast(){
+    const last=this.flashes.at(-1);
+    if(last)last.sketch=true;
+  }
   flash(cells,color){
     let l=N,t=N,r=0,b=0,n=0;
     for(let i=0;i<cells.length;i+=2)for(let c=cells[i],end=c+cells[i+1];c<end;c++){
@@ -318,16 +329,36 @@ export class View{
         }
       }
     }
-    // Land that was just taken lights up and settles.
+    // Land that was just taken lights up and settles. Decent drawings hold a golden outline for 1 second.
     for(const f of this.flashes){
-      f.t+=dt*1.7;
+      f.t+=dt*(f.sketch?1:1.7);
       if(f.t>=1)continue;
-      ground(0,-lift-(1-f.t)*(1-f.t)*1.1);
-      c.globalAlpha=(1-f.t)*.85;c.fillStyle='#ffffff';c.fill(f.path);
-      c.strokeStyle=f.color.light;c.lineWidth=.5;c.stroke(f.path);
+      const fillT=f.sketch?f.t*1.7:f.t;
+      ground(0,-lift-(fillT<1?(1-fillT)*(1-fillT)*1.1:0));
+      if(fillT<1){c.globalAlpha=(1-fillT)*.85;c.fillStyle='#ffffff';c.fill(f.path);}
+      c.globalAlpha=f.sketch?(1-f.t)*.95:(1-f.t)*.85;
+      c.strokeStyle=f.sketch?YELLOW:f.color.light;c.lineWidth=f.sketch?.72:.5;c.stroke(f.path);
       c.globalAlpha=1;
     }
     this.flashes=this.flashes.filter(f=>f.t<1);
+    // Living-land shapes: for 3 seconds, matched land briefly becomes the thing for everybody nearby!
+    for(const s of island.shapes){
+      if(now<s.born||now>=s.until||!seen(s.cx,s.cy,s.r*2+4))continue;
+      const age=(now-s.born)/HZ,left=(s.until-now)/HZ;
+      const pop=this.calm?1:Math.min(1,age/.22)*(1+.12*Math.max(0,1-age/.32));
+      const fade=Math.min(1,age/.18,left/.4);
+      if(fade<=.02)continue;
+      ground(0,-lift);
+      c.save();
+      c.translate(s.cx,s.cy);
+      if(s.mirror)c.scale(-1,1);
+      c.rotate(s.ang);
+      c.scale(s.r*pop,s.r*pop);
+      c.globalAlpha=fade;
+      drawLivingShape(c,s.idx,t,this.calm,COLORS[s.id]);
+      c.restore();
+      c.globalAlpha=1;
+    }
     // Giant mum's webbed footprints (ready-made stamped pictures on the ground).
     for(const f of this.footprints){
       f.t+=dt;
@@ -1001,5 +1032,42 @@ export class View{
       c.globalAlpha=1;
     }
     this.words=this.words.filter(w=>w.t<1);
+    // Tiny unobtrusive "First whale today: Pim" label on living shapes visible nearby.
+    for(const s of island.shapes){
+      if(!s.firstName||now<s.born||now>=s.until||!seen(s.cx,s.cy,s.r*2+4))continue;
+      const shape=SHAPES[s.idx];
+      if(!shape)continue;
+      const left=(s.until-now)/HZ,age=(now-s.born)/HZ,fade=Math.min(1,age/.25,left/.45);
+      if(fade<=.02)continue;
+      const [sx,sy]=this.put(s.cx,s.cy+s.r*.95,.15);
+      c.globalAlpha=fade*.92;
+      text(c,'First '+shape.name+' today: '+s.firstName,sx,sy,ui.w<700?10.5:12,s.first?YELLOW:PAPER,'center',3,220,1);
+      c.globalAlpha=1;
+    }
+    // Duckling guesses beside your blob in small letters — silent & fading quickly if a rival gets close.
+    for(const q of this.quips){
+      q.t+=dt*(ui.rivalClose?5:1);
+      if(q.t>=q.dur)continue;
+      if(me){q.x+=(me.sx-q.x)*Math.min(1,dt*10);q.y+=(me.sy-q.y)*Math.min(1,dt*10);}
+      const fade=Math.min(1,q.t/.16,(q.dur-q.t)/.45);
+      const small=ui.w<700,fs1=small?12:14,fs2=small?10:11.5;
+      const [bx,by]=this.put(q.x+q.side*2.6,q.y,1.35);
+      const align=q.side>0?'left':'right';
+      const cx=Math.max(12,Math.min(ui.w-12,bx)),cy=Math.max(40,Math.min(ui.h-36,by));
+      c.globalAlpha=Math.max(0,fade);
+      text(c,q.yell,cx,cy,fs1,YELLOW,align,3.5,small?145:195,1);
+      if(q.reply&&q.t>.32){
+        const rFade=Math.min(1,(q.t-.32)/.22)*fade;
+        c.globalAlpha=Math.max(0,rFade);
+        text(c,q.reply,cx,cy+(small?14:16),fs2,PAPER,align,3,small?155:210,1);
+      }
+      if(q.tag&&q.t>.5){
+        const tFade=Math.min(1,(q.t-.5)/.22)*fade;
+        c.globalAlpha=Math.max(0,tFade);
+        text(c,q.tag,cx,cy+(small?27:31),small?9.5:10.5,'#ffe89a',align,3,small?165:220,1);
+      }
+      c.globalAlpha=1;
+    }
+    this.quips=this.quips.filter(q=>q.t<q.dur);
   }
 }

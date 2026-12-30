@@ -1,4 +1,5 @@
 import {N,HZ,LAND,VOTE,KING,KNOT,CRAB,RACCOON,BALL,COIN,SLIME,CHEST,GOLD,POWERS,at,turnTo} from './world.mjs';
+import {SHAPES,SHAPE_MIN_CELLS,extractContour,expandRuns,normalizeContour,classifyPotato,banter,packContour} from './shapes.mjs';
 import {Arena} from './arena.mjs';
 import {Island} from './link.mjs';
 import {View,TILT} from './view.mjs';
@@ -10,15 +11,25 @@ import {play,music,unlock,setMute,rest} from './sound.mjs';
 const main=document.querySelector('main'),canvas=document.querySelector('#game'),status=document.querySelector('#status');
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
 function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch{}}
-const authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1',muteKey='slopraider_muted',bestKey='slopraider_land_v1',purseKey='slopraider_hats_v1',dareKey='slopraider_dare_v1',learntKey='slopraider_loops_v1';
+const authKey='slopraider_auth_v1',codeKey='slopraider_invite_v1',muteKey='slopraider_muted',bestKey='slopraider_land_v1',purseKey='slopraider_hats_v1',dareKey='slopraider_dare_v1',learntKey='slopraider_loops_v1',bookKey='slopraider_sketchbook_v1';
 
 const purse=read(purseKey,{}),whole=n=>Number.isInteger(n)&&n>=0?n:0;
+const savedBook=read(bookKey,{}),cleanBook={};
+if(savedBook&&typeof savedBook==='object'){
+  for(const s of SHAPES){
+    const e=savedBook[s.id];
+    if(e&&Array.isArray(e.c)&&e.c.length>=6&&e.c.every(Number.isFinite))
+      cleanBook[s.id]={n:Math.max(1,whole(e.n)||1),s:Number(e.s)||0,c:e.c,a:Number(e.a)||0,m:e.m?1:0,k:whole(e.k)||1};
+  }
+}
 const ui={mode:'title',t:0,w:1,h:1,r:1,island:null,view:null,table:[],look:null,eye:0,color:1+Math.floor(Math.random()*6),
   wallet:whole(purse.coins),owned:[0,...(Array.isArray(purse.owned)?purse.owned.filter(i=>HATS[i]&&i):[])],hat:0,
+  book:cleanBook,bookPage:0,bestDrawing:null,rivalClose:false,
   best:Number(read(bestKey,0))||0,mute:!!read(muteKey,false),dare:null,nemesis:0,danger:0,hint:'',peak:0,voted:false,loopedKing:false,
   toast:'',toastAt:0,toastEnd:0,hover:'',down:'',stick:null,end:null,endAt:0,cause:'',earned:'',from:'title'};
 if(ui.owned.includes(purse.hat))ui.hat=purse.hat;
 const keep=()=>save(purseKey,{coins:ui.wallet,owned:ui.owned.filter(i=>i),hat:ui.hat});
+const keepBook=()=>save(bookKey,ui.book);
 function today(){
   const day=Math.floor(Date.now()/864e5);
   if(ui.dare?.day===day)return;
@@ -142,21 +153,63 @@ function ask(){
   asked=ui.t;
   say({t:'play',join:joinCode(),hat:ui.hat});
 }
-let homecoming=null;
+let homecoming=null,pendingDraw=null,inspectSpot=null;
+function rivalNearby(me){
+  if(!me)return false;
+  if(ui.danger>0)return true;
+  const pal=island.mate(me.id),mx=me.sx??me.x,my=me.sy??me.y;
+  for(const p of island.players.values()){
+    if(p===me||p===pal)continue;
+    const px=p.sx??p.x,py=p.sy??p.y;
+    if((px-mx)**2+(py-my)**2<14*14||(p.x-mx)**2+(p.y-my)**2<14*14)return true;
+  }
+  const k=island.king;
+  if(k&&!(k.dizzy>island.n)&&(((k.sx??k.x)-mx)**2+((k.sy??k.y)-my)**2<14*14||(k.x-mx)**2+(k.y-my)**2<14*14))return true;
+  return false;
+}
+function recordBestDrawing(cand){
+  const cur=ui.bestDrawing;
+  if(!cur){ui.bestDrawing=cand;return;}
+  if(cand.rank>cur.rank)ui.bestDrawing=cand;
+}
 function hear(m){
   heardAt=performance.now();
   if(m.a!==undefined)return earn(m);
   switch(m.t){
     case undefined:{
       if(!island.owner)return;
+      pendingDraw=null;inspectSpot=null;
       island.apply(m);
+      // If my decent-sized loop didn't match any of the 40 silhouettes, the ducklings honestly call it a potato!
+      if(pendingDraw&&ui.mode==='play'&&!document.hidden){
+        const me=island.players.get(island.you);
+        const flat=expandRuns(pendingDraw.cells),ext=extractContour(flat,N);
+        if(ext&&me){
+          const norm=normalizeContour(ext.poly,2),packed=packContour(norm);
+          const pot=classifyPotato(norm,ext.cells,island.n+me.trip*17);
+          inspectSpot={x:norm.cx,y:norm.cy};
+          view.glowLast(COLORS[me.id]);
+          const rank=pot.kind==='regret'?24:pot.kind==='angry'?22:pot.kind==='mega'?20:pot.kind==='long'?18:14;
+          recordBestDrawing({
+            rank,shapeIdx:-1,potatoKind:pot.kind,name:pot.label.toUpperCase(),
+            yell:pot.yell,quip:pot.quip,contour:packed,angle:0,mirror:0,
+            colorId:me.id,firstToday:false,firstName:'',duckCount:Math.max(1,view.parade.birds.length)
+          });
+          if(!rivalNearby(me)){
+            const side=Math.cos(me.sd??me.dir)>=0?-1:1;
+            view.quip(pot.yell,pot.quip,'',side,me.sx??me.x,me.sy??me.y);
+            play.guess(false);
+          }
+        }
+      }
+      pendingDraw=null;
       // Land arrives just before the crown won by that same loop.
       const wearer=island.you&&island.crown===island.you&&island.players.get(island.you);
       // Crossing only a protected patch can bring the ducks home with no new land.
       if(!homecoming&&wearer&&!(wearer.flags&1)&&view.parade.birds.length&&!document.hidden)
         homecoming=[at(wearer.x,wearer.y),1];
-      if(homecoming)view.parade.close(homecoming,ui.t,wearer);
-      homecoming=null;
+      if(homecoming)view.parade.close(homecoming,ui.t,wearer,inspectSpot);
+      homecoming=null;inspectSpot=null;
       return;
     }
     case 'auth':sync(m);ui.guest=false;return;
@@ -188,7 +241,7 @@ function begin(m){
   // That blob may be somebody else by now.
   const foe=island.players.get(ui.nemesis);
   if(!foe||foe.name!==ui.foeName)ui.nemesis=0;
-  Object.assign(ui,{mode:'play',waiting:false,color:m.you,eye:m.you,want:me.dir,peak:0,voted:false,loopedKing:false,counted:0,danger:0,earned:'',shared:false,first:false,loops:0,hintEnd:0,stick:null,aim:null});
+  Object.assign(ui,{mode:'play',waiting:false,color:m.you,eye:m.you,want:me.dir,peak:0,voted:false,loopedKing:false,counted:0,danger:0,rivalClose:false,bestDrawing:null,earned:'',shared:false,first:false,loops:0,hintEnd:0,stick:null,aim:null});
   acc=0;
   play.start();
   status.textContent='Playing';
@@ -217,6 +270,7 @@ function finish(end){
   if(end.crowned&&end.by)ui.cause+=' and stole your crown!';
   if(last)ui.look=[last.x,last.y];
   ui.eye=0;
+  view.quips=[];
   held.clear();
   view.shake=1;play.dead();buzz(120);
   status.textContent=ui.cause+'. You owned '+pct(end.top)+' of the island.';
@@ -292,11 +346,59 @@ function event(type,a,what){
       if(id!==you&&!loud(p.x,p.y))return;
       const n=view.flash(cells,COLORS[id]);
       if(id!==you)return;
-      if(loop)homecoming=cells;
+      if(loop){
+        homecoming=cells;
+        if(n>=SHAPE_MIN_CELLS)pendingDraw={cells,n};
+      }
       const share=n/LAND*100;
       view.say(p.sx??p.x,p.sy??p.y,'+'+(share>=10?share.toFixed(0):Math.max(.1,share).toFixed(1))+'%',COLORS[id].light,Math.min(1.7,.9+share*.12));
       play.land(share);buzz(Math.min(40,10+share*6));
       ui.loops++;
+      return;
+    }
+    case 'shape':{
+      const s=what;
+      if(!s)return;
+      const shape=SHAPES[s.idx];
+      if(!shape)return;
+      if(s.id===you&&you){
+        const me=island.players.get(you);
+        let packed=null;
+        if(pendingDraw){
+          const ext=extractContour(expandRuns(pendingDraw.cells),N);
+          if(ext)packed=packContour(normalizeContour(ext.poly,2));
+        }
+        if(!packed)packed=packContour(normalizeContour(shape.pts,0));
+        pendingDraw=null;
+        inspectSpot={x:s.cx,y:s.cy};
+        view.glowLast(COLORS[you]);
+        const prev=ui.book[shape.id],isNew=!prev;
+        const entry={
+          n:(prev?.n||0)+1,
+          s:Math.max(prev?.s||0,s.score),
+          c:(!prev||s.score>=prev.s)?packed:prev.c,
+          a:(!prev||s.score>=prev.s)?s.ang:(prev.a||0),
+          m:(!prev||s.score>=prev.s)?(s.mirror?1:0):(prev.m||0),
+          k:(!prev||s.score>=prev.s)?you:(prev.k||you)
+        };
+        ui.book[shape.id]=entry;
+        keepBook();
+        const lines=banter(s.idx,s.runner,island.n+(me?.trip||0)*37);
+        const rank=100+s.score+(s.first?40:0)+(isNew?20:0);
+        recordBestDrawing({
+          rank,shapeIdx:s.idx,potatoKind:null,name:shape.name.toUpperCase(),
+          yell:lines.yell,quip:lines.quip,contour:packed,angle:s.ang,mirror:s.mirror?1:0,
+          colorId:you,firstToday:s.first,firstName:s.firstName,duckCount:Math.max(1,view.parade.birds.length)
+        });
+        if(me&&!rivalNearby(me)){
+          const side=Math.cos(me.sd??me.dir)>=0?-1:1;
+          const tag=isNew?'New in sketchbook! ('+Object.keys(ui.book).length+'/'+SHAPES.length+')':'';
+          view.quip(lines.yell,lines.quip,tag,side,me.sx??me.x,me.sy??me.y);
+          play.guess(true);
+        }
+      }else if(loud(s.cx,s.cy)>0){
+        view.glowLast(COLORS[s.id]);
+      }
       return;
     }
     case 'splat':{
@@ -802,16 +904,21 @@ window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   if(ways[e.code]){
     e.preventDefault();
+    if(ui.mode==='book'&&!e.repeat){
+      if(e.code==='ArrowLeft'||e.code==='KeyA')act('bookprev');
+      else if(e.code==='ArrowRight'||e.code==='KeyD')act('booknext');
+      return;
+    }
     if(!held.has(e.code)&&ui.aim)ui.aim.own=true;
     held.add(e.code);ui.keys=true;
     return;
   }
   if(e.repeat)return;
   if(e.code==='KeyM')return act('sound');
-  if(e.code==='Escape')return act({play:'leave',hats:'back',over:'title'}[ui.mode]);
+  if(e.code==='Escape')return act({play:'leave',hats:'back',book:'back',over:'title'}[ui.mode]);
   if((e.code==='Space'||e.code==='Enter')&&!e.target?.dataset?.id){
     e.preventDefault();
-    act({title:'start',over:'again',hats:'back'}[ui.mode]);
+    act({title:'start',over:'again',hats:'back',book:'back'}[ui.mode]);
   }
 });
 window.addEventListener('keyup',e=>held.delete(e.code));
@@ -896,13 +1003,17 @@ function act(id){
     play.tap();say({t:'leave'});
   }else if(id==='title'&&!ui.waiting)ui.mode='title';
   else if(id==='hats'&&(ui.mode==='title'||ui.mode==='over')&&!ui.waiting){ui.from=ui.mode;ui.mode='hats';play.tap();}
+  else if(id==='book'&&(ui.mode==='title'||ui.mode==='over')&&!ui.waiting){ui.from=ui.mode;ui.mode='book';play.page();}
+  else if(id==='bookprev'&&ui.mode==='book'&&ui.bookPage>0){ui.bookPage--;play.page();}
+  else if(id==='booknext'&&ui.mode==='book'&&ui.bookPage<Math.ceil(SHAPES.length/8)-1){ui.bookPage++;play.page();}
   else if(id==='back'){ui.mode=ui.from;play.tap();}
   else if(id==='sound'){ui.mute=!ui.mute;save(muteKey,ui.mute);setMute(ui.mute);play.tap();}
   else if(id==='invite'){play.tap();pass('Loop it and it\'s yours. Meet me on Slop Island:').then(ok=>ok&&notify('LINK COPIED. SEND IT TO A FRIEND',YELLOW));}
   else if(id==='share'){
-    const {end}=ui;
+    const {end,bestDrawing:d}=ui;
     play.tap();
-    pass('I owned '+pct(end.top)+' of Slop Island'+(end.kills?' and splatted '+end.kills+(end.kills>1?' rivals':' rival'):'')+(end.kings?' and looped the Slop King':'')+'. Can you beat that?').then(ok=>{if(ok){ui.shared=true;notify('COPIED. GO BRAG!',YELLOW);}});
+    const art=d?' My ducklings thought I drew '+(d.shapeIdx>=0?SHAPES[d.shapeIdx].a+' '+SHAPES[d.shapeIdx].name:d.name.toLowerCase())+'.':'';
+    pass('I owned '+pct(end.top)+' of Slop Island'+(end.kills?' and splatted '+end.kills+(end.kills>1?' rivals':' rival'):'')+(end.kings?' and looped the Slop King':'')+'.'+art+' Can you beat that?').then(ok=>{if(ok){ui.shared=true;notify('COPIED. GO BRAG!',YELLOW);}});
   }else if(/^hat\d+$/.test(id)){
     const i=Number(id.slice(3)),{price,name}=HATS[i];
     if(!ui.owned.includes(i)){
@@ -990,12 +1101,12 @@ let last=0,errors=0;
 function frame(now){
   requestAnimationFrame(frame);
   // Sixty a second is plenty on a phone, even if its screen can do 120: it stays cool, and that keeps it fast.
-  if(phone&&now-last<(ui.mode==='hats'?24:10))return;
+  if(phone&&now-last<(ui.mode==='hats'||ui.mode==='book'?24:10))return;
   try{
     const pause=(now-last)/1000,dt=Math.min(.1,Math.max(0,(now-last)/1000));
     last=now;ui.t+=dt;
     // Whoever can't keep up gets fewer pixels.
-    if(ui.mode!=='hats'&&pace.feed(pause))resize();
+    if(ui.mode!=='hats'&&ui.mode!=='book'&&pace.feed(pause))resize();
     if(local)local.arena.run(performance.now());
     if(line&&!resting&&performance.now()-heardAt>7000)hangUp();
     if(!line&&ui.t>retry&&!resting)connect();
@@ -1020,7 +1131,7 @@ function frame(now){
       const [first]=ui.table;
       if(first===me&&!ui.first&&ui.loops>1){ui.first=true;notify('YOU ARE THE BIGGEST ON THE ISLAND!',YELLOW);play.crown();}
       else if(first!==me&&ui.first&&island.land[first.id]>island.land[me.id]*1.1)ui.first=false;
-      teach(me);watchOut(me);
+      teach(me);watchOut(me);ui.rivalClose=rivalNearby(me);
     }else if(ui.mode!=='over'||ui.t-ui.endAt>2){
       // Follow somebody interesting.
       let star=island.players.get(ui.eye);

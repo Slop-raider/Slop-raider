@@ -408,12 +408,17 @@ export class Parade{
     this.fans.forEach((b,i)=>this.divers.push({...b,tx:b.x,ty:b.y,salute:false,at:t+.1+i*.05}));
     this.fans=[];
   }
-  close(cells,t,sovereign){
+  close(cells,t,sovereign,inspect=null){
     if(!this.birds.length||!cells.length)return;
     play.cheer(this.birds.length);
-    this.birds.forEach((b,i)=>this.divers.push({...b,...landing(b,cells),
-      face:sovereign?Math.sign(sovereign.x-b.x)||b.face:b.face,
-      salute:!!sovereign,at:t+(sovereign?1.12+i*.055:.32+i*.09)}));
+    this.birds.forEach((b,i)=>{
+      const land=landing(b,cells);
+      const look=inspect||sovereign;
+      this.divers.push({...b,...land,
+        face:look?Math.sign(look.x-b.x)||b.face:b.face,
+        salute:!!sovereign,inspect:!!inspect&&!sovereign,talk:!!inspect&&!sovereign&&i<2,
+        at:t+(sovereign?1.12+i*.055:.32+i*.09)});
+    });
     this.birds=[];this.trip=null;this.blowout=null;
   }
   // The high fives are over: into the land right where they stand.
@@ -463,8 +468,9 @@ export class Parade{
         const x=d.x+(d.tx-d.x)*u,y=d.y+(d.ty-d.y)*u;
         const jump=calm?0:u>0?arc(u)*1.15:Math.abs(Math.sin((t-d.at)*11))*.35;
         stand(x,y,1,.6+jump);
-        waddle(c,{...d,sheet:this.sheet,bandit:this.bandit,size:1.18*(1-u**4),step:calm?0:Math.sin(t*30),cheer:true,tilt:calm?0:1.8*u*u},scale*1.18);
-        if(!u){
+        const tilt=calm?0:u>0?1.8*u*u:(d.inspect?d.face*.34:0);
+        waddle(c,{...d,sheet:this.sheet,bandit:this.bandit,size:1.18*(1-u**4),step:calm?0:Math.sin(t*30),cheer:u>0||!d.inspect,open:!u&&d.talk,tilt},scale*1.18);
+        if(!u&&!d.inspect){
           const h=-1-jump*.35;
           disc(c,-.1,h,.14,.14,'#ff4273');disc(c,.1,h,.14,.14,'#ff4273');
           poly(c,'#ff4273',-.23,h+.06,.23,h+.06,0,h+.31);

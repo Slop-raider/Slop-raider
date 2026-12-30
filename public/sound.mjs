@@ -193,6 +193,12 @@ export const play={
   rocket(far=1,delay=0){if(far<.05)return;tone(360,1520,.38,delay,'sine',.055*far);crunch(2600,.34,.08*far,delay);},
   firework(far=1){if(far<.05)return;crunch(1800,.22,.34*far);crunch(620,.34,.26*far,.03);tone(220,58,.2,0,'triangle',.16*far);for(let i=0;i<4;i++)tone(note(9+i*2),note(10+i*2),.18,.04+i*.04,'sine',.05*far);},
   puff(fail=false){crunch(3200,.12,.14);if(fail)tone(480,760,.11,.18,'sine',.07);else tone(520,280,.1,.08,'sine',.05);},
+  // Ducklings guessing your drawing: bright curious twin-peep for a match, dry funny boop for a potato.
+  guess(matched=true){
+    if(matched){quack(660,0,.09);tone(784,1047,.12,.06,'triangle',.06);tone(1047,1319,.16,.15,'sine',.05);}
+    else{quack(430,0,.08);tone(310,230,.12,.09,'triangle',.055);}
+  },
+  page(){crunch(2600,.06,.07);tone(480,620,.05,0,'sine',.04);},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}
 };

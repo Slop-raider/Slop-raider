@@ -1,4 +1,5 @@
 // The rules of the island. One idea: what your loop goes around is yours.
+import {matchCells,SHAPE_MIN_CELLS,SHAPE_STAY} from './shapes.mjs';
 export const N=150,MID=N/2,RADIUS=72,HZ=30,SPEED=9,TURN=8.5,SEATS=24;
 export const VOTE=5; // Percent of the island that earns a vote.
 export const COIN=0,SLIME=1,CHEST=2,GOLD=3;
@@ -97,6 +98,7 @@ export class World{
   time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;crab=null;crabAt=75*HZ;cannon=null;cannonAt=48*HZ;raccoon=null;raccoonAt=85*HZ;ghosts=[];haunts=[];
   artist=null;artistAt=46*HZ;signature=null;ball=null;ballAt=70*HZ;
   night=null;nightAt=NIGHT.first;flies=new Map();rockets=[];
+  shapes=[];firsts=new Map();shapeDay=Math.floor(Date.now()/864e5);
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   ties=new Set(); // Every knot between two tails.
@@ -193,6 +195,7 @@ export class World{
     if(this.artist?.p===p)this.packUp();
     if(this.artist?.thief===p){this.artist.thief=null;this.emit('stealart',0);}
     if(this.signature?.by===p.id)this.signature=null;
+    if(this.shapes.length)this.shapes=this.shapes.filter(s=>s.id!==p.id);
     for(let i=0;i<N*N;i++)if(this.owner[i]===p.id)this.owner[i]=0;
     const share=percent(p.land),killer=by&&this.players.get(by.id)===by?by:null;
     if(killer){killer.kills++;killer.coins+=10;}
@@ -288,6 +291,31 @@ export class World{
     if(rc&&rc.state==='sneak'&&(loop||this.time>p.born)&&owner[at(rc.x,rc.y)]===p.id&&this.here(p))this.hireRaccoon(p);
     const {ball}=this;
     if(ball&&!ball.to&&owner[at(ball.x,ball.y)]===p.id&&this.here(p))this.header(p);
+    if(loop&&!rain&&took.length>=SHAPE_MIN_CELLS&&this.here(p))this.judgeShape(p,took);
+  }
+  // Compare a decent-sized closed loop with the 40 silhouettes. Purely cosmetic: no coins, no extra land.
+  judgeShape(p,took){
+    if(p.shapedAt&&this.time-p.shapedAt<15)return;
+    const m=matchCells(took,N);
+    if(!m)return;
+    const day=Math.floor(Date.now()/864e5);
+    if(day!==this.shapeDay){this.shapeDay=day;this.firsts.clear();}
+    let first=0,firstName=this.firsts.get(m.idx)?.name||'';
+    if(!p.bot&&!this.firsts.has(m.idx)){
+      this.firsts.set(m.idx,{name:p.name,guestId:p.guest?.id||null});
+      first=1;firstName=p.name;
+    }
+    const s={
+      id:p.id,idx:m.idx,
+      cx:Math.round(m.cx*10)/10,cy:Math.round(m.cy*10)/10,r:Math.round(m.r*10)/10,
+      ang:Math.round(m.angle*100)/100,mirror:m.mirror?1:0,
+      score:Math.round(m.score*100),runner:m.runner,
+      first,firstName,born:this.time,until:this.time+SHAPE_STAY
+    };
+    p.shapedAt=this.time;
+    this.shapes.push(s);
+    if(this.shapes.length>12)this.shapes.shift();
+    this.emit('shape',s.id,s.idx,s.cx,s.cy,s.r,s.ang,s.mirror,s.score,s.runner,s.first,s.firstName,s.born,s.until);
   }
   // Back home: the tail turns into land, and so does everything it closed in.
   close(p){
@@ -486,6 +514,8 @@ export class World{
     this.volley();
     this.spook();
     this.daylight();
+    if(this.shapes.length)this.shapes=this.shapes.filter(s=>s.until>this.time);
+    if(this.time%300===0){const day=Math.floor(Date.now()/864e5);if(day!==this.shapeDay){this.shapeDay=day;this.firsts.clear();}}
     for(const item of [...this.items.values()]){
       if(item.kind!==SLIME&&item.kind!==GOLD||item.hop>this.time)continue;
       item.hop=this.time+(item.kind===GOLD?16:32)+Math.floor(this.random()*30);

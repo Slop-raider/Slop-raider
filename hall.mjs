@@ -57,9 +57,12 @@ export class Hall{
   rename(id,name){
     const best=this.today.get(id);
     if(best){best.name=name;this.rank();}
-    for(const a of this.arenas)for(const s of a.guests)if(s.id===id){
-      s.name=name;
-      if(s.blob){s.blob.name=name;a.news.push(['name',s.blob.id,name]);}
+    for(const a of this.arenas){
+      for(const f of a.world.firsts.values())if(f.guestId===id)f.name=name;
+      for(const s of a.guests)if(s.id===id){
+        s.name=name;
+        if(s.blob){s.blob.name=name;a.news.push(['name',s.blob.id,name]);}
+      }
     }
   }
   get players(){let n=0;for(const a of this.arenas)n+=a.people.length;return n;}
