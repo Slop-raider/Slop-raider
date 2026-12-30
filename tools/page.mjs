@@ -58,31 +58,28 @@ class Sheet{
   get width(){return this.#size[0];} set width(n){this.#to(0,n);}
   get height(){return this.#size[1];} set height(n){this.#to(1,n);}
 }
-export async function open({storage={},width=1280,height=720,ratio=1,hash='',online=true,touch=false,random,warm=600}={}){
+export async function open({storage={},width=1280,height=720,ratio=1,hash='',online=true,touch=false,random}={}){
   const buttons=new Map(),store=new Map(Object.entries(storage).map(([k,v])=>[k,JSON.stringify(v)])),errors=[],synced=[],copied=[],sent=[],sockets=[];
   let frame,now=performance.now();
-  const net={online,silent:false},soon=queueMicrotask,hall=new Hall({random,warm,report:(s,top,kings)=>s.send({t:'reward',progress:{top},rewards:kings>(s.paid||0)?(s.paid=kings,['Idea']):[]})});
+  const net={online,silent:false},soon=queueMicrotask,hall=new Hall({random,report:(s,what,value)=>what==='home'&&s.send({t:'reward',progress:{votes:1},rewards:value===1?['Vote','Idea']:['Vote']})});
   class Socket{
     readyState=0;
     constructor(url){
       this.url=String(url);sockets.push(this);
       const send=m=>{const data=JSON.stringify(m);soon(()=>{if(this.readyState===1&&!net.silent)this.onmessage({data});});};
-      this.guest={id:'1',name:'P',send,all:send};
+      this.guest={id:'1',name:'P',line:null,send,all:send};
       soon(()=>{if(!net.online)return this.close();this.readyState=1;this.onopen();});
     }
     send(text){
       const m=JSON.parse(text),{guest:s}=this;
       if(net.silent)return;
-      if(Array.isArray(m)){if(s.arena&&!s.arena.input(s,m))throw Error('Bad input '+text);return;}
       sent.push(m);
-      if(m.t==='hello'){s.name=plainName(m.auth.name||'P');hall.host(s,m.code);s.send({t:'auth',auth:{player_id:'1',token:'new',name:s.name},progress:{votes:0}});}
-      else if(m.t==='play')hall.play(s,m.join,m.hat);
-      else if(m.t==='watch')hall.watch(s);
-      else if(m.t==='mail'||m.t==='throw'||m.t==='stamp')hall.post(s,m);
-      else if(m.t==='rest')hall.rest(s);
-      else if(m.t==='leave'){hall.rest(s);hall.watch(s);}
+      if(m.t==='hello'){s.name=plainName(m.auth.name||'P');s.send({t:'auth',auth:{player_id:'1',token:'new',name:s.name},progress:{votes:0}});}
+      else if(m.t==='go')hall.join(s,m.d);
+      else if(m.t==='leave')hall.leave(s);
+      else s.room?.hear(s,m);
     }
-    close(code=1006){if(this.readyState>1)return;this.readyState=3;hall.drop(this.guest);soon(()=>this.onclose({code}));}
+    close(code=1006){if(this.readyState>1)return;this.readyState=3;hall.leave(this.guest);soon(()=>this.onclose({code}));}
   }
   class Element extends EventTarget{
     style={};dataset={};attrs={};textContent='';disabled=false;
@@ -94,13 +91,12 @@ export async function open({storage={},width=1280,height=720,ratio=1,hash='',onl
   win.parent={location:{hash},SlopBallot:{syncAuth:a=>synced.push(a),syncProgress:p=>synced.push(p)}};
   Object.assign(doc,{hidden:false,body:main,querySelector:q=>({main,'#game':canvas,'#status':status})[q],createElement:kind=>kind==='canvas'?new Sheet():new Element()});
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async words=>{copied.push(words);}}}});
-  Object.assign(globalThis,{Path2D:Path,WebSocket:Socket,location:{href:'https://slopraider.com/game/',hash:''},window:win,document:doc,innerWidth:width,innerHeight:height,devicePixelRatio:ratio,
+  Object.assign(globalThis,{Path2D:Path,WebSocket:Socket,location:{href:'https://example.com/game/',hash:''},window:win,document:doc,innerWidth:width,innerHeight:height,devicePixelRatio:ratio,
     localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},requestAnimationFrame:f=>frame=f,matchMedia:q=>({matches:touch&&q.includes('coarse')})});
   const real={error:console.error,warn:console.warn,now:performance.now};
   console.error=(...a)=>{errors.push(a);};console.warn=()=>{};
   performance.now=()=>now;
-  const {View}=await import('../public/view.mjs'),draw=View.prototype.draw,page={hall,net,sockets,buttons,store,synced,copied,sent,status,doc,win,canvas,ctx,errors};
-  View.prototype.draw=function(ui,dt){page.ui=ui;page.view=this;return draw.call(this,ui,dt);};
+  const page={hall,net,sockets,buttons,store,synced,copied,sent,status,doc,win,canvas,ctx,errors,now:()=>now};
   const breathe=()=>new Promise(done=>setImmediate(done));
   // Some frames at 60 a second, with time for messages in between.
   page.run=async(n=1,each)=>{
@@ -117,11 +113,15 @@ export async function open({storage={},width=1280,height=720,ratio=1,hash='',onl
   };
   page.click=id=>{const b=buttons.get(id);if(!b)throw Error('No '+id+' in '+[...buttons.keys()]);if(!b.disabled)b.onclick();};
   page.key=(code,type='keydown')=>win.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{code}));
-  page.pointer=(type,x,y,pointerType='mouse',pointerId=1)=>win.dispatchEvent(Object.assign(new Event(type),{clientX:x,clientY:y,pointerType,pointerId}));
+  page.pointer=(type,x,y,pointerId=1)=>win.dispatchEvent(Object.assign(new Event(type),{clientX:x,clientY:y,pointerId}));
+  // One line of the pencil, with a frame for every few points.
+  page.stroke=async(points,every=4)=>{
+    page.pointer('pointerdown',...points[0]);
+    for(let i=1;i<points.length;i++){page.pointer('pointermove',...points[i]);if(i%every===0)await page.run();}
+    page.pointer('pointerup',...points.at(-1));
+  };
+  page.room=()=>[...hall.rooms][0];
   page.hide=on=>{doc.hidden=on;doc.dispatchEvent(new Event('visibilitychange'));};
-  page.join=async(id='start')=>{page.click(id);for(let i=0;i<60&&page.ui.mode!=='play';i++)await page.run();};
-  // Every word on the glass, also those in pictures.
-  page.words=(ops=ctx.ops)=>ops.flatMap(o=>o[0]==='fillText'?[o[1]]:o[0]==='drawImage'?page.words(o[1].ctx.ops):[]);
   page.made=()=>Sheet.made;
   page.shot=file=>{
     const ids=new Map(),sheets=[];
@@ -136,7 +136,7 @@ export async function open({storage={},width=1280,height=720,ratio=1,hash='',onl
     });
     writeFileSync(file,JSON.stringify({width:canvas.width,height:canvas.height,ops:flat(ctx.ops),sheets}));
   };
-  page.close=()=>{Object.assign(console,{error:real.error,warn:real.warn});performance.now=real.now;View.prototype.draw=draw;};
+  page.close=()=>{Object.assign(console,{error:real.error,warn:real.warn});performance.now=real.now;};
   await import('../public/app.mjs?'+Math.random());
   await breathe();
   await page.run(3);

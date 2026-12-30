@@ -1,0 +1,19 @@
+{
+  "round_id": "2026-12-30-r47",
+  "round_number": 47,
+  "locked_at_utc": "2026-12-30T19:24:20Z",
+  "status": "built",
+  "proposal": {
+    "builder": "opus",
+    "id": "prop_a2204220237b",
+    "title": "I want to have a game where you have to draw something an...",
+    "text": "I want to have a game where you have to draw something and then it appears in the game. Can you build a fun game around this concept? It does not need to use any of the current game",
+    "author_name": "Dot-F139"
+  },
+  "tally": {
+    "votes": 1,
+    "total_ballot_votes": 1,
+    "total_proposals": 4
+  },
+  "built_by": "opus"
+}

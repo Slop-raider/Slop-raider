@@ -1,6 +1,6 @@
-// Which island everybody is on, today's best, and invite links.
-import {Arena,CROWD} from './public/arena.mjs';
-import {Sea} from './sea.mjs';
+// Which race everybody is in and who won most today.
+import {Room,SEATS} from './public/room.mjs';
+import {Book} from './book.mjs';
 
 // Names come from people.
 export function plainName(name){
@@ -8,86 +8,54 @@ export function plainName(name){
   return words.slice(0,12).trim().toUpperCase()||'GUEST';
 }
 export class Hall{
-  // report(s,top,kings) is called whenever somebody gets further. busy() says whether another island is too much.
-  constructor({report=()=>{},random=Math.random,most=12,busy=()=>false,warm=45*30,sea=new Sea()}={}){
-    Object.assign(this,{report,random,most,busy,warm,sea,arenas:new Set(),hosts:new Map(),today:new Map(),day:0,list:[]});
+  constructor({report=()=>{},random=Math.random,most=24,busy=()=>false,book=new Book()}={}){
+    Object.assign(this,{report,random,most,busy,book,rooms:new Set(),today:new Map(),day:0,list:[]});
   }
-  add(){
-    const arena=new Arena({random:this.random,report:this.report,warm:this.warm,sea:this.sea,best:()=>this.list,onend:(s,end)=>this.remember(s,end.top)});
-    this.arenas.add(arena);
-    return arena;
+  // The fullest race with a free seat, so people meet.
+  join(s,doodle){
+    if(s.room)return;
+    let best;
+    for(const r of this.rooms){const n=r.people.length;if(n<SEATS&&(!best||n>best.people.length))best=r;}
+    if(!best){
+      if(this.rooms.size>=this.most||this.rooms.size&&this.busy())return s.send({t:'full'});
+      best=new Room({random:this.random,book:this.book,report:this.report,win:g=>this.win(g),best:()=>this.list});
+      this.rooms.add(best);
+    }
+    if(!best.join(s,doodle))s.send({t:'full'});
+    if(!best.guests.size)this.rooms.delete(best);
   }
-  remember(s,top){
-    if(!s.id||top<=(this.today.get(s.id)?.top||0))return;
-    this.today.set(s.id,{name:s.name,top});
+  leave(s){
+    const {room}=s;
+    if(!room)return;
+    room.leave(s);
+    if(!room.guests.size)this.rooms.delete(room);
+  }
+  win(s){
+    if(!s.id)return;
+    this.today.set(s.id,{name:s.name,n:(this.today.get(s.id)?.n||0)+1});
     this.rank();
   }
-  rank(){
-    const all=[...this.today].sort((a,b)=>b[1].top-a[1].top);
-    for(const [id] of all.splice(200))this.today.delete(id);
-    this.list=all.slice(0,5).map(([,b])=>[b.name,b.top]);
-  }
-  // The liveliest island with room. Always the same one on a quiet day, so people meet.
-  find(join){
-    const host=this.hosts.get(join)?.arena;
-    if(host&&host.people.length<CROWD)return host;
-    let best;
-    for(const a of this.arenas)if(a.people.length<CROWD&&(!best||a.people.length>best.people.length))best=a;
-    if(!best&&(!this.arenas.size||this.arenas.size<this.most&&!this.busy()))best=this.add();
-    return best;
-  }
-  watch(s){
-    if(s.arena)return;
-    let arena=[...this.arenas].sort((a,b)=>b.people.length-a.people.length)[0];
-    (arena||this.add()).watch(s);
-  }
-  play(s,join,hat){
-    if(s.blob)return;
-    const arena=this.find(join);
-    if(!arena)return s.send({t:'full'});
-    if(s.arena&&s.arena!==arena)s.arena.leave(s);
-    if(!arena.join(s,hat))s.send({t:'full'});
-  }
-  rest(s){s.arena?.leave(s);}
-  // Everything about messages in bottles.
-  post(s,m){
-    if(m.t==='mail')s.send({t:'mail',news:this.sea.mail(s,m.mine,m.read)});
-    else if(m.t==='stamp')this.sea.stamp(s,m.id,m.kind);
-    else if(m.t==='throw'&&s.pen){
-      const b=this.sea.toss(s,m.w,s.pen.c,s.pen.d);
-      if(b)s.pen=null;
-      s.send({t:'thrown',id:b?.id||''});
-    }
-  }
-  // An invite link carries its owner's code, for as long as the owner is around.
-  host(s,code){if(!this.hosts.has(code)){this.hosts.set(code,s);s.code=code;}}
-  drop(s){
-    this.rest(s);
-    if(this.hosts.get(s.code)===s)this.hosts.delete(s.code);
-  }
+  rank(){this.list=[...this.today.values()].sort((a,b)=>b.n-a.n).slice(0,3).map(b=>[b.name,b.n]);}
   rename(id,name){
     const best=this.today.get(id);
     if(best){best.name=name;this.rank();}
-    for(const a of this.arenas){
-      for(const f of a.world.firsts.values())if(f.guestId===id)f.name=name;
-      for(const s of a.guests)if(s.id===id){
-        s.name=name;
-        if(s.blob){s.blob.name=name;a.news.push(['name',s.blob.id,name]);}
-      }
+    this.book.rename(id,name);
+    for(const room of this.rooms)for(const s of room.guests)if(s.id===id){
+      s.name=s.racer.name=name;
+      room.all({t:'name',id:s.racer.id,name});
     }
   }
-  get players(){let n=0;for(const a of this.arenas)n+=a.people.length;return n;}
+  get players(){let n=0;for(const r of this.rooms)n+=r.guests.size;return n;}
   tick(now){
     const day=Math.floor(Date.now()/864e5);
     if(day!==this.day){this.day=day;this.today.clear();this.list=[];}
-    for(const a of this.arenas){
-      // Nobody there: the island waits for the next visitor.
-      if(a.guests.size)a.run(now);
-      else if(this.arenas.size>1)this.arenas.delete(a);
-      if(a.broken){
-        this.arenas.delete(a);
-        for(const s of [...a.guests])s.close?.();
+    for(const r of this.rooms){
+      try{r.run(now);}catch(err){
+        console.error('Room closed:',err);
+        for(const s of [...r.guests]){this.leave(s);s.send({t:'idle'});}
+        this.rooms.delete(r);
       }
+      if(!r.guests.size)this.rooms.delete(r);
     }
   }
 }

@@ -3,48 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Slop Raider: loop it and it's yours</title>
+  <title>Doodle Derby: draw it, race it</title>
   <!-- All at once, instead of one import after the other. -->
-  <link rel="modulepreload" href="./world.mjs">
-  <link rel="modulepreload" href="./look.mjs">
-  <link rel="modulepreload" href="./stamp.mjs">
-  <link rel="modulepreload" href="./ground.mjs">
-  <link rel="modulepreload" href="./view.mjs">
-  <link rel="modulepreload" href="./hud.mjs">
-  <link rel="modulepreload" href="./knot.mjs">
-  <link rel="modulepreload" href="./ducks.mjs">
-  <link rel="modulepreload" href="./ghosts.mjs">
-  <link rel="modulepreload" href="./crab.mjs">
-  <link rel="modulepreload" href="./cannon.mjs">
-  <link rel="modulepreload" href="./raccoon.mjs">
-  <link rel="modulepreload" href="./artist.mjs">
-  <link rel="modulepreload" href="./ball.mjs">
-  <link rel="modulepreload" href="./night.mjs">
-  <link rel="modulepreload" href="./bottle.mjs">
-  <link rel="modulepreload" href="./post.mjs">
-  <link rel="modulepreload" href="./words.mjs">
-  <link rel="modulepreload" href="./shapes.mjs">
-  <link rel="modulepreload" href="./sketch.mjs">
-  <link rel="modulepreload" href="./preview.mjs">
-  <link rel="modulepreload" href="./sound.mjs">
-  <link rel="modulepreload" href="./pace.mjs">
-  <link rel="modulepreload" href="./arena.mjs">
-  <link rel="modulepreload" href="./bot.mjs">
   <link rel="modulepreload" href="./link.mjs">
+  <link rel="modulepreload" href="./room.mjs">
+  <link rel="modulepreload" href="./track.mjs">
+  <link rel="modulepreload" href="./runner.mjs">
+  <link rel="modulepreload" href="./legs.mjs">
+  <link rel="modulepreload" href="./bot.mjs">
+  <link rel="modulepreload" href="./doodles.mjs">
+  <link rel="modulepreload" href="./glass.mjs">
+  <link rel="modulepreload" href="./scene.mjs">
+  <link rel="modulepreload" href="./paint.mjs">
+  <link rel="modulepreload" href="./letters.mjs">
+  <link rel="modulepreload" href="./sound.mjs">
   <style>
     * { box-sizing:border-box; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent }
-    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#2fb5cf; overscroll-behavior:none }
-    main { position:fixed; inset:0 }
+    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#ffd24a; overscroll-behavior:none }
+    main { position:fixed; inset:0; cursor:crosshair }
     canvas { position:absolute; inset:0; display:block; width:100%; height:100% }
     button { position:absolute; border:0; padding:0; background:none; cursor:pointer; color:transparent; font-size:1px }
     button:disabled { cursor:default }
-    button:focus-visible { outline:4px solid #fff8e6; outline-offset:4px; border-radius:16px }
+    button:focus-visible { outline:4px solid #2f86e0; outline-offset:3px; border-radius:14px }
     #status { position:absolute; width:1px; height:1px; clip-path:inset(100%); overflow:hidden }
   </style>
 </head>
 <body>
-  <main aria-label="Slop Raider">
-    <canvas id="game" role="img" aria-label="Slop Raider, a game about land. Leave your patch, walk around something and come back home to claim everything inside your loop. Your ducklings judge the shapes you draw against forty silhouettes, briefly bring good matches to life on the land, collect them in your sketchbook, and sign your best drawing when you splat. Then you can throw a message in a bottle into the sea for a stranger, and bottles from strangers wash up on the beach: walk over one and bring it home to hear what it says. If somebody touches your tail while you're out, you splat. Loop the Slop King to wear his crown. Steer with the mouse, the arrow keys or one thumb."></canvas>
+  <main aria-label="Doodle Derby">
+    <canvas id="game" role="img" aria-label="Doodle Derby, a drawing race. Draw anything on the sheet of paper with your crayons: it gets eyes and comes alive. Then draw its legs on the pad, and draw new ones whenever the track changes. A big wheel is fast on flat ground, spikes climb steps and paddle through water, and a tiny wheel fits through tunnels. After a race you draw a hill, and it becomes part of the next track for everybody."></canvas>
     <div id="status" role="status"></div>
   </main>
   <script type="module" src="./app.mjs"></script>
