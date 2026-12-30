@@ -3,36 +3,413 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Doodle Derby: draw it, race it</title>
-  <!-- All at once, instead of one import after the other. -->
-  <link rel="modulepreload" href="./link.mjs">
-  <link rel="modulepreload" href="./room.mjs">
-  <link rel="modulepreload" href="./track.mjs">
-  <link rel="modulepreload" href="./runner.mjs">
-  <link rel="modulepreload" href="./legs.mjs">
+  <title>Wobbly Tower — One Tower Built By Everybody</title>
+  <link rel="modulepreload" href="./items.mjs">
+  <link rel="modulepreload" href="./physics.mjs">
   <link rel="modulepreload" href="./bot.mjs">
-  <link rel="modulepreload" href="./doodles.mjs">
-  <link rel="modulepreload" href="./glass.mjs">
-  <link rel="modulepreload" href="./scene.mjs">
-  <link rel="modulepreload" href="./paint.mjs">
-  <link rel="modulepreload" href="./letters.mjs">
+  <link rel="modulepreload" href="./tower.mjs">
   <link rel="modulepreload" href="./sound.mjs">
+  <link rel="modulepreload" href="./art.mjs">
+  <link rel="modulepreload" href="./scene.mjs">
+  <link rel="modulepreload" href="./link.mjs">
   <style>
-    * { box-sizing:border-box; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent }
-    html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#ffd24a; overscroll-behavior:none }
-    main { position:fixed; inset:0; cursor:crosshair }
-    canvas { position:absolute; inset:0; display:block; width:100%; height:100% }
-    button { position:absolute; border:0; padding:0; background:none; cursor:pointer; color:transparent; font-size:1px }
-    button:disabled { cursor:default }
-    button:focus-visible { outline:4px solid #2f86e0; outline-offset:3px; border-radius:14px }
-    #status { position:absolute; width:1px; height:1px; clip-path:inset(100%); overflow:hidden }
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #6ec0f5;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      overscroll-behavior: none;
+    }
+    #game {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: grab;
+    }
+    #game:active { cursor: grabbing; }
+
+    .hud-top {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .hud-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .pill {
+      background: rgba(20, 24, 34, 0.78);
+      color: #fffdf5;
+      border: 2px solid rgba(255, 255, 255, 0.18);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      backdrop-filter: blur(6px);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill.gold {
+      background: rgba(245, 190, 46, 0.94);
+      color: #291b02;
+      border-color: #704e08;
+    }
+    .pill.warn {
+      background: #d9483b;
+      color: #fff;
+      border-color: #781a12;
+    }
+    button.pill {
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+    button.pill:hover:not(:disabled) {
+      transform: translateY(-1px);
+      background: rgba(34, 42, 60, 0.92);
+    }
+    button.pill.active {
+      background: #f5be2e;
+      color: #261902;
+      border-color: #5e3e05;
+    }
+
+    #queue-strip {
+      position: fixed;
+      top: max(50px, calc(env(safe-area-inset-top) + 42px));
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      pointer-events: none;
+      z-index: 9;
+    }
+    .q-chip {
+      background: rgba(18, 22, 32, 0.62);
+      color: #dce6f5;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      border: 1.5px solid rgba(255, 255, 255, 0.15);
+    }
+    .q-chip.active {
+      background: #ffdf4d;
+      color: #261b02;
+      border-color: #6b4b06;
+    }
+    .q-chip.me:not(.active) {
+      border-color: #7ce8ff;
+      color: #fff;
+    }
+    .q-chip.bot:not(.active) {
+      color: #9dc8ff;
+    }
+
+    .turn-banner {
+      position: fixed;
+      bottom: max(76px, calc(env(safe-area-inset-bottom) + 74px));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(20, 24, 34, 0.84);
+      color: #fff;
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      border-radius: 16px;
+      padding: 8px 16px 10px;
+      text-align: center;
+      min-width: min(320px, calc(100vw - 24px));
+      pointer-events: none;
+      z-index: 10;
+      backdrop-filter: blur(6px);
+    }
+    .turn-banner.mine {
+      border-color: #ffdf4d;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+    }
+    .turn-title {
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      color: #ffdf4d;
+    }
+    .item-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: #e4edf7;
+      margin-top: 2px;
+    }
+    .timer-track {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 99px;
+      margin-top: 6px;
+      overflow: hidden;
+    }
+    #timer-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #ff6b6b, #ffdf4d 40%, #6ee787);
+      transition: width 0.06s linear;
+    }
+
+    .bottom-bar {
+      position: fixed;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      z-index: 12;
+      max-width: calc(100vw - 20px);
+    }
+    .action-btn {
+      border: 2.5px solid #231f20;
+      border-radius: 16px;
+      padding: 12px 22px;
+      font-size: 15px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #231f20;
+      transition: transform 0.07s ease, box-shadow 0.07s ease;
+      white-space: nowrap;
+    }
+    .action-btn:active:not(:disabled) {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #231f20;
+    }
+    .action-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+      box-shadow: 0 2px 0 #231f20;
+    }
+    .btn-turn { background: #fff4c2; color: #231f20; }
+    .btn-drop { background: #ff595e; color: #fff; min-width: 132px; }
+    .btn-glue { background: #ffd147; color: #2b1d02; padding: 10px 14px; font-size: 13px; }
+    .btn-plank { background: #d99552; color: #241304; padding: 10px 14px; font-size: 13px; }
+    .btn-gust { background: #9ce0ff; color: #0b2b40; padding: 10px 14px; font-size: 13px; }
+    .wait-wrap {
+      flex-direction: column;
+      gap: 6px;
+    }
+    .wait-row {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+    }
+    #wait-hint {
+      background: rgba(20, 24, 34, 0.72);
+      color: #eef5ff;
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    #toast {
+      position: fixed;
+      top: 86px;
+      left: 50%;
+      transform: translate(-50%, -14px);
+      background: #222938;
+      color: #fff;
+      border: 2px solid #ffdf4d;
+      padding: 10px 18px;
+      border-radius: 14px;
+      font-size: 14px;
+      font-weight: 900;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 30;
+      text-align: center;
+      max-width: calc(100vw - 24px);
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    #toast[data-tone="reward"] {
+      background: linear-gradient(135deg, #ffe066, #f5a623);
+      color: #261602;
+      border-color: #5e3904;
+    }
+
+    .card-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(12, 16, 26, 0.52);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 40;
+    }
+    .card-modal[hidden] { display: none; }
+    .card-box {
+      background: #fff9e8;
+      color: #241c12;
+      border: 3px solid #231f20;
+      border-radius: 20px;
+      padding: 20px;
+      max-width: 390px;
+      width: 100%;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    .card-box h2 {
+      margin: 0 0 8px;
+      font-size: 19px;
+      font-weight: 900;
+    }
+    .card-box p {
+      margin: 0 0 16px;
+      font-size: 14px;
+      line-height: 1.45;
+      font-weight: 600;
+    }
+    .card-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    #skyline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 260px;
+      overflow-y: auto;
+      margin-bottom: 14px;
+    }
+    .sky-row {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 2px solid #231f20;
+      background: #ffffff;
+      cursor: pointer;
+      text-align: left;
+    }
+    .sky-row.current {
+      background: #fff0b3;
+    }
+    .sky-row:disabled {
+      opacity: 0.72;
+      cursor: default;
+    }
+    .sky-name { font-weight: 900; font-size: 14px; color: #231f20; }
+    .sky-stats { font-weight: 700; font-size: 12px; color: #52473b; }
+
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
-  <main aria-label="Doodle Derby">
-    <canvas id="game" role="img" aria-label="Doodle Derby, a drawing race. Draw anything on the sheet of paper with your crayons: it gets eyes and comes alive. Then draw its legs on the pad, and draw new ones whenever the track changes. A big wheel is fast on flat ground, spikes climb steps and paddle through water, and a tiny wheel fits through tunnels. After a race you draw a hill, and it becomes part of the next track for everybody."></canvas>
-    <div id="status" role="status"></div>
-  </main>
+  <canvas id="game" role="img" aria-label="Wobbly Tower: one giant shared tower built by everybody. Slide to swing your item on the crane, tap to turn it, let go to drop it. Hold for three seconds and it stays!"></canvas>
+
+  <div class="hud-top">
+    <div class="hud-group">
+      <span class="pill"><span id="hud-height">0.0m</span> · <span id="hud-count">0 things</span></span>
+      <span class="pill" id="hud-zone">THE MEADOW</span>
+      <span class="pill gold" id="hud-record">REC 8.0m</span>
+      <span class="pill warn" id="hud-offline" hidden>OFFLINE</span>
+    </div>
+    <div class="hud-group">
+      <button class="pill" id="btn-plaques" type="button">PLAQUES (0)</button>
+      <button class="pill" id="btn-skyline" type="button">TOWER #1</button>
+      <button class="pill" id="btn-sound" type="button" aria-pressed="true">SFX ON</button>
+    </div>
+  </div>
+
+  <div id="queue-strip" aria-label="Crane queue"></div>
+
+  <div id="turn-banner" class="turn-banner" hidden>
+    <div class="turn-title">YOUR TURN</div>
+    <div id="item-badge" class="item-badge">BATHTUB · STURDY</div>
+    <div class="timer-track"><div id="timer-fill"></div></div>
+  </div>
+
+  <div id="controls-turn" class="bottom-bar" hidden>
+    <button id="btn-turn" class="action-btn btn-turn" type="button">↻ TURN</button>
+    <button id="btn-drop" class="action-btn btn-drop" type="button">DROP!</button>
+  </div>
+
+  <div id="controls-wait" class="bottom-bar wait-wrap" hidden>
+    <div id="wait-hint">Toss a gift while you wait!</div>
+    <div class="wait-row">
+      <button id="gift-glue" class="action-btn btn-glue" type="button">GLUE</button>
+      <button id="gift-plank" class="action-btn btn-plank" type="button">PLANK</button>
+      <button id="gift-gust" class="action-btn btn-gust" type="button">GUST</button>
+    </div>
+  </div>
+
+  <div id="stroll-bar" class="bottom-bar" hidden>
+    <button id="btn-stroll-left" class="action-btn btn-turn" type="button">◀</button>
+    <button id="btn-back-tower" class="action-btn btn-drop" type="button">BACK TO TOWER</button>
+    <button id="btn-stroll-right" class="action-btn btn-turn" type="button">▶</button>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <div id="welcome-card" class="card-modal" hidden>
+    <div class="card-box">
+      <h2>Remember Your Thing?</h2>
+      <p id="welcome-text"></p>
+      <div class="card-actions">
+        <button id="welcome-close" class="action-btn btn-turn" type="button">OK</button>
+        <button id="welcome-action" class="action-btn btn-drop" type="button">SPOT IT</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="skyline-modal" class="card-modal" hidden>
+    <div class="card-box">
+      <h2>The Crooked Skyline</h2>
+      <p>Up to 6 builders share each crane. Pick a tower to build on or race for the highest record!</p>
+      <div id="skyline-list"></div>
+      <div class="card-actions">
+        <button id="btn-skyline-close" class="action-btn btn-turn" type="button">CLOSE</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="taken-modal" class="card-modal" hidden>
+    <div class="card-box">
+      <h2>Opened in Another Tab</h2>
+      <p>You joined the crane from a newer tab. Reclaim your crane seat here anytime.</p>
+      <div class="card-actions">
+        <button id="btn-reconnect" class="action-btn btn-drop" type="button">RECONNECT</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="./app.mjs"></script>
 </body>
 </html>

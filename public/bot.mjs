@@ -1,33 +1,64 @@
-// A computer racer. It draws legs like people do: a bit late, a bit crooked and sometimes the wrong ones.
-import {LINES,cleanLine} from './legs.mjs';
-import {NEED} from './track.mjs';
+// Clearly marked BOT builders so solo visitors still share the crane and never build alone.
+import { getItemSpec } from './items.mjs';
 
-export const BOTS=['BEEP','MO','DOT','PIP','BLIP','GUS','TOOT','ZIP','BOLT','NUB'];
-export class Bot{
-  constructor(random){
-    this.random=random;this.slow=random();
-    this.size=.44+random()*.38;
-    this.shape='';this.due=.2+random()*1.2;this.next='wheel';
+export const BOT_ROSTER = [
+  { key: 'bot:clank', id: 'bot:clank', name: 'CLANK BOT', color: '#4c9be8', skill: 0.82 },
+  { key: 'bot:wobble', id: 'bot:wobble', name: 'WOBBLE BOT', color: '#e87a4c', skill: 0.68 },
+  { key: 'bot:pip', id: 'bot:pip', name: 'PIP BOT', color: '#58b86b', skill: 0.76 },
+  { key: 'bot:gizmo', id: 'bot:gizmo', name: 'GIZMO BOT', color: '#b46be8', skill: 0.72 },
+];
+
+// Choose where and how a bot will aim & drop its item.
+export function planBotTurn({ bot, itemType, topX, towerCenterX, leanDir, stress, isFirstStone, random = Math.random }) {
+  const skill = bot.skill ?? 0.75;
+  const spec = getItemSpec(itemType);
+
+  // Aim slightly to counterweight the tower's current lean, with playful human-like imperfection
+  const counterOffset = isFirstStone ? 0 : -leanDir * Math.min(0.65, stress * 0.55);
+  const spread = isFirstStone ? 0.35 : (1.15 - skill) * 1.45;
+  const jitter = (random() * 2 - 1) * spread;
+  const targetX = isFirstStone ? jitter : (topX * 0.65 + towerCenterX * 0.35) + counterOffset + jitter;
+
+  // Occasionally rotate tall items like fridge sideways to be clever, or slightly tilt
+  let targetRotSteps = 0;
+  if (itemType === 'fridge' && random() < 0.55) {
+    targetRotSteps = 3; // 90 deg horizontal!
+  } else if (itemType === 'cheese' && leanDir > 0) {
+    targetRotSteps = 0;
+  } else if (random() < 0.14 && !isFirstStone && spec.id !== 'canoe') {
+    targetRotSteps = random() < 0.5 ? 1 : 11; // slight playful 30 deg tilt
   }
-  draw(shape){
-    const {random:r}=this;
-    this.shape=shape;
-    const size=shape==='small'?.7+r()*.12:1.85*(shape==='spikes'?Math.max(.8,this.size+.1):this.size),off=[r()*.16-.08,r()*.16-.08];
-    const wild=shape==='small'?1:4;
-    return cleanLine(LINES[shape](size).map((v,i)=>Math.round(v+(off[i%2]*50+(r()-.5)*3)*(wild/4))));
+
+  // Decide turn duration (snappy ~2.6s - 4.0s so humans never wait long!)
+  const dropAt = 2.4 + random() * 1.4;
+  const rotateAt = 0.7 + random() * 0.8;
+
+  return {
+    targetX,
+    targetRotSteps,
+    rotateAt,
+    dropAt,
+    rotated: false,
+    wobblePhase: random() * Math.PI * 2,
+  };
+}
+
+// Decide if a waiting bot will toss a helpful gift (or cheeky breeze) to a human builder.
+export function planBotGift({ itemType, stress, random = Math.random }) {
+  // ~45% chance a waiting bot tosses a gift during a turn
+  if (random() > 0.45) return null;
+  let kind = 'glue';
+  if (itemType === 'canoe' || itemType === 'cake' || itemType === 'cheese') {
+    kind = random() < 0.65 ? 'plank' : 'glue';
+  } else if (itemType === 'cow' || stress > 0.55) {
+    kind = random() < 0.7 ? 'glue' : 'plank';
+  } else {
+    const r = random();
+    kind = r < 0.42 ? 'glue' : r < 0.76 ? 'plank' : 'gust';
   }
-  // Returns a line when it has finished one.
-  think(time,racer,track){
-    const {random:r}=this;
-    const ahead=NEED[track.section(racer.runner.x+1.5+(1-this.slow)*2.5).kind]||'wheel';
-    const here=NEED[track.section(racer.runner.x-.8).kind];
-    // Not too eager to let go of small legs while the roof is still there.
-    const want=here==='small'&&this.shape==='small'?'small':ahead;
-    if(!this.next&&want!==this.shape){
-      this.next=r()<.12+this.slow*.12?['wheel','spikes','small'][Math.floor(r()*3)]:want;
-      this.due=time+.8+this.slow*1.7+r()*.9;
-    }
-    if(!this.next&&time-racer.since>2.6){this.next=r()<.75?want:'spikes';this.due=time+.6+r()*.8;racer.since=time;}
-    if(this.next&&time>=this.due){const shape=this.next;this.next='';return this.draw(shape);}
-  }
+  return {
+    kind,
+    at: 1.5 + random() * 2.8,
+    sent: false,
+  };
 }

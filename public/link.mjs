@@ -1,65 +1,173 @@
-// The line to the server. Without one the same race runs right here, with computer racers only.
-import {Room} from './room.mjs';
-export class Link{
-  constructor(hear,auth){this.hear=hear;this.auth=auth;this.doodle=null;this.room=null;this.wait=0;this.tries=0;this.joined=false;this.connect();}
-  get open(){return this.ws?.readyState===1;}
-  connect(){
-    this.retry=Infinity;
+// WebSocket connection manager + SlopBallot iframe bridge + offline single-player fallback.
+import { TowerRoom } from './tower.mjs';
+
+const AUTH_STORAGE_KEY = 'slopraider_auth_v1';
+
+export function readStoredAuth() {
+  try {
+    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return { player_id: '', token: '', name: '' };
+    const parsed = JSON.parse(raw);
+    return {
+      player_id: typeof parsed?.player_id === 'string' ? parsed.player_id : '',
+      token: typeof parsed?.token === 'string' ? parsed.token : '',
+      name: typeof parsed?.name === 'string' ? parsed.name : '',
+    };
+  } catch {
+    return { player_id: '', token: '', name: '' };
+  }
+}
+
+export function saveAndSyncAuth(auth) {
+  if (!auth?.player_id || !auth?.token) return;
+  const clean = {
+    player_id: auth.player_id,
+    token: auth.token,
+    name: auth.name || '',
+  };
+  try {
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(clean));
+  } catch {}
+  try {
+    window.parent?.SlopBallot?.syncAuth?.(clean);
+  } catch {}
+}
+
+export function syncBallotProgress(progress) {
+  if (!progress) return;
+  try {
+    window.parent?.SlopBallot?.syncProgress?.(progress);
+  } catch {}
+}
+
+export class GameLink {
+  constructor(onMessage, onStatus) {
+    this.onMessage = onMessage;
+    this.onStatus = onStatus;
+    this.ws = null;
+    this.tries = 0;
+    this.retryAt = 0;
+    this.taken = false;
+    this.offlineRoom = null;
+    this.offlineGuest = null;
+    this.offlinePlaques = [];
+    this.fallbackAt = performance.now() + 2600;
+    this.preferredTowerId = null;
+    this.connect();
+  }
+
+  get online() {
+    return this.ws?.readyState === 1;
+  }
+
+  connect() {
+    if (this.taken) return;
+    this.retryAt = Infinity;
     let ws;
-    try{ws=this.ws=new WebSocket(new URL('/ws',location.href).href.replace(/^http/,'ws'));}catch{this.retry=performance.now()+4000;return;}
-    ws.onopen=()=>{
-      this.tries=0;
-      ws.send(JSON.stringify({t:'hello',auth:this.auth()}));
-      if(this.doodle&&!this.room)this.go(this.doodle);
-    };
-    ws.onmessage=e=>{
-      if(ws!==this.ws)return;
-      let m;
-      try{m=JSON.parse(e.data);}catch{return;}
-      // News of a race that we have just left.
-      if(this.room&&(Array.isArray(m)||!['auth','reward','guest'].includes(m.t)))return;
-      if(m.t==='race')this.joined=true;
-      if(m.t==='idle'||m.t==='full'){this.doodle=null;this.joined=false;}
-      this.hear(m);
-    };
-    ws.onclose=e=>{
-      if(ws!==this.ws)return;
-      this.ws=null;this.joined=false;
-      if(e.code===4001){this.doodle=null;this.taken=true;return this.hear({t:'taken'});}
-      this.retry=performance.now()+Math.min(20000,800*2**this.tries++);
-      if(this.doodle&&!this.room)this.wait=performance.now()+2500;
-    };
-  }
-  go(doodle){
-    this.doodle=doodle;
-    if(this.taken){this.taken=false;this.connect();}
-    if(this.open){this.joined=true;this.ws.send(JSON.stringify({t:'go',d:doodle}));}
-    else this.wait=performance.now()+2500;
-  }
-  leave(){
-    if(this.room)this.alone();
-    else if(this.open&&this.joined)this.ws.send(JSON.stringify({t:'leave'}));
-    this.doodle=null;this.joined=false;
-  }
-  alone(){this.room.leave(this.guest);this.room=null;}
-  send(m){
-    if(this.room)this.room.hear(this.guest,m);
-    else if(this.open)this.ws.send(JSON.stringify(m));
-  }
-  tick(now){
-    if(!this.ws&&now>this.retry&&!this.taken)this.connect();
-    if(this.doodle&&!this.room&&!this.joined&&now>this.wait){
-      const hear=m=>{
-        if(m.t==='idle'){this.doodle=null;this.room=null;}
-        // The line is back: the next race is with everybody.
-        if(m.t==='race'&&this.room instanceof Room&&this.open){this.alone();this.go(this.doodle);return;}
-        this.hear(m);
-      };
-      this.guest={name:'YOU',send:hear,all:hear};
-      const room=new Room({});
-      this.room={}; // Whoever hears the first news knows that it comes from here.
-      this.room=room.join(this.guest,this.doodle)?room:null;
+    try {
+      const wsUrl = new URL('/ws', window.location.href).href.replace(/^http/, 'ws');
+      ws = this.ws = new WebSocket(wsUrl);
+    } catch {
+      this.retryAt = performance.now() + 3500;
+      return;
     }
-    this.room?.run(now);
+
+    ws.onopen = () => {
+      if (ws !== this.ws) return;
+      this.tries = 0;
+      this.stopOffline();
+      this.onStatus?.({ online: true, offline: false, taken: false });
+      ws.send(JSON.stringify({
+        t: 'hello',
+        auth: readStoredAuth(),
+        towerId: this.preferredTowerId,
+      }));
+    };
+
+    ws.onmessage = (ev) => {
+      if (ws !== this.ws) return;
+      let msg;
+      try {
+        msg = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+      if (msg.t === 'auth' && msg.auth) {
+        saveAndSyncAuth(msg.auth);
+        if (msg.progress) syncBallotProgress(msg.progress);
+      } else if (msg.t === 'reward' && msg.progress) {
+        syncBallotProgress(msg.progress);
+      }
+      this.onMessage(msg);
+    };
+
+    ws.onclose = (ev) => {
+      if (ws !== this.ws) return;
+      this.ws = null;
+      if (ev.code === 4001) {
+        this.taken = true;
+        this.onStatus?.({ online: false, offline: false, taken: true });
+        this.onMessage({ t: 'taken' });
+        return;
+      }
+      this.retryAt = performance.now() + Math.min(18000, 900 * 2 ** Math.min(5, this.tries++));
+      this.fallbackAt = Math.min(this.fallbackAt, performance.now() + 2200);
+      this.onStatus?.({ online: false, offline: Boolean(this.offlineRoom), taken: false });
+    };
+  }
+
+  reconnectAfterTaken() {
+    this.taken = false;
+    this.tries = 0;
+    this.connect();
+  }
+
+  startOffline() {
+    if (this.offlineRoom) return;
+    const auth = readStoredAuth();
+    const name = (auth.name || 'YOU').toUpperCase().slice(0, 12);
+    const send = (m) => this.onMessage(m);
+    this.offlineGuest = { id: 'offline-you', name, send, all: send };
+    this.offlineRoom = new TowerRoom({
+      id: 'offline-1',
+      name: 'Offline Tower',
+      onCollapse: ({ plaque }) => {
+        this.offlinePlaques.unshift(plaque);
+        this.onMessage({ t: 'new_plaque', plaque });
+      },
+    });
+    this.offlineRoom.join(this.offlineGuest);
+    this.onMessage({ t: 'plaques', plaques: this.offlinePlaques });
+    this.onStatus?.({ online: false, offline: true, taken: false });
+  }
+
+  stopOffline() {
+    if (!this.offlineRoom) return;
+    this.offlineRoom.leave(this.offlineGuest);
+    this.offlineRoom = null;
+    this.offlineGuest = null;
+  }
+
+  send(msg) {
+    if (msg.t === 'switch' && msg.towerId) {
+      this.preferredTowerId = msg.towerId;
+    }
+    if (this.offlineRoom) {
+      this.offlineRoom.hear(this.offlineGuest, msg);
+    } else if (this.online) {
+      this.ws.send(JSON.stringify(msg));
+    }
+  }
+
+  tick(now) {
+    if (!this.ws && !this.taken && now >= this.retryAt) {
+      this.connect();
+    }
+    if (!this.online && !this.taken && !this.offlineRoom && now >= this.fallbackAt) {
+      this.startOffline();
+    }
+    if (this.offlineRoom) {
+      this.offlineRoom.tick(now);
+    }
   }
 }
