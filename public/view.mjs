@@ -1,10 +1,11 @@
 // The island and everybody on it.
-import {N,MID,RADIUS,KING,CRAB,CANNON,GOLD,SLIME} from './world.mjs';
+import {N,MID,RADIUS,KING,CRAB,CANNON,RACCOON,GOLD,SLIME} from './world.mjs';
 import {Ground,TILT,THICK,shore} from './ground.mjs';
 import {turn} from './stamp.mjs';
 import {Parade,waddle,giantMum,webbedFoot,mumState} from './ducks.mjs';
 import {ghost,drift} from './ghosts.mjs';
 import {HOUSE_COLORS,house,hermitCrab,houseWearer,nakedCrab} from './crab.mjs';
+import {raccoon} from './raccoon.mjs';
 import {Preview} from './preview.mjs';
 import {cannon,flyer,aimArc,loft,Volley} from './cannon.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,disc,poly,slab,outline,blob,thing,coronet,star,text,setGlass,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
@@ -60,9 +61,17 @@ export class View{
   base=20;zoom=1; // k is these two together. The zoom is only for shots from the cannon.
   // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
   dust=1;seen=0;era=0;
-  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
-  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.volley=new Volley();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.volley=new Volley();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
+  fleeRaccoon(x0,y0,ex,ey,caught=false){
+    this.raccoonRun.push({x0,y0,ex,ey,x:x0,y:y0,t:0,caught,dur:Math.max(.55,Math.hypot(ex-x0,ey-y0)/RACCOON.flee)});
+    if(this.raccoonRun.length>3)this.raccoonRun.shift();
+  }
+  cheerRaccoon(x,y,face=1){
+    this.raccoonJoy.push({x,y,face,t:0});
+    if(this.raccoonJoy.length>2)this.raccoonJoy.shift();
+  }
   popHouse(to,kind,cx,cy,ex,ey){
     this.houseFly={to,kind,start:{x:cx,y:cy,z:.5},pos:{x:cx,y:cy,z:.5},age:0};
     this.crabRun.push({x0:cx,y0:cy,ex,ey,x:cx,y:cy,t:0,dur:Math.max(.55,Math.hypot(ex-cx,ey-cy)/CRAB.flee)});
@@ -246,11 +255,13 @@ export class View{
         const v=island.volcano;
         const d=island.duck;
         const cr=island.crab;
+        const rc=island.raccoon;
         for(const g of island.ghosts.values())if(this.preview.catches(g.x,g.y))this.preview.drawRing(c,g.x,g.y,mineColor,t,this.calm,false);
         if(v&&this.preview.catches(v.x,v.y))this.preview.drawRing(c,v.x,v.y,mineColor,t,this.calm,true);
         if(d&&this.preview.catches(d.x,d.y))this.preview.drawRing(c,d.x,d.y,mineColor,t,this.calm,true);
         if(gun&&!shot&&this.preview.catches(gun.x,gun.y))this.preview.drawRing(c,gun.x,gun.y,mineColor,t,this.calm,true);
         if(cr&&this.preview.catches(cr.sx,cr.sy))this.preview.drawRing(c,cr.sx,cr.sy,mineColor,t,this.calm,true);
+        if(rc&&rc.state===0&&this.preview.catches(rc.sx,rc.sy))this.preview.drawRing(c,rc.sx,rc.sy,mineColor,t,this.calm,true);
         if(k&&this.preview.catches(k.sx,k.sy))this.preview.drawRing(c,k.sx,k.sy,mineColor,t,this.calm,true);
         for(const p of island.players.values())if(p.id!==island.you&&!(p.flags&8)&&seen(p.sx,p.sy,2)&&this.preview.catches(p.sx,p.sy)){
           this.preview.drawRing(c,p.sx,p.sy,mineColor,t,this.calm,false);
@@ -326,6 +337,8 @@ export class View{
     drift(island,now,dt);
     this.parade.sheet=false;
     for(const h of island.haunts.values())if(h.own&&me&&h.by===me.id)this.parade.sheet=true;
+    const rc=island.raccoon;
+    this.parade.bandit=!!(rc&&rc.state>=1&&rc.bandit&&me&&rc.by===me.id);
     this.parade.follow(this.volley.busy?null:trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*this.base),mp);
     this.parade.draw(c,stand,t,this.calm,fine);
     // Tails.
@@ -365,6 +378,20 @@ export class View{
     this.naps=this.naps.filter(o=>o.t<1);
     const cr=island.crab;
     if(cr&&seen(cr.sx,cr.sy,6))up.push({x:cr.sx,y:cr.sy,crab:cr});
+    if(rc&&seen(rc.sx,rc.sy,6))up.push({x:rc.sx,y:rc.sy,raccoon:rc});
+    for(const r of this.raccoonRun){
+      r.t+=dt;
+      const u=Math.min(1,r.t/r.dur);
+      r.x=r.x0+(r.ex-r.x0)*u;r.y=r.y0+(r.ey-r.y0)*u;
+      if(u>=1){r.done=true;if(seen(r.ex,r.ey,8)){this.splash(r.ex,r.ey,PAPER,12,1.1);this.splash(r.ex,r.ey,'#8ee6ea',10,.9);}}
+      else if(seen(r.x,r.y,4))up.push({x:r.x,y:r.y,rflee:r});
+    }
+    this.raccoonRun=this.raccoonRun.filter(r=>!r.done);
+    for(const r of this.raccoonJoy){
+      r.t+=dt;
+      if(r.t<1.1&&seen(r.x,r.y,4))up.push({x:r.x,y:r.y,rjoy:r});
+    }
+    this.raccoonJoy=this.raccoonJoy.filter(r=>r.t<1.1);
     for(const r of this.crabRun){
       r.t+=dt;
       const u=Math.min(1,r.t/r.dur);
@@ -492,6 +519,32 @@ export class View{
         c.globalAlpha=.24;disc(c,o.x,o.y+.28,1.35,1.05,INK);c.globalAlpha=1;
         stand(o.x,o.y,1.25,.08);
         hermitCrab(c,{kind:cr.kind,dir:cr.sd,t,peek:cr.peek,scale:fine*1.25,calm:this.calm});
+      }else if(o.raccoon){
+        const r=o.raccoon,face=Math.cos(r.sd)<0?-1:1;
+        const pose=r.state===0?(r.glance?'glance':'sneak'):r.state===1?(r.bandit?'shrug':'salute'):r.state===2?'sprint':'bolt';
+        ground();
+        if(r.state===0)ring(c,o.x,o.y,2.7,-t*.7);
+        else if(r.state===3){
+          // Highlight that rivals can chase and touch the bolting raccoon!
+          const col=COLORS[r.by]?.light||YELLOW;
+          c.strokeStyle=col;c.lineWidth=.26;c.globalAlpha=.85;c.beginPath();
+          for(let i=0;i<6;i++){const a=t*2.4+i*Math.PI/3;c.moveTo(o.x+2.1*Math.cos(a),o.y+2.1*Math.sin(a));c.ellipse(o.x,o.y,2.1,2.1,0,a,a+.55);}
+          c.stroke();c.globalAlpha=1;
+        }
+        c.globalAlpha=.24;disc(c,o.x,o.y+.25,1.25,.95,INK);c.globalAlpha=1;
+        stand(o.x,o.y,1.22,.12);
+        raccoon(c,{pose,face,by:r.by,t,scale:fine*1.22,calm:this.calm});
+      }else if(o.rflee){
+        const r=o.rflee;
+        ground();c.globalAlpha=.2;disc(c,o.x,o.y+.22,1.0,.75,INK);c.globalAlpha=1;
+        stand(o.x,o.y,1.15,.14);
+        raccoon(c,{pose:'flee',face:r.ex>=r.x0?1:-1,t,scale:fine*1.15,calm:this.calm});
+      }else if(o.rjoy){
+        const r=o.rjoy,fade=r.t>.75?Math.max(0,(1.1-r.t)/.35):1;
+        ground();c.globalAlpha=.2*fade;disc(c,o.x,o.y+.22,1.0,.75,INK);c.globalAlpha=fade;
+        stand(o.x,o.y,1.2,.12);
+        raccoon(c,{pose:'cheer',face:r.face,t,scale:fine*1.2,calm:this.calm});
+        c.globalAlpha=1;
       }else if(o.naked){
         const r=o.naked;
         ground();c.globalAlpha=.2;disc(c,o.x,o.y+.22,.9,.7,INK);c.globalAlpha=1;
@@ -687,6 +740,18 @@ export class View{
     if(cr&&seen(cr.sx,cr.sy,4)){
       const bob=this.calm?0:Math.sin(t*4.5)*.18;
       this.bubble('knock knock',cr.sx,cr.sy,3.2+bob,96);
+    }
+    if(rc&&seen(rc.sx,rc.sy,4)){
+      const bob=this.calm?0:Math.sin(t*4.8)*.18;
+      if(rc.state===0)this.bubble('psst!',rc.sx,rc.sy,2.6+bob,52);
+      else if(rc.state===1)this.bubble(rc.bandit?'2nd place!':'aye aye!',rc.sx,rc.sy,2.8+bob,rc.bandit?84:70);
+    }
+    for(const r of this.raccoonRun)if(r.caught&&seen(r.x,r.y,4)){
+      const bob=this.calm?0:Math.sin(t*14)*.12;
+      this.bubble('squeak!',r.x,r.y,2.3+bob,68);
+    }
+    for(const r of this.raccoonJoy)if(r.t<.85&&seen(r.x,r.y,4)){
+      this.bubble('chitter!',r.x,r.y,2.6,72);
     }
     for(const r of this.crabRun)if(seen(r.x,r.y,4)){
       const bob=this.calm?0:Math.sin(t*14)*.12;

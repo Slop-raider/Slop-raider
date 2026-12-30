@@ -6,6 +6,7 @@ import {waddle,mumState} from './ducks.mjs';
 import {ghost,secondsLeft} from './ghosts.mjs';
 import {house} from './crab.mjs';
 import {cannonIcon} from './cannon.mjs';
+import {raccoonIcon} from './raccoon.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
 export const DARES=[
@@ -214,6 +215,17 @@ export class Hud{
       if(info)text(c,seconds+'s',193,0,16,wob?'#ff8ba6':PAPER,'right',0);
       c.restore();
     }
+    // Raccoon heist badge when you hired it or it is bolting away with your land!
+    const rc=island.raccoon;
+    if(me&&rc&&rc.state>=1&&(rc.by===me.id||rc.to===me.id&&rc.state===3)){
+      const y=badgeY(),mineHeist=rc.by===me.id;
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
+      slab(c,0,-17,205,34,13,INK);
+      c.save();c.translate(22,1);c.scale(14,14);raccoonIcon(c,14*ui.r*badgeS);c.restore();
+      const label=mineHeist?(rc.state===3?'COMING HOME!':rc.bandit?'ROBBING #2!':'ROBBING #1!'):'CHASE IT!';
+      text(c,label,43,0,16,mineHeist?YELLOW:'#ff9db1','left',0,150);
+      c.restore();
+    }
     this.crowded=slot>=2; // Multiple signs on the left: messages move down on a phone.
     // Who is ahead.
     const table=ui.table,rows=table.slice(0,small?4:6),at=table.indexOf(me);
@@ -266,6 +278,12 @@ export class Hud{
       if(!ui.view.calm){const u=ui.t*.9%1;c.globalAlpha=1-u;c.strokeStyle='#ff6fa3';c.lineWidth=2;c.beginPath();c.ellipse(X,Y,3+u*8,(3+u*8)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
       dot(cr.sx,cr.sy,small?3.2:4.2,'#ff6fa3');
     }
+    if(rc){
+      const X=x0+(rc.sx-MID)*k,Y=y0+(rc.sy-MID)*k*.86,ringCol=rc.state===3&&COLORS[rc.by]?COLORS[rc.by].main:YELLOW;
+      if(!ui.view.calm&&(rc.state===0||rc.state===3)){const u=ui.t*.95%1;c.globalAlpha=1-u;c.strokeStyle=ringCol;c.lineWidth=2;c.beginPath();c.ellipse(X,Y,3+u*9,(3+u*9)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
+      const s=small?4.5:6.2;
+      c.save();c.translate(X,Y);c.scale(s,s);raccoonIcon(c,s*ui.r);c.restore();
+    }
     const gun=island.cannon,shot=gun?.shot;
     if(gun&&!(shot?.landAt&&island.n>shot.landAt)){
       const s=mr*.12,X=x0+(gun.x-MID)*k,Y=y0+(gun.y-MID)*k*.86;
@@ -314,6 +332,7 @@ export class Hud{
     if(lost)this.arrow(lost.x,lost.y,YELLOW,()=>waddle(c,{size:1.45,face:1,open:true},ui.r*(small?17:21)*1.08));
     if(gun&&!shot)this.arrow(gun.x,gun.y,'#a25bff',()=>{c.save();c.scale(.46,.46);c.translate(-.3,1.35);cannonIcon(c,ui.r*(small?17:21)*.35);c.restore();});
     if(cr)this.arrow(cr.sx,cr.sy,'#ff6fa3',()=>{c.save();c.scale(.54,.54);c.translate(0,.85);house(c,cr.kind,ui.r*(small?17:21)*.4);c.restore();});
+    if(rc&&(rc.state===0||rc.state===3))this.arrow(rc.sx,rc.sy,rc.state===3&&COLORS[rc.by]?COLORS[rc.by].main:'#a5a5bc',()=>{c.save();c.scale(.9,.9);raccoonIcon(c,ui.r*(small?17:21)*.68);c.restore();});
     const spirit=island.ghosts.get(island.mine);
     if(spirit)this.arrow(spirit.x,spirit.y,PAPER,()=>{c.save();c.scale(.75,.75);c.translate(0,.6);ghost(c,{color:spirit.seat},ui.r*(small?17:21)*.56);c.restore();});
     const foe=island.players.get(ui.nemesis);

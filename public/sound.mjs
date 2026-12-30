@@ -146,6 +146,12 @@ export const play={
   boom(far=1){if(far<.05)return;crunch(520,.5,.62*far);crunch(140,.8,.6*far,.02);tone(160,32,.6,0,'triangle',.4*far);tone(420,1500,.7,.1,'sine',.06*far);},
   popDuck(i=0){tone(300+i*40,980+i*70,.09,0,'sine',.16);crunch(1500,.05,.1);quack(600+i*45,.05,.07);},
   boing(far=1){if(far<.05)return;for(let i=0;i<4;i++)tone(190+i*50,440+i*70,.1,i*.09,'triangle',.17*far*(1-i*.2));},
+  // The sneaky raccoon: psst whisper, salute sting, land yoink, happy chitter, and caught squeak.
+  psst(far=1){if(far<.05)return;crunch(3800,.12,.18*far);crunch(4400,.14,.14*far,.14);},
+  salute(far=1){if(far<.05)return;tone(392,523,.07,0,'triangle',.12*far);tone(659,784,.12,.07,'triangle',.13*far);tone(1047,1047,.14,.14,'sine',.09*far);},
+  yoink(far=1){if(far<.05)return;tone(240,920,.14,0,'sine',.24*far);crunch(900,.1,.22*far,.03);tone(720,1180,.09,.12,'triangle',.14*far);},
+  chitter(far=1){if(far<.05)return;for(let i=0;i<4;i++)tone(1100+i*180,1520+i*160,.06,i*.055,'sine',.12*far);crunch(1100,.14,.2*far,.06);},
+  raccoonSqueak(far=1){if(far<.05)return;tone(1680,2240,.08,0,'sine',.18*far);tone(1960,1120,.12,.08,'sine',.14*far);crunch(1200,.14,.22*far,.04);},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}
 };

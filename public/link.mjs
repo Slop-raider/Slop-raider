@@ -7,7 +7,7 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,cannon:null,held:false,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
     for(const [id,...list] of m.land)this.paint(id,list);
     for(const [id,name,bot,hat,x,y,dir,trip,flags,points] of m.p){
       const p=this.add(id,name,bot,hat);
@@ -18,6 +18,7 @@ export class Island{
     for(const [id,kind,x,y] of m.items)this.items.set(id,{id,kind,x,y,fx:x,fy:y,at:-99});
     this.royal(m.k);
     this.hermit(m.c);
+    this.bandit(m.r);
     for(const [id,kind,until] of m.houses||[])this.houses.set(id,{kind,until});
     this.crown=m.crown||0;this.kingAt=m.kingAt;
     if(m.v)this.smoke(...m.v);
@@ -61,6 +62,15 @@ export class Island{
     Object.assign(this.crab,{x,y,dir,kind:c[3],peek:!!c[4],until:c[5],sx:this.crab.sx??x,sy:this.crab.sy??y,sd:this.crab.sd??dir});
     this.crab.past.push([this.n,x,y,dir]);
     if(this.crab.past.length>12)this.crab.past.shift();
+  }
+  bandit(r){
+    if(!r){this.raccoon=null;return;}
+    this.raccoon??={past:[]};
+    const [x,y,dir]=r.slice(0,3).map(n=>n/100);
+    Object.assign(this.raccoon,{x,y,dir,state:r[3],by:r[4],to:r[5],bandit:!!r[6],glance:!!r[7],until:r[8],
+      sx:this.raccoon.sx??x,sy:this.raccoon.sy??y,sd:this.raccoon.sd??dir});
+    this.raccoon.past.push([this.n,x,y,dir]);
+    if(this.raccoon.past.length>12)this.raccoon.past.shift();
   }
   smoke(x,y,up,until){this.volcano={x,y,up,until};}
   lostDuck(x,y,until){this.duck={x,y,until};}
@@ -107,9 +117,10 @@ export class Island{
     for(let i=0;i<list.length;i+=2)for(let c=list[i],end=c+list[i+1];c<end;c++){
       const o=this.owner[c];
       if(o){this.land[o]--;this.dirty.add(o);}
-      this.owner[c]=id;this.land[id]++;
+      this.owner[c]=id;
+      if(id)this.land[id]++;
     }
-    this.dirty.add(id);
+    if(id)this.dirty.add(id);
   }
   percent(id){return this.land[id]/LAND*100;}
   ranking(){return [...this.players.values()].sort((a,b)=>this.land[b.id]-this.land[a.id]||a.id-b.id);}
@@ -123,6 +134,7 @@ export class Island{
     }
     this.royal(m.k);
     if(m.c!==undefined)this.hermit(m.c);
+    if(m.r!==undefined)this.bandit(m.r);
     if(this.mum&&this.n>this.mum.until+12)this.mum=null;
     const shot=this.cannon?.shot;
     if(shot&&m.b&&!shot.landAt)[shot.tx,shot.ty]=m.b;
@@ -162,6 +174,11 @@ export class Island{
       case 'crabpop':this.crab=null;this.houses.set(a[0],{kind:a[1],until:a[6]});break;
       case 'shatter':this.houses.delete(a[0]);break;
       case 'reclaim':this.houses.delete(a[0]);break;
+      case 'raccoon':this.bandit([a[0]*100,a[1]*100,a[2],0,0,0,0,0,a[3]]);break;
+      case 'raccoonbye':this.raccoon=null;break;
+      case 'raccoongo':if(this.raccoon)Object.assign(this.raccoon,{state:1,by:a[0],to:a[1],bandit:!!a[2],phaseUntil:a[5]});break;
+      case 'raccoonbite':if(this.raccoon)Object.assign(this.raccoon,{state:3,stolen:a[2]});break;
+      case 'raccoondump':case 'raccooncatch':case 'raccoonflee':what=this.raccoon&&{...this.raccoon};this.raccoon=null;break;
       case 'cannon':this.sleeper(...a);break;
       case 'cannonbye':this.cannon=null;break;
       case 'gulp':this.gulp(...a);break;
@@ -216,7 +233,7 @@ export class Island{
     this.show+=(this.n-LAG+1-this.show)*Math.min(1,dt*1.5);
     const shot=this.cannon?.shot;
     if(shot){const s=Math.min(1,dt*14);shot.ax+=(shot.tx-shot.ax)*s;shot.ay+=(shot.ty-shot.ay)*s;}
-    for(const p of [...this.players.values(),...(this.king?[this.king]:[]),...(this.crab?[this.crab]:[])]){
+    for(const p of [...this.players.values(),...(this.king?[this.king]:[]),...(this.crab?[this.crab]:[]),...(this.raccoon?[this.raccoon]:[])]){
       const up=p.id&&this.aloft(p.id,this.show+3);
       if(up){
         const {shot}=this.cannon;

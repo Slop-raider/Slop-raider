@@ -1,7 +1,7 @@
 // How often things turn up, and how long they are there, on islands of bots: node tools/events.mjs [islands] [minutes]
 import {World,HZ} from '../public/world.mjs';
 import {newBot,steer} from '../public/bot.mjs';
-const [islands=4,minutes=12]=process.argv.slice(2).map(Number),starts={smoke:[],duck:[],crab:[],cannon:[]},counts={};
+const [islands=4,minutes=12]=process.argv.slice(2).map(Number),starts={smoke:[],duck:[],crab:[],cannon:[],raccoon:[]},counts={};
 for(let n=0;n<islands;n++){
   let seed=n*7919+3;
   const random=()=>{seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};
@@ -23,4 +23,4 @@ for(const [type,list] of Object.entries(starts)){
   const at=q=>Math.round(list[Math.floor((list.length-1)*q)]||0);
   console.log(type.padEnd(7),'every',at(.5)+' s','(10% within '+at(.1)+', 90% within '+at(.9)+', at most '+at(1)+')',list.length+1);
 }
-console.log(Object.fromEntries(['erupt','mum','crabpop','gulp','cannonbye','boing','splat','kingdizzy'].map(k=>[k,counts[k]||0])));
+console.log(Object.fromEntries(['erupt','mum','crabpop','gulp','cannonbye','raccoongo','raccoonbite','raccoondump','raccooncatch','boing','splat','kingdizzy'].map(k=>[k,counts[k]||0])));

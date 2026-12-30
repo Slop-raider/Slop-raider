@@ -15,6 +15,8 @@ export const CRAB={every:75*HZ,stay:45*HZ,wear:40*HZ,wobble:5*HZ,bounty:5,pace:2
 // far: how far it shoots, near: the least on a small beach. r: the puddle, about 1% of the island.
 // every: with the wait for its turn that makes about 80 seconds.
 export const CANNON={every:68*HZ,stay:45*HZ,gulp:15,aim:2*HZ,far:46,near:24,turn:.14,r:7.3,after:3*HZ,dizzy:5*HZ};
+// A sneaky masked raccoon tiptoes onto the sand. Loop it to send it robbing the leader (or second place if you lead).
+export const RACCOON={every:80*HZ,stay:45*HZ,tiptoe:1.9,glanceFor:Math.round(1.8*HZ),salute:Math.round(.75*HZ),sprint:12,carry:7.4,flee:10.5,bite:7.2,maxBite:95,splash:3.8,loot:15,catchR:2.0,maxHeist:28*HZ};
 // Whoever is splatted leaves a grumpy ghost. It works for whoever loops it, and haunts the killer.
 export const GHOST={stay:20*HZ,most:3,haunt:8*HZ,revenge:12*HZ,burst:6,step:8};
 const CRUMB=12; // Cells that slop from the sky and ghosts always leave to a rival.
@@ -51,7 +53,7 @@ export function runs(cells){
 }
 
 export class World{
-  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;crab=null;crabAt=75*HZ;cannon=null;cannonAt=48*HZ;ghosts=[];haunts=[];
+  time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;crab=null;crabAt=75*HZ;cannon=null;cannonAt=48*HZ;raccoon=null;raccoonAt=85*HZ;ghosts=[];haunts=[];
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   #seen=new Uint8Array(N*N);
@@ -106,6 +108,7 @@ export class World{
       if(this.mum)far=Math.min(far,Math.hypot(this.mum.x-x,this.mum.y-y)-10);
       if(this.crab)far=Math.min(far,Math.hypot(this.crab.x-x,this.crab.y-y)*2-20);
       if(this.cannon)far=Math.min(far,Math.hypot(this.cannon.x-x,this.cannon.y-y)*2-20);
+      if(this.raccoon)far=Math.min(far,Math.hypot(this.raccoon.x-x,this.raccoon.y-y)*2-20);
       for(const g of this.ghosts)far=Math.min(far,Math.hypot(g.x-x,g.y-y)*2);
       let taken=0;
       for(let dy=-6;dy<=6;dy+=2)for(let dx=-6;dx<=6;dx+=2)if(this.owner[at(x+dx,y+dy)])taken++;
@@ -211,6 +214,8 @@ export class World{
     for(const g of caught)this.cheer(p,g);
     const {cannon:n}=this;
     if(n&&!n.p&&owner[at(n.x,n.y)]===p.id&&this.here(p))this.gulp(p);
+    const {raccoon:rc}=this;
+    if(rc&&rc.state==='sneak'&&(loop||this.time>p.born)&&owner[at(rc.x,rc.y)]===p.id&&this.here(p))this.hireRaccoon(p);
   }
   // Back home: the tail turns into land, and so does everything it closed in.
   close(p){
@@ -312,6 +317,7 @@ export class World{
     this.waddleMum();
     this.shuffleCrab();
     this.snore();
+    this.prowl();
     this.spook();
     for(const item of [...this.items.values()]){
       if(item.kind!==SLIME&&item.kind!==GOLD||item.hop>this.time)continue;
@@ -351,7 +357,7 @@ export class World{
     }
     const v=this.volcano;
     if(!v){
-      if(this.time<this.volcanoAt||this.duck||this.mum||this.crab||this.cannon)return;
+      if(this.time<this.volcanoAt||this.duck||this.mum||this.crab||this.cannon||this.raccoon)return;
       const place=this.vent();
       if(!place){this.volcanoAt=this.time+2*HZ;return;}
       const [x,y]=place,up=this.time+VOLCANO.smoke;
@@ -368,12 +374,12 @@ export class World{
     this.volcanoAt=Math.max(this.time+15*HZ,born+VOLCANO.every+Math.floor((this.random()-.5)*16*HZ));
     this.rest();
   }
-  // Volcano, duckling, crab and cannon take turns. A moment of peace in between, then the cannon if it
+  // Volcano, duckling, crab, cannon and raccoon take turns. A moment of peace in between, then the cannon if it
   // is due (it loses its turn most easily), or else whoever has waited longest.
   rest(){
     const free=this.time+3*HZ;
     this.cannonAt=Math.max(this.cannonAt,free);
-    ['volcanoAt','duckAt','crabAt'].sort((a,b)=>this[a]-this[b]).forEach((due,i)=>{this[due]=Math.max(this[due],free+1+i);});
+    ['volcanoAt','duckAt','crabAt','raccoonAt'].sort((a,b)=>this[a]-this[b]).forEach((due,i)=>{this[due]=Math.max(this[due],free+1+i);});
   }
   // Slop flies everywhere, in turns near and far, and becomes land where it comes down.
   erupt(p){
@@ -486,7 +492,7 @@ export class World{
   }
   waddleMum(){
     if(!this.duck&&!this.mum){
-      if(this.time<this.duckAt||this.volcano||this.rain.length||this.crab||this.cannon)return;
+      if(this.time<this.duckAt||this.volcano||this.rain.length||this.crab||this.cannon||this.raccoon)return;
       const place=this.vent();
       if(!place){this.duckAt=this.time+2*HZ;return;}
       const [x,y]=place;
@@ -609,7 +615,7 @@ export class World{
     }
     const c=this.crab;
     if(!c){
-      if(this.time<this.crabAt||this.volcano||this.rain.length||this.duck||this.mum||this.cannon||this.hasHouse())return;
+      if(this.time<this.crabAt||this.volcano||this.rain.length||this.duck||this.mum||this.cannon||this.raccoon||this.hasHouse())return;
       const place=this.vent();
       if(!place){this.crabAt=this.time+2*HZ;return;}
       const [x,y]=place,kind=1+Math.floor(this.random()*3),dir=this.random()*2*Math.PI-Math.PI;
@@ -648,7 +654,7 @@ export class World{
   snore(){
     const c=this.cannon,n=this.time;
     if(!c){
-      if(n<this.cannonAt||this.volcano||this.rain.length||this.duck||this.mum||this.crab)return;
+      if(n<this.cannonAt||this.volcano||this.rain.length||this.duck||this.mum||this.crab||this.raccoon)return;
       const place=this.vent();
       if(!place){this.cannonAt=n+2*HZ;return;}
       const [x,y]=place;
@@ -789,6 +795,219 @@ export class World{
     [v.x,v.y]=this.aside(v,x,y,CANNON.r+2.5,RADIUS-1);
     if(v.mind)Object.assign(v.mind,{plan:null,rush:null,chase:null,next:0});
     this.emit('boing',v.id,...from,v.x,v.y);
+  }
+  // --- The sneaky raccoon ---
+  nextRaccoon(born){
+    this.raccoonAt=Math.max(this.time+20*HZ,born+RACCOON.every+Math.floor((this.random()-.5)*14*HZ));
+  }
+  // Exact nearest cell owned by p from (x,y), using p's bounding box.
+  nearestLand(p,x,y){
+    if(!p||p.land<=0)return null;
+    const {owner}=this,[l,t,r,b]=p.box,cx=Math.floor(x),cy=Math.floor(y);
+    let best=null,bestD=Infinity;
+    const look=(gx,gy)=>{
+      if(gx<l||gx>r||gy<t||gy>b||owner[gy*N+gx]!==p.id)return;
+      const d=(gx+.5-x)**2+(gy+.5-y)**2;
+      if(d<bestD){bestD=d;best=[gx+.5,gy+.5];}
+    };
+    const maxR=Math.max(Math.abs(cx-l),Math.abs(r-cx),Math.abs(cy-t),Math.abs(b-cy));
+    for(let rad=0;rad<=maxR;rad++){
+      if(best&&rad>1&&(rad-1)*(rad-1)>=bestD)break;
+      if(rad===0){look(cx,cy);continue;}
+      for(let i=-rad;i<=rad;i++){
+        look(cx+i,cy-rad);look(cx+i,cy+rad);
+        if(i>-rad&&i<rad){look(cx-rad,cy+i);look(cx+rad,cy+i);}
+      }
+    }
+    return best;
+  }
+  // Leader to rob, or second place if p already leads. Never targets a newcomer or tiny last-bit patch if anyone else can be robbed.
+  pickTarget(p,skip=null){
+    const ranked=this.alive.sort((a,b)=>b.land-a.land||a.id-b.id);
+    const isLeader=ranked[0]===p;
+    const v=ranked.find(q=>q!==p&&q!==skip&&q.spared<=this.time&&q.land>CRUMB)
+      ||ranked.find(q=>q!==p&&q!==skip&&q.land>CRUMB)||null;
+    return {v,isLeader};
+  }
+  // Scoops a contiguous bite out of v's border, leaving at least CRUMB cells and returning them to sand.
+  biteLand(v,bx,by){
+    const {owner}=this,rad=RACCOON.bite,cand=[];
+    for(let cy=Math.max(0,Math.floor(by-rad));cy<=Math.min(N-1,Math.ceil(by+rad));cy++)
+      for(let cx=Math.max(0,Math.floor(bx-rad));cx<=Math.min(N-1,Math.ceil(bx+rad));cx++){
+        const c=cy*N+cx;
+        if(owner[c]!==v.id)continue;
+        const d=(cx+.5-bx)**2+(cy+.5-by)**2;
+        if(d<=rad*rad)cand.push([d,c]);
+      }
+    cand.sort((a,b)=>a[0]-b[0]);
+    const take=cand.slice(0,Math.min(RACCOON.maxBite,Math.max(0,v.land-CRUMB))).map(e=>e[1]);
+    if(!take.length)return 0;
+    for(const c of take){owner[c]=0;v.curse.delete(c);}
+    v.land-=take.length;
+    this.emit('land',0,6,...runs(take));
+    return take.length;
+  }
+  // Splatters fresh land for p without taking a newcomer's patch or anybody's last bit.
+  splatLand(p,x,y,r){
+    const left=new Map(),take=[],far=c=>Math.hypot(c%N+.5-x,Math.floor(c/N)+.5-y);
+    for(const c of this.disc(x,y,r).sort((a,b)=>far(a)-far(b))){
+      const v=this.players.get(this.owner[c]);
+      if(v&&v!==p){
+        const rest=left.get(v)??v.land;
+        if(v.spared>this.time||rest<=CRUMB)continue;
+        left.set(v,rest-1);
+      }
+      take.push(c);
+    }
+    this.claim(p,take,false,7);
+  }
+  seaExit(x,y){
+    const a=Math.hypot(x-MID,y-MID)>1?Math.atan2(y-MID,x-MID):this.random()*2*Math.PI;
+    return [Math.round((MID+Math.cos(a)*(RADIUS+2))*10)/10,Math.round((MID+Math.sin(a)*(RADIUS+2))*10)/10];
+  }
+  fleeRaccoon(r){
+    const [ex,ey]=this.seaExit(r.x,r.y);
+    this.raccoon=null;
+    this.nextRaccoon(r.born);
+    this.rest();
+    this.emit('raccoonflee',r.by||0,Math.round(r.x*10)/10,Math.round(r.y*10)/10,ex,ey);
+  }
+  hireRaccoon(p){
+    const r=this.raccoon;
+    const {v,isLeader}=this.pickTarget(p);
+    if(!v){
+      // Solo island: shrug, drop a little stash of land + 15 coins, and scurry off.
+      const x=Math.round(r.x*10)/10,y=Math.round(r.y*10)/10;
+      this.raccoon=null;
+      this.nextRaccoon(r.born);
+      this.rest();
+      this.splatLand(p,x,y,RACCOON.splash);
+      p.coins+=RACCOON.loot;
+      return this.emit('raccoondump',p.id,x,y,0,RACCOON.loot);
+    }
+    const spot=this.nearestLand(v,r.x,r.y);
+    if(spot)r.dir=Math.atan2(spot[1]-r.y,spot[0]-r.x);
+    Object.assign(r,{state:'salute',p,v,by:p.id,to:v.id,bandit:isLeader,phaseUntil:this.time+RACCOON.salute,
+      until:this.time+RACCOON.maxHeist,stolen:0,goal:spot,goalAt:this.time+6});
+    this.emit('raccoongo',p.id,v.id,isLeader?1:0,Math.round(r.x*10)/10,Math.round(r.y*10)/10,r.phaseUntil);
+  }
+  prowl(){
+    const r=this.raccoon,n=this.time;
+    if(!r){
+      if(n<this.raccoonAt||this.volcano||this.rain.length||this.duck||this.mum||this.crab||this.cannon)return;
+      const place=this.vent();
+      if(!place){this.raccoonAt=n+2*HZ;return;}
+      const [x,y]=place,dir=this.random()*2*Math.PI-Math.PI;
+      const nextGlance=n+Math.round((2+this.random()*2)*HZ);
+      this.raccoon={x,y,dir,state:'sneak',by:0,to:0,bandit:false,born:n,until:n+RACCOON.stay,goal:null,goalAt:0,glanceUntil:0,nextGlance};
+      return this.emit('raccoon',x,y,Math.round(dir*100),this.raccoon.until);
+    }
+    if(r.state==='sneak'){
+      if(n>=r.until){
+        const {x,y,born}=r;
+        this.raccoon=null;
+        this.nextRaccoon(born);
+        this.rest();
+        return this.emit('raccoonbye',Math.round(x*10)/10,Math.round(y*10)/10);
+      }
+      if(n<r.glanceUntil)return;
+      if(n>=r.nextGlance){
+        r.glanceUntil=n+RACCOON.glanceFor;
+        r.nextGlance=r.glanceUntil+Math.round((3+this.random()*2)*HZ);
+        return;
+      }
+      if(!r.goal||r.goalAt<n||Math.hypot(r.goal[0]-r.x,r.goal[1]-r.y)<2){
+        let goal=this.spot(10);
+        for(let i=0;i<12&&this.owner[at(...goal)];i++)goal=this.spot(10);
+        r.goal=goal;r.goalAt=n+10*HZ;
+      }
+      const by=turnTo(r.dir,Math.atan2(r.goal[1]-r.y,r.goal[0]-r.x));
+      r.dir=turnTo(0,r.dir+Math.max(-.09,Math.min(.09,by)));
+      r.x+=Math.cos(r.dir)*RACCOON.tiptoe/HZ;r.y+=Math.sin(r.dir)*RACCOON.tiptoe/HZ;
+      const d=Math.hypot(r.x-MID,r.y-MID);
+      if(d>RADIUS-4){r.x=MID+(r.x-MID)/d*(RADIUS-4);r.y=MID+(r.y-MID)/d*(RADIUS-4);r.goal=null;}
+      return;
+    }
+    // Active heist: must have living employer and not exceeded safety timeout.
+    if(!this.here(r.p)||n>=r.until)return this.fleeRaccoon(r);
+    if(r.state==='salute'){
+      if(n>=r.phaseUntil)r.state='sprint';
+      return;
+    }
+    if(r.state==='sprint'){
+      if(!this.here(r.v)||r.v.land<=CRUMB){
+        const {v}=this.pickTarget(r.p,r.v);
+        if(!v)return this.fleeRaccoon(r);
+        r.v=v;r.to=v.id;r.goal=null;
+      }
+      if(!r.goal||r.goalAt<=n||this.owner[at(r.goal[0],r.goal[1])]!==r.v.id){
+        r.goal=this.nearestLand(r.v,r.x,r.y);r.goalAt=n+6;
+      }
+      if(!r.goal)return this.fleeRaccoon(r);
+      const dx=r.goal[0]-r.x,dy=r.goal[1]-r.y,dist=Math.hypot(dx,dy);
+      r.dir=Math.atan2(dy,dx);
+      const step=Math.min(dist,RACCOON.sprint/HZ);
+      r.x+=Math.cos(r.dir)*step;r.y+=Math.sin(r.dir)*step;
+      if(dist<=1.6||this.owner[at(r.x,r.y)]===r.v.id){
+        // Never rob a newcomer's patch or anybody's last bit.
+        if(r.v.spared>n||r.v.land<=CRUMB){
+          const {v}=this.pickTarget(r.p,r.v);
+          if(!v||v.spared>n||v.land<=CRUMB)return this.fleeRaccoon(r);
+          r.v=v;r.to=v.id;r.goal=null;
+          return;
+        }
+        const stolen=this.biteLand(r.v,r.goal[0],r.goal[1]);
+        if(!stolen)return this.fleeRaccoon(r);
+        r.stolen=stolen;
+        r.state='bolt';
+        r.goal=this.nearestLand(r.p,r.x,r.y);r.goalAt=n+6;
+        if(r.goal)r.dir=Math.atan2(r.goal[1]-r.y,r.goal[0]-r.x);
+        this.emit('raccoonbite',r.by,r.v.id,stolen,Math.round(r.x*10)/10,Math.round(r.y*10)/10);
+      }
+      return;
+    }
+    // Bolting home with the swollen sack: leader or any rival can chase it down and touch it!
+    let catcher=null,bestD=RACCOON.catchR;
+    for(const q of this.players.values()){
+      if(q===r.p||q.shot)continue;
+      const d=Math.hypot(q.x-r.x,q.y-r.y);
+      if(d<=bestD){bestD=d;catcher=q;}
+    }
+    if(catcher){
+      const x=Math.round(r.x*10)/10,y=Math.round(r.y*10)/10,[ex,ey]=this.seaExit(r.x,r.y);
+      this.raccoon=null;
+      this.nextRaccoon(r.born);
+      this.rest();
+      this.splatLand(catcher,x,y,RACCOON.splash);
+      return this.emit('raccooncatch',catcher.id,r.by,x,y,ex,ey);
+    }
+    if(r.p.land<=0){
+      if(r.p.shot&&this.cannon?.p===r.p){r.goal=[this.cannon.tx,this.cannon.ty];}
+      else return this.fleeRaccoon(r);
+    }else if(!r.goal||r.goalAt<=n||this.owner[at(r.goal[0],r.goal[1])]!==r.p.id){
+      r.goal=this.nearestLand(r.p,r.x,r.y);r.goalAt=n+6;
+    }
+    if(!r.goal)return this.fleeRaccoon(r);
+    const dx=r.goal[0]-r.x,dy=r.goal[1]-r.y,dist=Math.hypot(dx,dy);
+    r.dir=Math.atan2(dy,dx);
+    const step=Math.min(dist,RACCOON.carry/HZ);
+    r.x+=Math.cos(r.dir)*step;r.y+=Math.sin(r.dir)*step;
+    if(r.p.land>0&&(dist<=1.35||this.owner[at(r.x,r.y)]===r.p.id)){
+      const [hx,hy]=r.goal;
+      const rad=Math.max(3.6,Math.min(6.4,Math.sqrt(r.stolen/Math.PI)*1.15));
+      const outA=Math.hypot(r.x-hx,r.y-hy)>.2?Math.atan2(r.y-hy,r.x-hx):turnTo(0,r.dir+Math.PI);
+      let sx=hx+Math.cos(outA)*rad*.42,sy=hy+Math.sin(outA)*rad*.42;
+      const sd=Math.hypot(sx-MID,sy-MID);
+      if(sd>RADIUS-1.5){sx=MID+(sx-MID)/sd*(RADIUS-1.5);sy=MID+(sy-MID)/sd*(RADIUS-1.5);}
+      sx=Math.round(sx*10)/10;sy=Math.round(sy*10)/10;
+      const employer=r.p,by=r.by,stolen=r.stolen;
+      this.raccoon=null;
+      this.nextRaccoon(r.born);
+      this.rest();
+      this.splatLand(employer,sx,sy,rad);
+      employer.coins+=RACCOON.loot;
+      this.emit('raccoondump',by,sx,sy,stolen,RACCOON.loot);
+    }
   }
   // --- Ghosts ---
   // Where p was splatted. killer: whom it is cross with, if there is anybody left to haunt.

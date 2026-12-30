@@ -1,4 +1,4 @@
-import {N,HZ,LAND,VOTE,KING,CRAB,COIN,SLIME,CHEST,GOLD,POWERS,at,turnTo} from './world.mjs';
+import {N,HZ,LAND,VOTE,KING,CRAB,RACCOON,COIN,SLIME,CHEST,GOLD,POWERS,at,turnTo} from './world.mjs';
 import {Arena} from './arena.mjs';
 import {Island} from './link.mjs';
 import {View,TILT} from './view.mjs';
@@ -231,7 +231,17 @@ function event(type,a,what){
   switch(type){
     case 'land':{
       const [id,loop,...cells]=a,p=island.players.get(id);
+      // Raccoon bit a chunk out of the leader's border back into sand.
+      if(loop===6)return;
       if(!p||island.n-p.born<3&&!loop)return;
+      // Raccoon splatter on delivery or catcher's splash.
+      if(loop===7){
+        const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+.5;
+        if(id!==you&&!loud(x,y))return;
+        const n=view.flash(cells,COLORS[id]);
+        if(id===you){view.say(x,y+1,'+'+Math.max(.1,n/LAND*100).toFixed(1)+'%',COLORS[id].light,1.35);play.land(1);}
+        return;
+      }
       // Slop from the volcano comes down far from whoever set it off.
       if(loop===2){
         const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+1.5,far=loud(x,y);
@@ -429,6 +439,76 @@ function event(type,a,what){
       if(ui.mode!=='play')return;
       if(mine){play.reclaim(1);notify('THE CRAB TOOK ITS HOUSE BACK!','#ff9ec2',3);}
       else if(far>.05)play.reclaim(far);
+      return;
+    }
+    case 'raccoon':
+      if(ui.mode==='play'){
+        play.psst(.45+.55*loud(a[0],a[1]));
+        notify('A SNEAKY RACCOON! LOOP IT TO ROB THE LEADER!','#d8c8ff',3.5);
+      }
+      return;
+    case 'raccoonbye':
+      if(loud(a[0],a[1]))view.splash(a[0],a[1],'#f0dfb4',10,.6);
+      return;
+    case 'raccoongo':{
+      const [by,to,bandit,rx,ry]=a,mine=by===you&&you,victim=to===you&&you,far=loud(rx,ry);
+      if(far||mine)view.splash(rx,ry,COLORS[by]?.light||PAPER,12,.9);
+      if(ui.mode!=='play')return;
+      play.salute(mine||victim?1:.35+.65*far);
+      if(mine){
+        buzz(40);
+        notify(bandit?'ALREADY #1! RACCOON ROBS '+name(to)+' INSTEAD!':'HEIST ON! RACCOON IS ROBBING '+name(to)+'!',YELLOW,3.5);
+      }else if(victim){
+        buzz([40,40,40]);
+        notify(name(by)+' SENT A RACCOON TO ROB YOU!','#ff9db1',3.5);
+      }else notify(name(by)+' SENT A RACCOON AFTER '+name(to)+'!',COLORS[by]?.light||PAPER,3);
+      return;
+    }
+    case 'raccoonbite':{
+      const [by,to,,bx,by_]=a,mine=by===you&&you,victim=to===you&&you,far=loud(bx,by_);
+      if(far||mine||victim){
+        view.splash(bx,by_,COLORS[to]?.main||PAPER,24,1.25);
+        view.say(bx,by_,'YOINK!',COLORS[by]?.light||YELLOW,1.45);
+      }
+      if(ui.mode!=='play')return;
+      play.yoink(mine||victim?1:.35+.65*far);
+      if(victim){view.shake=Math.max(view.shake,.55);buzz([60,30,60]);notify('YOINK! CHASE THE RACCOON TO STOP IT!','#ff9db1',3.8);}
+      else if(mine){buzz(40);notify('YOINK! YOUR RACCOON IS BOLTING HOME!',YELLOW,3.2);}
+      else notify(name(by)+'\'S RACCOON ROBBED '+name(to)+'! CATCH IT!',COLORS[by]?.light||PAPER,3);
+      return;
+    }
+    case 'raccoondump':{
+      const [by,sx,sy,,coins]=a,mine=by===you&&you,far=loud(sx,sy);
+      view.cheerRaccoon(sx,sy,what?Math.cos(what.sd)<0?-1:1:1);
+      if(far||mine){
+        view.splash(sx,sy,COLORS[by]?.main||YELLOW,32,1.35);
+        view.splash(sx,sy,YELLOW,14,1.1);
+        view.say(sx,sy-1,'+'+coins+' COINS!',YELLOW,1.4);
+      }
+      if(ui.mode!=='play')return;
+      play.chitter(mine?1:.35+.65*far);
+      if(mine){view.shake=Math.max(view.shake,.45);buzz([30,30,70]);play.coin(2);notify('HEIST COMPLETE! FRESH LAND +'+coins+' COINS!',YELLOW,3.8);}
+      else if(far>.15)notify(name(by)+'\'S RACCOON DELIVERED THE LOOT!',COLORS[by]?.light||PAPER,2.8);
+      return;
+    }
+    case 'raccooncatch':{
+      const [catcher,by,cx,cy,ex,ey]=a,mine=catcher===you&&you,lost=by===you&&you,far=loud(cx,cy);
+      view.fleeRaccoon(cx,cy,ex,ey,true);
+      if(far||mine||lost){
+        view.splash(cx,cy,COLORS[catcher]?.main||YELLOW,24,1.2);
+        view.say(cx,cy,'CAUGHT!',YELLOW,1.45);
+      }
+      if(ui.mode!=='play')return;
+      play.raccoonSqueak(mine||lost?1:.35+.65*far);
+      if(mine){view.shake=Math.max(view.shake,.45);buzz(60);notify('CAUGHT THE RACCOON! FREE LAND SPLASH!','#8bf071',3.5);}
+      else if(lost){buzz([40,40]);notify(name(catcher)+' CAUGHT YOUR RACCOON!','#ff9db1',3.5);}
+      else notify(name(catcher)+' CAUGHT THE RACCOON!',COLORS[catcher]?.light||PAPER,2.8);
+      return;
+    }
+    case 'raccoonflee':{
+      const [,fx,fy,ex,ey]=a,far=loud(fx,fy);
+      view.fleeRaccoon(fx,fy,ex,ey,false);
+      if(ui.mode==='play'&&far>.1)play.raccoonSqueak(far*.7);
       return;
     }
     case 'mum':{
