@@ -149,6 +149,7 @@ test('desktop and phone draw the lesson, live canvas, countdown and signed resul
   for(const [width,height] of [[1280,720],[390,844]]){
     const page=await open({width,height,random:dice(12),warm:0,storage:{slopraider_loops_v1:true}});
     try{
+      await page.run(60*8);
       assert.ok(page.words().includes('PAINT A SECOND HOME!'));
       const [arena]=page.hall.arenas,{w}=beach(arena.world);
       arena.bot=()=>{};w.home=()=>[40.5,75.5];w.artistAt=Infinity;

@@ -23,4 +23,4 @@ for(const [type,list] of Object.entries(starts)){
   const at=q=>Math.round(list[Math.floor((list.length-1)*q)]||0);
   console.log(type.padEnd(7),'every',at(.5)+' s','(10% within '+at(.1)+', 90% within '+at(.9)+', at most '+at(1)+')',list.length+1);
 }
-console.log(Object.fromEntries(['erupt','mum','crabpop','gulp','cannonbye','raccoongo','raccoonbite','raccoondump','raccooncatch','artist','paint','stealart','signed','ball','ballhit','ballpop','ballbye','boing','splat','kingdizzy'].map(k=>[k,counts[k]||0])));
+console.log(Object.fromEntries(['erupt','mum','crabpop','gulp','cannonbye','raccoongo','raccoonbite','raccoondump','raccooncatch','artist','paint','stealart','signed','ball','ballhit','ballpop','ballbye','boing','knot','unite','untie','splat','kingdizzy'].map(k=>[k,counts[k]||0])));

@@ -416,6 +416,8 @@ export class Parade{
       salute:!!sovereign,at:t+(sovereign?1.12+i*.055:.32+i*.09)}));
     this.birds=[];this.trip=null;this.blowout=null;
   }
+  // The high fives are over: into the land right where they stand.
+  plunge(birds,t){birds.forEach((b,i)=>this.divers.push({...b,tx:b.x,ty:b.y,salute:false,at:t+.15+i*.03}));}
   // Off somebody's head, into the land around them.
   dive(birds,t,p){
     birds.forEach((b,i)=>{const a=i*2.4;this.divers.push({...b,tx:p.sx+Math.cos(a)*2.4,ty:p.sy+Math.sin(a)*2.4,salute:false,at:t+.1+i*.08});});

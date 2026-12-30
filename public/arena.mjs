@@ -33,7 +33,7 @@ export class Arena{
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
       items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),c:this.crab(),r:this.raccoon(),v:this.volcano(),
       artist:this.artist(),ball:this.ball(),signature:w.signature,d:this.duck(),m:this.mum(),b:this.cannon(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
-      h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),night:this.night(),flies:[...w.flies.values()].map(f=>[f.id,f.x,f.y,f.a]),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
+      h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),night:this.night(),flies:[...w.flies.values()].map(f=>[f.id,f.x,f.y,f.a]),crown:w.crown?.id||0,kingAt:w.kingAt,ties:[...w.ties].map(k=>w.ribbon(k)),best:this.best()};
   }
   flags(p){
     const {world:w}=this;

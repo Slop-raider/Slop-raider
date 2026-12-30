@@ -1,5 +1,5 @@
 // Computer blobs. They see the island like anybody else, and only steer.
-import {N,MID,RADIUS,SPEED,HZ,CHEST,COIN,CANNON,BALL,NIGHT,fireflyAt,at,isle,percent} from './world.mjs';
+import {N,MID,RADIUS,SPEED,HZ,CHEST,COIN,CANNON,BALL,NIGHT,KNOT,turnTo,fireflyAt,at,isle,percent} from './world.mjs';
 
 const NAMES='GLOOP,MR DRIP,BLORB,SQUISH,OOZY,PUDDLE,SLIMON,GOOBER,SPLOTCH,JELLY JAN,MUCK,BLOBERT,DRIZZLE,GUNK,SOUPY,STICKY RIK,WOBBLES,SLURP,PLOP,GRAVY,CUSTARD,FONDUE,SIR OOZE,GLOBBY'.split(',');
 export function newBot(taken,random=Math.random){
@@ -30,7 +30,7 @@ function threat(w,p){
     if(Math.hypot(q.x-p.x,q.y-p.y)>45)return;
     for(let i=0;i<p.points.length;i+=3)most=Math.min(most,(Math.hypot(q.x-p.points[i][0],q.y-p.points[i][1])-1)*pace);
   };
-  for(const q of w.players.values())if(q!==p&&!q.shot)see(q,1);
+  for(const q of w.players.values())if(q!==p&&!q.shot&&!w.friends(p,q))see(q,1);
   // Somebody is about to come down on it.
   const n=w.cannon;
   if(n?.landAt>w.time&&n.p!==p)for(let i=0;i<p.points.length;i+=3)if(Math.hypot(p.points[i][0]-n.tx,p.points[i][1]-n.ty)<CANNON.r+1)most=Math.min(most,2);
@@ -101,15 +101,50 @@ function plan(w,p,m){
   }
   return best;
 }
+// Somebody is coming straight at me while we are both out: a chance to tie the tails together.
+// People get a yes more often than other bots do. One decision for every trip of theirs.
+function stranger(w,p,m){
+  if(!w.ready(p))return null;
+  for(const q of w.players.values()){
+    if(q===p||!w.ready(q)||w.friends(p,q)||far(p,[q.x,q.y])>18)continue;
+    const a=Math.atan2(q.y-p.y,q.x-p.x);
+    if(Math.abs(turnTo(p.dir,a))>2||Math.abs(turnTo(q.dir,a+Math.PI))>.7)continue;
+    const trip=q.id+':'+q.trip;
+    if(m.met!==trip){m.met=trip;m.nice=w.random()<(q.bot?.25:.8);}
+    if(m.nice)return [q.x,q.y];
+  }
+  return null;
+}
+// Tied to somebody: to their land with a nice wide bend, or straight there (or home) when somebody comes for one of the tails.
+function together(w,p,m){
+  const q=w.mate(p),home=nearestHome(w,p),there=w.nearestLand(q,p.x,p.y);
+  if(!there)return home;
+  const left=far(p,there),danger=Math.min(...[p,q].map(v=>w.safe(v)?99:threat(w,v)));
+  if(m.knot!==p.knot){
+    Object.assign(m,{knot:p.knot,plan:null,rush:null,chase:null,bend:null});
+    let most=0;
+    for(const side of [1,-1]){
+      const wide=Math.min(left*.6,m.greed*1.2)*side,ux=(there[0]-p.x)/(left||1),uy=(there[1]-p.y)/(left||1);
+      const bend=inside([(p.x+there[0])/2-uy*wide,(p.y+there[1])/2+ux*wide]);
+      let score=.1+w.random();
+      for(let u=.2;u<1;u+=.2){const o=w.owner[at(p.x+ux*left*.5+(bend[0]-p.x-ux*left*.5)*u,p.y+uy*left*.5+(bend[1]-p.y-uy*left*.5)*u)];score+=o===p.id||o===q.id?-1:1;}
+      if(score>most){most=score;m.bend=bend;}
+    }
+  }
+  if(danger<3+m.wary*4){m.bend=null;return home[2]<left*.6?home:there;}
+  if(m.bend&&far(p,m.bend)<2)m.bend=null;
+  return m.bend||there;
+}
 export function steer(w,p,m=p.mind){
   if(p.shot)return null; // The cannon knows a good spot.
   if(m.next>w.time)return m.want??p.dir;
   m.next=w.time+4+Math.floor(w.random()*3);
-  let goal;
+  let goal=p.knot?together(w,p,m):null;
+  if(!goal&&!m.rush&&!m.chase&&(goal=stranger(w,p,m)))m.plan=null;
   // Somebody else was faster.
   const target=raceTarget(w,p);
   if(m.rush&&m.rush!==target){m.rush=null;m.plan=null;}
-  if(p.out){
+  if(!goal&&p.out){
     const home=nearestHome(w,p),danger=threat(w,p);
     // Home before anybody gets to the tail, if it pays attention. Bots with 3 fireflies head home to launch them.
     const hurry=w.artist?.p===p&&home[2]+4>=(w.artist.until-w.time)/HZ*SPEED||!m.rush&&p.flies>=NIGHT.botMax;
@@ -139,11 +174,11 @@ export function steer(w,p,m=p.mind){
   }
   if(!goal&&m.chase){
     const {v,until}=m.chase;
-    if(w.players.get(v.id)!==v||!v.out||w.time>until||w.safe(v))m.chase=null;
+    if(w.players.get(v.id)!==v||!v.out||w.time>until||w.safe(v)||w.friends(v,p))m.chase=null;
   }
   if(!goal&&!m.chase){
     // Four times as eager to chase the crown, with the same grace for beginners.
-    const roll=w.random(),near=v=>v!==p&&v.out&&!w.safe(v)&&
+    const roll=w.random(),near=v=>v!==p&&v.out&&!w.safe(v)&&!w.friends(v,p)&&
       (v.bot||w.time-v.born>=25*HZ)&&Math.hypot(v.x-p.x,v.y-p.y)<=26;
     const v=w.crown&&roll<m.nasty&&near(w.crown)?w.crown:roll<m.nasty*.25?w.alive.find(near):null;
     if(v)m.chase={v,until:w.time+3*HZ};

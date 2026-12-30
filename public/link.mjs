@@ -7,7 +7,7 @@ export class Island{
   constructor(tell,onevent=()=>{}){this.tell=tell;this.onevent=onevent;this.dirty=new Set();}
   load(m){
     this.ver++;
-    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),night:null,flies:new Map(),you:m.you,best:m.best||[]});
+    Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),ties:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),night:null,flies:new Map(),you:m.you,best:m.best||[]});
     if(m.night)this.night={dusk:m.night[0],dark:m.night[1],dawn:m.night[2],end:m.night[3]};
     for(const [id,x,y,a] of m.flies||[])this.flies.set(id,{id,x,y,a,at:-99});
     this.artist=m.artist||null;
@@ -26,6 +26,7 @@ export class Island{
     this.bandit(m.r);
     for(const [id,kind,until] of m.houses||[])this.houses.set(id,{kind,until});
     this.crown=m.crown||0;this.kingAt=m.kingAt;
+    for(const k of m.ties||[])this.tie(...k).at=-99;
     if(m.v)this.smoke(...m.v);
     if(m.d)this.lostDuck(...m.d);
     if(m.m)this.giantMum(...m.m);
@@ -77,6 +78,13 @@ export class Island{
     this.raccoon.past.push([this.n,x,y,dir]);
     if(this.raccoon.past.length>12)this.raccoon.past.shift();
   }
+  // Two tails tied together at x,y. The rest: where their owners stood, with the ribbon between them.
+  tie(a,b,x,y,ax,ay,bx,by){
+    const k={a,b,x,y,ax,ay,bx,by,at:this.n};
+    this.ties.set(a,k);this.ties.set(b,k);
+    return k;
+  }
+  mate(id){const k=this.ties.get(id);return k?this.players.get(k.a===id?k.b:k.a):undefined;}
   smoke(x,y,up,until){this.volcano={x,y,up,until};}
   lostDuck(x,y,until){this.duck={x,y,until};}
   giantMum(id,x0,y0,ex,ey,dir,go,atBeach,until,dx,dy){
@@ -179,6 +187,8 @@ export class Island{
         if(this.ball?.by===id)this.ball.by=0;
         break;
       }
+      case 'knot':this.tie(...a);break;
+      case 'untie':case 'unite':what=this.ties.get(id);this.ties.delete(id);this.ties.delete(b);break;
       case 'item':this.items.set(id,{id,kind:b,x:c,y:d,fx:c,fy:d,at:this.n});break;
       case 'hop':{const i=this.items.get(id);if(i)Object.assign(i,{fx:i.x,fy:i.y,x:b,y:c,at:this.n});break;}
       case 'loot':what=this.items.get(id);this.items.delete(id);break;

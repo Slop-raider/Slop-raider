@@ -27,6 +27,9 @@ export const BALL={every:80*HZ,stay:45*HZ,fly:8*HZ,rally:30*HZ,speed:20,hop:14,r
 export const GHOST={stay:20*HZ,most:3,haunt:8*HZ,revenge:12*HZ,burst:6,step:8};
 // Night falls on the whole island at once: 5s sunset, 45s dark, 3s sunrise. First after ~2m, then every 4m.
 export const NIGHT={first:120*HZ,every:240*HZ,sunset:5*HZ,dark:45*HZ,dawn:3*HZ,clouds:7,perCloud:3,maxWild:22,botMax:3,maxCarry:24,pickup:2.3,scatterWait:10,sprinkle:2.0};
+// Two who meet nose to nose while both are out tie their tails together. reach: how close, tail: cells each has to have behind them,
+// face, across: how straight at each other they have to be walking. truce: they leave each other alone for a while afterwards.
+export const KNOT={reach:3.2,tail:10,face:1.2,across:-.3,worth:10,truce:3*HZ};
 const CRUMB=12; // Cells that slop from the sky and ghosts always leave to a rival.
 const STOCK=[46,16,8,1],SPARED=5*HZ;
 
@@ -62,6 +65,21 @@ export function stride(p,want,fast){
   const dx=p.x-MID,dy=p.y-MID,d=Math.hypot(dx,dy);
   if(d>RADIUS){p.x=MID+dx/d*RADIUS;p.y=MID+dy/d*RADIUS;}
 }
+// 4-connected grid traversal from (x0,y0) to (x1,y1), so that a wall made of these cells never leaks.
+export function lineCells(x0,y0,x1,y1,visit){
+  let cx=Math.max(0,Math.min(N-1,Math.floor(x0))),cy=Math.max(0,Math.min(N-1,Math.floor(y0)));
+  const ex=Math.max(0,Math.min(N-1,Math.floor(x1))),ey=Math.max(0,Math.min(N-1,Math.floor(y1)));
+  visit(cy*N+cx);
+  const dx=x1-x0,dy=y1-y0,sx=Math.sign(ex-cx),sy=Math.sign(ey-cy);
+  const stepX=sx?Math.abs(1/(dx||1e-9)):Infinity,stepY=sy?Math.abs(1/(dy||1e-9)):Infinity;
+  let tx=sx>0?(cx+1-x0)*stepX:sx<0?(x0-cx)*stepX:Infinity;
+  let ty=sy>0?(cy+1-y0)*stepY:sy<0?(y0-cy)*stepY:Infinity;
+  while(cx!==ex||cy!==ey){
+    if(cx!==ex&&(cy===ey||tx<=ty)){cx+=sx;tx+=stepX;}
+    else{cy+=sy;ty+=stepY;}
+    visit(cy*N+cx);
+  }
+}
 // Cells as [start,length,start,length...]
 export function runs(cells){
   const sorted=Int32Array.from(cells).sort(),out=[];
@@ -81,6 +99,7 @@ export class World{
   night=null;nightAt=NIGHT.first;flies=new Map();rockets=[];
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
+  ties=new Set(); // Every knot between two tails.
   #seen=new Uint8Array(N*N);
   constructor({random=Math.random,emit=()=>{}}={}){
     this.random=random;this.emit=emit;
@@ -153,7 +172,7 @@ export class World{
     if(id>SEATS)return null;
     const [x,y]=this.home(p);
     Object.assign(p,{id,x,y,dir:Math.atan2(MID-y,MID-x),out:false,trip:p.trip||0,cells:[],points:[],land:0,top:0,coins:0,kills:0,kings:0,loot:[0,0,0,0],
-      sauce:0,bubble:0,splash:false,house:0,houseUntil:0,shot:false,flies:0,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
+      sauce:0,bubble:0,splash:false,house:0,houseUntil:0,shot:false,flies:0,knot:null,friend:null,truce:0,spared:this.time+SPARED,born:this.time,box:[N,N,0,0],curse:new Map()});
     p.want=p.dir;
     this.players.set(id,p);
     this.emit('in',id,p.name,p.bot?1:0,p.hat||0);
@@ -192,11 +211,23 @@ export class World{
     this.onsplat?.(p);
   }
   unwind(p){
+    // Without a tail there is nothing left to tie.
+    if(p.knot)this.untie(p.knot);
     const keep=~(1<<p.id-1);
     for(const c of p.cells)this.trail[c]&=keep;
     p.cells=[];p.points=[];p.out=false;
   }
   safe(p){return p.spared>this.time||p.bubble>this.time;}
+  // Something went through v's tail. In a knot that is the end of both, but a house takes the blow for the two of them.
+  snip(v,by,how){
+    if(!v.out||!this.here(v)||by&&this.friends(v,by))return;
+    const q=this.mate(v);
+    if(v.house&&v.land>0)return this.shatter(v,by);
+    this.splat(v,by,how);
+    if(!q||!this.here(q)||this.safe(q))return;
+    if(q.house&&q.land>0)this.shatter(q,by);
+    else this.splat(q,by,'knot');
+  }
   // --- Land ---
   // Takes cells for p. With a loop, whoever is inside goes too. rain: it fell from the sky.
   // Nobody can get at somebody in the cannon or in the air (shot), wherever their land goes.
@@ -212,7 +243,7 @@ export class World{
       if(o){
         const v=this.players.get(o);
         // The patch of somebody who has just arrived stays theirs.
-        if(v.spared>this.time)continue;
+        if(v.spared>this.time||this.friends(p,v))continue;
         // What a ghost has just taken can't be walked over and won back while it is still at it.
         if(this.cursed(p,c))continue;
         v.land--;robbed.add(v);
@@ -230,7 +261,7 @@ export class World{
     if(caught.length)this.ghosts=this.ghosts.filter(g=>!caught.includes(g));
     if(loop){
       const inside=new Set(took);
-      for(const v of this.alive)if(v!==p&&!v.shot&&inside.has(at(v.x,v.y))&&v.spared<=this.time){
+      for(const v of this.alive)if(v!==p&&!v.shot&&inside.has(at(v.x,v.y))&&v.spared<=this.time&&!this.friends(p,v)){
         if(v.house&&v.land>0)this.shatter(v,p);
         else this.splat(v,p,'loop');
       }
@@ -260,8 +291,15 @@ export class World{
   }
   // Back home: the tail turns into land, and so does everything it closed in.
   close(p){
-    const {cells}=p,{owner}=this,seen=this.#seen,b=p.box;
-    let [l,t,r,d]=b;
+    if(p.knot)this.untie(p.knot,p);
+    const take=this.enclose(p.cells,p.box,p.id,p.id);
+    this.unwind(p);
+    this.claim(p,take.filter(c=>isle[c]),true);
+    if(p.flies>0&&this.here(p))this.launchFireworks(p);
+  }
+  // These cells and everything they close in together with the land of `one` and `two`. box: around that land.
+  enclose(cells,[l,t,r,d],one,two){
+    const {owner}=this,seen=this.#seen,wall=c=>owner[c]===one||owner[c]===two;
     for(const c of cells){const x=c%N,y=(c-x)/N;l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);d=Math.max(d,y);}
     l--;t--;r++;d++;
     l=Math.max(0,l);t=Math.max(0,t);r=Math.min(N-1,r);d=Math.min(N-1,d);
@@ -276,9 +314,9 @@ export class World{
         list?.push(c);
         if(x>l)step(c-1);if(x<r)step(c+1);if(y>t)step(c-N);if(y<d)step(c+N);
       }
-      function step(c){if(!seen[c]&&owner[c]!==p.id){seen[c]=2;todo.push(c);}}
+      function step(c){if(!seen[c]&&!wall(c)){seen[c]=2;todo.push(c);}}
     };
-    const edge=c=>{if(!seen[c]&&owner[c]!==p.id)pour(c);};
+    const edge=c=>{if(!seen[c]&&!wall(c))pour(c);};
     for(let x=l;x<=r;x++){edge(t*N+x);edge(d*N+x);}
     for(let y=t;y<=d;y++){edge(y*N+l);edge(y*N+r);}
     // Only what this very tail closed in. An old hole elsewhere is left alone.
@@ -287,11 +325,90 @@ export class World{
       const x=c%N+dx,y=Math.floor(c/N)+dy;
       if(x<l||x>r||y<t||y>d)continue;
       const o=y*N+x;
-      if(!seen[o]&&owner[o]!==p.id)pour(o,take);
+      if(!seen[o]&&!wall(o))pour(o,take);
     }
-    this.unwind(p);
-    this.claim(p,take.filter(c=>isle[c]),true);
-    if(p.flies>0&&this.here(p))this.launchFireworks(p);
+    return take;
+  }
+  // --- Two tails, one loop ---
+  mate(p){const k=p.knot;return k?k.a===p?k.b:k.a:null;}
+  // Tied together, or a moment ago. They can't cut, loop or rob each other.
+  friends(p,q){return !!p.knot&&p.knot===q.knot||p.friend===q&&p.truce>this.time;}
+  ready(p){return p.out&&!p.knot&&!p.shot&&p.cells.length>=KNOT.tail;}
+  // Nose to nose, both miles from home.
+  meet(){
+    const out=this.alive.filter(p=>this.ready(p)),faces=(p,q)=>Math.abs(turnTo(p.dir,Math.atan2(q.y-p.y,q.x-p.x)))<KNOT.face;
+    for(let i=1;i<out.length;i++)for(let j=0;j<i;j++){
+      const p=out[j],q=out[i];
+      if(Math.hypot(p.x-q.x,p.y-q.y)>KNOT.reach||p.knot||q.knot||this.friends(p,q))continue;
+      if(Math.cos(p.dir-q.dir)>KNOT.across||!faces(p,q)||!faces(q,p))continue;
+      // On each other's land there would be nothing left to walk.
+      if(this.owner[at(p.x,p.y)]===q.id||this.owner[at(q.x,q.y)]===p.id)continue;
+      this.tie(p,q);
+    }
+  }
+  tie(a,b){
+    const [ax,ay,bx,by]=[a.x,a.y,b.x,b.y].map(n=>Math.round(n*100)/100),k={a,b,x:(ax+bx)/2,y:(ay+by)/2,ax,ay,bx,by};
+    a.knot=b.knot=k;
+    this.ties.add(k);
+    // The ribbon between them: each has half of it, or the loop would leak right at the bow.
+    const ribbon=[];
+    lineCells(a.x,a.y,b.x,b.y,c=>ribbon.push(c));
+    ribbon.forEach((c,i)=>{
+      const p=i*2<ribbon.length?a:b,bit=1<<p.id-1;
+      if(this.owner[c]===a.id||this.owner[c]===b.id||this.trail[c]&bit)return;
+      this.trail[c]|=bit;p.cells.push(c);
+    });
+    this.emit('knot',...this.ribbon(k));
+  }
+  ribbon({a,b,x,y,ax,ay,bx,by}){return [a.id,b.id,Math.round(x*100)/100,Math.round(y*100)/100,ax,ay,bx,by];}
+  part({a,b}){
+    this.ties.delete(a.knot);
+    a.knot=b.knot=null;
+    a.friend=b;b.friend=a;
+    a.truce=b.truce=this.time+KNOT.truce;
+  }
+  // The knot is undone. home: who went back to their own patch, if that is why.
+  untie(k,home=null){
+    this.part(k);
+    this.emit('untie',k.a.id,k.b.id,home?.id||0);
+  }
+  // p has reached the land of the other one, and that closes the loop for both. The loose end of the other is pulled
+  // straight to p's land. Everybody gets what is nearer to their own stretch of tail.
+  unite(p){
+    const k=p.knot,q=this.mate(p),end=this.nearestLand(p,q.x,q.y),mine=[...p.cells],its=[...q.cells];
+    if(end)lineCells(q.x,q.y,...end,c=>its.push(c));
+    const b=p.box,d=q.box,box=[Math.min(b[0],d[0]),Math.min(b[1],d[1]),Math.max(b[2],d[2]),Math.max(b[3],d[3])];
+    const all=this.enclose([...mine,...its],box,p.id,q.id),half=new Uint8Array(N*N),halves=[[],[]];
+    for(const c of all)half[c]=3;
+    for(const c of mine)half[c]=1;
+    for(const c of its)half[c]=2;
+    const near=(cells,x,y)=>{let most=Infinity;for(const c of cells){const u=c%N,dx=u-x,dy=(c-u)/N-y,e=dx*dx+dy*dy;if(e<most)most=e;}return most;};
+    for(const c of all){
+      if(half[c]===3){const x=c%N,y=(c-x)/N;half[c]=near(mine,x,y)<near(its,x,y)?1:2;}
+      if(isle[c])halves[half[c]-1].push(c);
+    }
+    // Where the ducklings meet: on the seam, a few steps from each of the two.
+    const seam=v=>{
+      let best=[k.x,k.y],most=Infinity;
+      for(const c of halves[0])for(const o of [c-1,c+1,c-N,c+N])if(half[o]===2){
+        const x=c%N+.5,y=Math.floor(c/N)+.5,e=Math.abs(Math.hypot(x-v.x,y-v.y)-4);
+        if(e<most){most=e;best=[x,y];}
+      }
+      return best.map(n=>Math.round(n*10)/10);
+    },spots=[...seam(p),...seam(q)];
+    this.part(k);
+    this.unwind(p);this.unwind(q);
+    for(const v of [p,q]){
+      v.coins+=KNOT.worth;
+      // Nobody is stabbed in the back during the high fives.
+      v.bubble=Math.max(v.bubble,this.time+KNOT.truce);
+    }
+    this.emit('unite',p.id,q.id,...spots);
+    [p,q].forEach((v,i)=>{
+      if(!this.here(v))return;
+      this.claim(v,halves[i],true);
+      if(v.flies>0&&this.here(v))this.launchFireworks(v);
+    });
   }
   // --- One tick ---
   // want: a direction, or null for hands off the wheel.
@@ -312,6 +429,7 @@ export class World{
     const visit=()=>{
       const c=cy*N+cx;
       if(this.owner[c]===p.id){if(p.out)this.close(p);return;}
+      if(p.knot&&this.owner[c]===this.mate(p).id)return this.unite(p);
       // Across the trail of one's own ghost is still at home.
       if(!p.out&&this.cursed(p,c))return;
       if(!p.out){p.out=true;p.trip++;}
@@ -346,19 +464,18 @@ export class World{
   }
   tick(){
     this.time++;
+    this.meet();
     const cuts=[];
     for(const p of this.alive){
       if(!p.shot)for(const v of this.touched(p.x,p.y,.95,p)){
+        if(this.friends(p,v))continue;
         if(!this.safe(v))cuts.push([v,p,v.trip]);
         else if(!(v.clang>this.time)){v.clang=this.time+15;this.emit('clang',v.id,p.id);}
       }
       if(p.splash){p.splash=false;this.claim(p,this.disc(p.x,p.y,7),false);}
     }
     // Two who cross at the same moment both go, unless a crab house saves them.
-    for(const [v,p,trip] of cuts)if(v.out&&v.trip===trip){
-      if(v.house&&v.land>0)this.shatter(v,p);
-      else this.splat(v,p,'cut');
-    }
+    for(const [v,p,trip] of cuts)if(v.trip===trip)this.snip(v,p,'cut');
     this.reign();
     this.rumble();
     this.waddleMum();
@@ -592,10 +709,8 @@ export class World{
     }
     // Tails in her way are splatted (credit to rescuer); safe players get a gentle bump.
     for(const v of this.touched(m.x,m.y,DUCK.bodyR,ownerAlive?m.p:null)){
-      if(!this.safe(v)){
-        if(v.house&&v.land>0)this.shatter(v,ownerAlive?m.p:null);
-        else this.splat(v,ownerAlive?m.p:null,'mum');
-      }else this.nudge(v,m.x,m.y,m.dir);
+      if(!this.safe(v))this.snip(v,ownerAlive?m.p:null,'mum');
+      else this.nudge(v,m.x,m.y,m.dir);
     }
     for(const v of this.alive){
       if(v!==m.p&&this.safe(v)&&Math.hypot(v.x-m.x,v.y-m.y)<DUCK.bodyR+1.1)this.nudge(v,m.x,m.y,m.dir);
@@ -808,9 +923,7 @@ export class World{
     // First those right under it, so that they don't lose more than their loop.
     for(const v of this.alive)if(v!==p&&!v.shot&&v.spared<=this.time&&Math.hypot(v.x-x,v.y-y)<r)this.boing(v,x,y);
     for(const v of this.touched(x,y,r,p)){
-      if(this.safe(v))continue;
-      if(v.house&&v.land>0)this.shatter(v,p);
-      else this.splat(v,p,'cut');
+      if(!this.safe(v))this.snip(v,p,'cut');
     }
     // Next to the puddle, or its new owner couldn't loop him.
     const {king}=this;
@@ -1201,8 +1314,7 @@ export class World{
     if(b.p)for(const v of this.touched(b.x,b.y,BALL.cut,b.p)){
       if(this.safe(v)){
         if(!(v.clang>n)){v.clang=n+15;this.emit('clang',v.id,b.p.id);}
-      }else if(v.house&&v.land>0)this.shatter(v,b.p);
-      else this.splat(v,b.p,'ball');
+      }else this.snip(v,b.p,'ball');
     }
     if(n>=b.to)this.bounce(b);
   }
@@ -1348,10 +1460,7 @@ export class World{
     king.dir=turnTo(0,king.dir+Math.max(-.07,Math.min(.07,by)));
     king.x+=Math.cos(king.dir)*KING.pace/HZ;king.y+=Math.sin(king.dir)*KING.pace/HZ;
     for(const v of this.touched(king.x,king.y,KING.r*.72)){
-      if(!this.safe(v)){
-        if(v.house&&v.land>0)this.shatter(v,null);
-        else this.splat(v,null,'king');
-      }
+      if(!this.safe(v))this.snip(v,null,'king');
     }
   }
   // --- Night, fireflies and fireworks ---

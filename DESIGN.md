@@ -1,6 +1,6 @@
 # Slop Raider: loop it and it's yours
 
-A live land grab for everybody on the site at once. Leave your patch, drag a tail around something and come home: everything inside the loop is yours. Land, coins, slimes, chests, rivals and the Slop King. If anybody touches your tail while you are out, you are splatted.
+A live land grab for everybody on the site at once. Leave your patch, drag a tail around something and come home: everything inside the loop is yours. Land, coins, slimes, chests, rivals and the Slop King. If anybody touches your tail while you are out, you are splatted. Unless you meet a stranger nose to nose: then your tails knot together, and the two of you can draw one enormous loop.
 
 This describes the game as it is now. Anything in it can change.
 
@@ -10,6 +10,14 @@ This describes the game as it is now. Anything in it can change.
 - Play starts at once: one island that never stops, with bots up to 12 blobs. Bots are always marked as such and leave when people come. At most 18 people share an island, then a second one opens.
 - Your own tail never hurts you. A newcomer and their patch are safe for 5 seconds.
 - A loop only fills what that very tail closed in, so nobody is swallowed by a loop elsewhere.
+- Two blobs who meet nose to nose while both trail a tail (at least 10 cells each, heads within 3.2 steps, walking at each other, not on each other's land) tie their tails together with a bow. When both of you are out and free, a small pink bow floats over the head of the other one, and they see one over yours.
+- In a knot, reach the land of the other one. The first to get there closes the loop for both: the loose end of the other is pulled straight to the nearest bit of the first one's land. Everything inside both tails and both patches is taken, and every cell goes to whoever drew the nearer stretch of tail. That comes down to about half each, however uneven the walk was. Each gets 10 coins, and whatever is in their half (coins, chests, rivals, the King, visitors). Newcomers' patches are spared.
+- So the best plan is to turn around together and both take a wide bend. The preview shows the whole loop of the two of you as it would be right now, dotted lines show both ways home, and three tiny arrows at your feet point to the land of the other one.
+- Until then, whoever cuts either tail splats both, with 10 coins for each. That goes for the King, the giant mum and a beach ball, too. Whoever has a bubble (or has just arrived) survives a cut in the tail of the other one, and a house takes the blow for both. "GO HOME!" becomes "HURRY!" when somebody gets close to either tail. The bow is on everybody's map.
+- Your own patch unties the knot. You still get your own loop, and the other one walks on alone. If one of the two is swallowed, fired from the cannon, bounced or leaves the island, the knot just comes loose.
+- The two can't cut, loop or rob each other while they are tied, or for 3 seconds afterwards. After a shared loop both also have a bubble for those 3 seconds.
+- The ducklings of both run to the seam between the two colors, clap wings three times and dive in. Both players see that party on the bit of seam closest to them.
+- Bots play along. They walk up to a person who comes straight at them 80% of the time (25% for another bot), take a bend to the other one's land, and hurry when a tail is in danger. Walking straight at a lone bot gives a knot about half of the time. Among twelve bots there are one or two knots a minute.
 - Chests hold one of three things: Hot Sauce (faster, 9 s), a bubble (your tail can't be cut, 12 s) or a big splash of land.
 - A volcano, a lost duckling, a hermit crab, a sleeping cannon, a sneaky raccoon, a tiny artist and a giant beach ball take turns. Only one appears at once. After 3 seconds of peace the cannon gets a turn if due, then whoever has waited longest. On an island of bots a cannon comes about every 108 seconds and each of the others about every three minutes (medians, `node tools/events.mjs`).
 - A volcano comes about once a minute at most: 5 seconds of smoke, then 40 seconds to loop it (looping the smoke counts, too). It rains ten splats of land for whoever does, about 1.5% of the island, near and far. Falling slop takes land from rivals, but never their last bit, never a newcomer's patch, and nobody gets splatted by it. Bots only go once it is up, so people have a head start.
@@ -48,7 +56,11 @@ Own 5% of the island → Vote. Loop the Slop King → Idea. Both count only on t
 - `public/world.mjs` rules, `public/bot.mjs` bots, `public/arena.mjs` one live island. No sockets in there, so the browser can run an island itself when the server is away (no rewards then).
 - `hall.mjs` who is on which island, invite links, today's best (in memory, so it also starts again after a deploy). `server.mjs` HTTP, sockets and the platform.
 - `public/link.mjs` the browser's copy. It walks ahead with the same `stride()` as the server. A step is a direction, or null for hands off: that is how the cannon knows that nobody is aiming.
-- `public/look.mjs`, `view.mjs`, `hud.mjs`, `ducks.mjs`, `ghosts.mjs`, `crab.mjs`, `cannon.mjs`, `raccoon.mjs`, `artist.mjs`, `ball.mjs`, `night.mjs` drawing, `public/app.mjs` everything else.
+- `public/look.mjs`, `view.mjs`, `hud.mjs`, `ducks.mjs`, `ghosts.mjs`, `crab.mjs`, `cannon.mjs`, `raccoon.mjs`, `artist.mjs`, `ball.mjs`, `night.mjs`, `knot.mjs` drawing, `public/app.mjs` everything else.
+
+- A knot is one object in `world.ties`, and both blobs point to it (`p.knot`). `unwind()` unties, so a blob without a tail is never tied. `snip()` is the one way for a tail to be cut, whatever did it. The ribbon between the two heads is part of both tails, or the loop would leak at the bow.
+- The browser hears `knot`, `untie` and `unite`. `Preview.update()` takes the tail of the other one along and fills in the same way as `unite()` in `world.mjs`.
+- The title screen has two lessons, eight seconds each: the shared loop and the mouse.
 
 - The beach ball is a chain of hops. The server only tells where each one starts and ends and when (`ballhop`), and the browser works out the rest (`bouncing()` in `link.mjs`). So the ball costs no news in between, and every bounce is in the same place for everybody.
 - Wild fireflies drift deterministically from their spawn anchor (`fireflyAt()` in `world.mjs`), so drifting costs no per-tick news either, and carried counts travel inside the player's `flags` bits.

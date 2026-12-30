@@ -1,5 +1,5 @@
 // Local-only loop preview: what you would win if you went straight home right now.
-import {N,KING,isle} from './world.mjs';
+import {N,KING,isle,lineCells} from './world.mjs';
 import {INK,PAPER,YELLOW,outline,disc} from './look.mjs';
 
 // Exact Euclidean nearest owned cell and closest border point on that cell.
@@ -36,21 +36,7 @@ export function nearestHome(owner,id,px,py,box){
   return gx<0?null:{gx,gy,x:hx,y:hy,dist:Math.sqrt(best)};
 }
 
-// 4-connected grid traversal from (x0,y0) to (x1,y1) so rasterized walls never leak.
-export function lineCells(x0,y0,x1,y1,visit){
-  let cx=Math.max(0,Math.min(N-1,Math.floor(x0))),cy=Math.max(0,Math.min(N-1,Math.floor(y0)));
-  const ex=Math.max(0,Math.min(N-1,Math.floor(x1))),ey=Math.max(0,Math.min(N-1,Math.floor(y1)));
-  visit(cy*N+cx);
-  const dx=x1-x0,dy=y1-y0,sx=Math.sign(ex-cx),sy=Math.sign(ey-cy);
-  const stepX=sx?Math.abs(1/(dx||1e-9)):Infinity,stepY=sy?Math.abs(1/(dy||1e-9)):Infinity;
-  let tx=sx>0?(cx+1-x0)*stepX:sx<0?(x0-cx)*stepX:Infinity;
-  let ty=sy>0?(cy+1-y0)*stepY:sy<0?(y0-cy)*stepY:Infinity;
-  while(cx!==ex||cy!==ey){
-    if(cx!==ex&&(cy===ey||tx<=ty)){cx+=sx;tx+=stepX;}
-    else{cy+=sy;ty+=stepY;}
-    visit(cy*N+cx);
-  }
-}
+export {lineCells};
 
 export class Preview{
   #wall=new Uint32Array(N*N);
@@ -63,6 +49,7 @@ export class Preview{
   #version=-1;
   #spared=0;
   #id=0;
+  #ally=0;
   #box=[N,N,0,0];
   #boxKey='';
   #key='';
@@ -72,9 +59,10 @@ export class Preview{
   from=null;
   home=null;
   dist=0;
+  other=null; // The loose end of whoever my tail is tied to: [x,y,x,y,length].
 
   clear(){
-    this.active=false;this.count=0;this.path=null;this.from=null;this.home=null;this.dist=0;this.#key='';
+    this.active=false;this.count=0;this.path=null;this.from=null;this.home=null;this.dist=0;this.other=null;this.#key='';
   }
 
   has(cell){return this.active&&this.count>0&&cell>=0&&cell<N*N&&this.#mask[cell]===this.#filled;}
@@ -104,51 +92,62 @@ export class Preview{
     return this.#box=[l,t,r,b];
   }
 
-  update(island,me,trail,box){
+  // mate: whose tail mine is tied to, as {id,x,y,trail,box,ribbon}. Then it is about the loop of the two of us.
+  update(island,me,trail,box,mate=null){
     const px=me?.sx??me?.x,py=me?.sy??me?.y;
     if(!me||!trail||!trail.length||!island.land[me.id]||!Number.isFinite(px)||!Number.isFinite(py)){this.clear();return;}
-    const {owner}=island,id=me.id;
+    const {owner}=island,id=me.id,ally=mate?mate.id:id;
     box??=this.#ownedBox(owner,id,island.ver);
-    const home=nearestHome(owner,id,px,py,box);
+    const home=nearestHome(owner,ally,px,py,mate?mate.box:box),loose=mate&&nearestHome(owner,id,mate.x,mate.y,box);
     if(!home){this.clear();return;}
     this.from=[px,py];this.home=[home.x,home.y];this.dist=home.dist;
+    this.other=loose?[mate.x,mate.y,loose.x,loose.y,loose.dist]:null;
 
     let spared=0;
     for(const p of island.players.values())if(p.id!==id&&(p.flags&8))spared|=1<<(p.id-1);
     const gx=Math.max(0,Math.min(N-1,Math.floor(px))),gy=Math.max(0,Math.min(N-1,Math.floor(py)));
-    const key=id+':'+me.trip+':'+gx+','+gy+':'+home.gx+','+home.gy+':'+trail.length+':'+(me.points?.length||0)+':'+island.ver+':'+spared;
+    const key=id+':'+me.trip+':'+gx+','+gy+':'+home.gx+','+home.gy+':'+trail.length+':'+(me.points?.length||0)+':'+island.ver+':'+spared+(mate?':'+[ally,Math.floor(mate.x),Math.floor(mate.y),mate.trail.length]:'');
     if(key===this.#key&&this.active)return;
     this.#key=key;
 
     const gen=this.#bump(),wall=this.#wall,seen=this.#seen,mask=this.#mask,stack=this.#stack;
     let [l,t,r,d]=box;
+    if(mate?.box){const b=mate.box;l=Math.min(l,b[0]);t=Math.min(t,b[1]);r=Math.max(r,b[2]);d=Math.max(d,b[3]);}
     const wallCells=[];
     // New samples along a trail often cover exactly the same cells. Compare
     // unique cells against the previous wall before flooding or tracing again.
-    let same=this.active&&gen>1&&this.#id===id&&this.#version===island.ver&&this.#spared===spared;
+    let same=this.active&&gen>1&&this.#id===id&&this.#ally===ally&&this.#version===island.ver&&this.#spared===spared;
     const markWall=c=>{
-      if(owner[c]===id||wall[c]===gen)return;
+      if(owner[c]===id||owner[c]===ally||wall[c]===gen)return;
       if(wall[c]!==gen-1)same=false;
       wall[c]=gen;wallCells.push(c);
       const x=c%N,y=(c-x)/N;
       if(x<l)l=x;if(x>r)r=x;if(y<t)t=y;if(y>d)d=y;
     };
 
-    // Bridge small 1-2 tick sampling lag between trail[0] and the border where we exited.
-    const sx=Math.max(0,Math.min(N-1,Math.floor(trail[0][0]))),sy=Math.max(0,Math.min(N-1,Math.floor(trail[0][1])));
-    const touches=owner[sy*N+sx]===id||(sx>0&&owner[sy*N+sx-1]===id)||(sx+1<N&&owner[sy*N+sx+1]===id)||
-      (sy>0&&owner[(sy-1)*N+sx]===id)||(sy+1<N&&owner[(sy+1)*N+sx]===id);
-    if(!touches){
-      const start=nearestHome(owner,id,trail[0][0],trail[0][1],box);
-      if(start&&start.dist<=3.5)lineCells(start.gx+.5,start.gy+.5,trail[0][0],trail[0][1],markWall);
+    const strand=(id,trail,box)=>{
+      if(!trail.length)return;
+      // Bridge small 1-2 tick sampling lag between trail[0] and the border where we exited.
+      const sx=Math.max(0,Math.min(N-1,Math.floor(trail[0][0]))),sy=Math.max(0,Math.min(N-1,Math.floor(trail[0][1])));
+      const touches=owner[sy*N+sx]===id||(sx>0&&owner[sy*N+sx-1]===id)||(sx+1<N&&owner[sy*N+sx+1]===id)||
+        (sy>0&&owner[(sy-1)*N+sx]===id)||(sy+1<N&&owner[(sy+1)*N+sx]===id);
+      if(!touches){
+        const start=nearestHome(owner,id,trail[0][0],trail[0][1],box);
+        if(start&&start.dist<=3.5)lineCells(start.gx+.5,start.gy+.5,trail[0][0],trail[0][1],markWall);
+      }
+      for(let i=0;i<trail.length-1;i++)lineCells(trail[i][0],trail[i][1],trail[i+1][0],trail[i+1][1],markWall);
+    };
+    strand(id,trail,box);
+    if(mate){
+      strand(ally,mate.trail,mate.box);
+      lineCells(...mate.ribbon,markWall);
+      if(loose)lineCells(mate.x,mate.y,loose.gx+.5,loose.gy+.5,markWall);
     }
-
-    for(let i=0;i<trail.length-1;i++)lineCells(trail[i][0],trail[i][1],trail[i+1][0],trail[i+1][1],markWall);
     const last=trail[trail.length-1];
     lineCells(last[0],last[1],home.gx+.5,home.gy+.5,markWall);
 
     if(same&&wallCells.length===this.#walls)return;
-    this.#walls=wallCells.length;this.#version=island.ver;this.#id=id;this.#spared=spared;this.#filled=gen;
+    this.#walls=wallCells.length;this.#version=island.ver;this.#id=id;this.#ally=ally;this.#spared=spared;this.#filled=gen;
     if(!wallCells.length){this.active=true;this.count=0;this.path=null;return;}
 
     l=Math.max(0,l-1);t=Math.max(0,t-1);r=Math.min(N-1,r+1);d=Math.min(N-1,d+1);
@@ -160,13 +159,13 @@ export class Preview{
       while(top){
         const c=stack[--top],x=c%N,y=(c-x)/N;
         if(collect)collect(c);
-        if(x>l){const n=c-1;if(seen[n]!==gen&&wall[n]!==gen&&owner[n]!==id){seen[n]=gen;stack[top++]=n;}}
-        if(x<r){const n=c+1;if(seen[n]!==gen&&wall[n]!==gen&&owner[n]!==id){seen[n]=gen;stack[top++]=n;}}
-        if(y>t){const n=c-N;if(seen[n]!==gen&&wall[n]!==gen&&owner[n]!==id){seen[n]=gen;stack[top++]=n;}}
-        if(y<d){const n=c+N;if(seen[n]!==gen&&wall[n]!==gen&&owner[n]!==id){seen[n]=gen;stack[top++]=n;}}
+        if(x>l){const n=c-1;if(seen[n]!==gen&&wall[n]!==gen&&owner[n]!==id&&owner[n]!==ally){seen[n]=gen;stack[top++]=n;}}
+        if(x<r){const n=c+1;if(seen[n]!==gen&&wall[n]!==gen&&owner[n]!==id&&owner[n]!==ally){seen[n]=gen;stack[top++]=n;}}
+        if(y>t){const n=c-N;if(seen[n]!==gen&&wall[n]!==gen&&owner[n]!==id&&owner[n]!==ally){seen[n]=gen;stack[top++]=n;}}
+        if(y<d){const n=c+N;if(seen[n]!==gen&&wall[n]!==gen&&owner[n]!==id&&owner[n]!==ally){seen[n]=gen;stack[top++]=n;}}
       }
     };
-    const edge=c=>{if(seen[c]!==gen&&wall[c]!==gen&&owner[c]!==id)pour(c,null);};
+    const edge=c=>{if(seen[c]!==gen&&wall[c]!==gen&&owner[c]!==id&&owner[c]!==ally)pour(c,null);};
     for(let x=l;x<=r;x++){edge(t*N+x);edge(d*N+x);}
     for(let y=t;y<=d;y++){edge(y*N+l);edge(y*N+r);}
 
@@ -174,7 +173,7 @@ export class Preview{
     const take=c=>{
       if(!isle[c]||mask[c]===gen)return;
       const o=owner[c];
-      if(o===id||(o&&(spared&(1<<(o-1)))))return;
+      if(o===id||o===ally||(o&&(spared&(1<<(o-1)))))return;
       mask[c]=gen;count++;
       const x=c%N,y=(c-x)/N;
       if(x<pl)pl=x;if(x>pr)pr=x;if(y<pt)pt=y;if(y>pb)pb=y;
@@ -186,7 +185,7 @@ export class Preview{
         const x=cx+dx,y=cy+dy;
         if(x<l||x>r||y<t||y>d)continue;
         const o=y*N+x;
-        if(seen[o]!==gen&&wall[o]!==gen&&owner[o]!==id)pour(o,take);
+        if(seen[o]!==gen&&wall[o]!==gen&&owner[o]!==id&&owner[o]!==ally)pour(o,take);
       }
     }
 
@@ -213,8 +212,13 @@ export class Preview{
   }
 
   drawLine(c,ground,color,t,calm){
-    if(!this.active||!this.from||!this.home||this.dist<.8)return;
-    const [x0,y0]=this.from,[x1,y1]=this.home,dx=x1-x0,dy=y1-y0,d=this.dist;
+    if(this.active&&this.from&&this.home)this.#dots(c,ground,[...this.from,...this.home,this.dist],color,t,calm);
+  }
+  // The way of the other one to my land.
+  drawOther(c,ground,color,t,calm){if(this.active&&this.other)this.#dots(c,ground,this.other,color,t,calm);}
+  #dots(c,ground,[x0,y0,x1,y1,d],color,t,calm){
+    if(d<.8)return;
+    const dx=x1-x0,dy=y1-y0;
     const ux=dx/d,uy=dy/d,step=1.25,shift=calm?0:(t*2.4)%step;
     ground();
     // Anchor dot right where the shortest path touches your land.

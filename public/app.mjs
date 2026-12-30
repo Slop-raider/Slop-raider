@@ -1,4 +1,4 @@
-import {N,HZ,LAND,VOTE,KING,CRAB,RACCOON,BALL,COIN,SLIME,CHEST,GOLD,POWERS,at,turnTo} from './world.mjs';
+import {N,HZ,LAND,VOTE,KING,KNOT,CRAB,RACCOON,BALL,COIN,SLIME,CHEST,GOLD,POWERS,at,turnTo} from './world.mjs';
 import {Arena} from './arena.mjs';
 import {Island} from './link.mjs';
 import {View,TILT} from './view.mjs';
@@ -213,7 +213,7 @@ function finish(end){
   ui.record=end.top>ui.best;
   if(ui.record){ui.best=end.top;save(bestKey,ui.best);}
   Object.assign(ui,{mode:'over',end,endAt:ui.t,stick:null,hint:'',danger:0,nemesis:end.id||0,foeName:end.by,
-    cause:end.how==='mum'&&!end.by?causes.mum(''):(causes[end.how]||causes.cut)(end.by||'Somebody')});
+    cause:end.how==='mum'&&!end.by?causes.mum(''):(causes[end.how]||causes.cut)(end.by||(end.how==='knot'?'':'Somebody'))});
   if(end.crowned&&end.by)ui.cause+=' and stole your crown!';
   if(last)ui.look=[last.x,last.y];
   ui.eye=0;
@@ -305,14 +305,52 @@ function event(type,a,what){
       view.splash(what.x,what.y,COLORS[id].main,26,1.2);
       if(by===you&&you){
         const revenge=id===ui.nemesis&&what.name===ui.foeName;
-        view.say(what.x,what.y,how==='loop'?'SWALLOWED!':how==='mum'?'STOMPED!':how==='ball'?'FLATTENED!':'SPLAT!',YELLOW,1.5);
+        view.say(what.x,what.y,how==='loop'?'SWALLOWED!':how==='mum'?'STOMPED!':how==='ball'?'FLATTENED!':how==='knot'?'TWO FOR ONE!':'SPLAT!',YELLOW,1.5);
         if(island.crown===id)notify((revenge?'REVENGE! ':'')+'CROWN STOLEN! +'+KING.bounty+' BONUS COINS',YELLOW,3);
-        else notify(revenge?'REVENGE! '+what.name+' IS GONE. +25 COINS':how==='mum'?'MUM STOMPED '+what.name+'! +10 COINS':how==='ball'?'YOUR BALL FLATTENED '+what.name+'! +10 COINS':'YOU '+(how==='cut'?'SPLATTED ':'SWALLOWED ')+what.name+'! +10 COINS',YELLOW);
+        else notify(revenge?'REVENGE! '+what.name+' IS GONE. +25 COINS':how==='mum'?'MUM STOMPED '+what.name+'! +10 COINS':how==='ball'?'YOUR BALL FLATTENED '+what.name+'! +10 COINS':how==='knot'?'TWO FOR ONE! '+what.name+' WENT, TOO. +10 COINS':'YOU '+(how==='cut'?'SPLATTED ':'SWALLOWED ')+what.name+'! +10 COINS',YELLOW);
         if(revenge){ui.wallet+=25;keep();}
         view.shake=.8;play.splat();play.kill();buzz(60);
         dared('cut');if(how==='loop')dared('loop');
       }else play.splat(loud(what.x,what.y)*.6);
       if(id===ui.nemesis&&ui.mode==='play')ui.nemesis=0;
+      return;
+    }
+    // Two tails tied together, by me or by two others.
+    case 'knot':{
+      const [p,q,x,y]=a,mine=you&&(p===you||q===you),far=loud(x,y);
+      if(far||mine){view.splash(x,y,COLORS[p].light,8,.8);view.splash(x,y,COLORS[q].light,8,.8);view.say(x,y,'KNOT!',YELLOW,1.5);}
+      if(ui.mode!=='play')return;
+      play.knot(mine?1:.7*far);
+      if(mine){view.shake=Math.max(view.shake,.4);buzz([30,40,30]);notify('TIED TO '+name(p===you?q:p)+'! GO TO EACH OTHER\'S LAND',YELLOW,4);}
+      else if(far>.2)notify(name(p)+' AND '+name(q)+' TIED A KNOT. CUT IT!',PAPER,3);
+      return;
+    }
+    case 'untie':{
+      const [p,q,home]=a,mine=you&&(p===you||q===you);
+      if(what&&(mine||loud(what.x,what.y)))view.splash(what.x,what.y,PAPER,8,.6);
+      if(!mine||ui.mode!=='play')return;
+      play.loosen();
+      notify(home===you?'KNOT UNTIED. SAFE AT HOME':home?name(home)+' WENT HOME. THE KNOT IS UNDONE':'THE KNOT CAME LOOSE!',home===you?'#8bf071':PAPER,3);
+      return;
+    }
+    case 'unite':{
+      const [p,q,px,py,qx,qy]=a,mine=you&&(p===you||q===you),A=island.players.get(p),B=island.players.get(q);
+      if(!A||!B)return;
+      const party=(x,y,most)=>{view.fives.meet(x,y,[p,A.points],[q,B.points],most,mine?1:.6*loud(x,y));view.say(x,y-1.5,'HIGH FIVE!',YELLOW,1.2);};
+      if(mine){
+        // Off to the seam instead of diving into the land.
+        view.parade.birds=[];view.parade.trip=null;
+        if(p===you)party(px,py);else party(qx,qy);
+      }else{
+        if(loud(px,py))party(px,py,4);
+        if(loud(qx,qy)&&Math.hypot(px-qx,py-qy)>9)party(qx,qy,4);
+      }
+      if(ui.mode!=='play')return;
+      play.unite(mine?1:.6*Math.max(loud(px,py),loud(qx,qy)));
+      if(mine){
+        view.shake=Math.max(view.shake,.7);buzz([40,30,80]);
+        notify((p===you?'YOU':name(p))+' CLOSED IT FOR BOTH! +'+KNOT.worth+' COINS EACH',YELLOW,4);
+      }
       return;
     }
     case 'loot':{
@@ -903,7 +941,8 @@ function place(){
 let learnt=!!read(learntKey,false);
 function teach(me){
   if(learnt||ui.aim){ui.hint='';return;}
-  const out=me.flags&1;
+  const out=me.flags&1,pal=island.mate(me.id);
+  if(pal){ui.hint='YOU SHARE ONE LOOP! WALK TO '+pal.name+'\'S LAND';return;}
   if(ui.loops>=2){
     ui.hintEnd||=ui.t+6;
     ui.hint='CUT A RIVAL\'S TAIL TO SPLAT THEM. GUARD YOURS!';
@@ -914,10 +953,12 @@ function teach(me){
 }
 let alarmAt=0;
 function watchOut(me){
+  // In a knot the tail of the other one is as good as mine.
+  const pal=island.mate(me.id),tail=pal?[...me.points,...pal.points]:me.points;
   const close=p=>{
     if((p.sx-me.sx)**2+(p.sy-me.sy)**2>=1600)return false;
-    for(let i=0;i<me.points.length;i+=2){
-      const q=me.points[i];
+    for(let i=0;i<tail.length;i+=2){
+      const q=tail[i];
       if((p.sx-q[0])**2+(p.sy-q[1])**2<6.5**2)return true;
     }
     return false;
@@ -927,20 +968,20 @@ function watchOut(me){
     if(island.king&&!(island.king.dizzy>island.n)&&close(island.king))ui.danger=1;
     else if(island.mum&&island.mum.id!==me.id&&island.n<island.mum.atBeach){
       const m=island.mum,ux=Math.cos(m.dir),uy=Math.sin(m.dir),ahead=Math.hypot(m.ex-m.x0,m.ey-m.y0);
-      for(let i=0;i<me.points.length;i+=2){
-        const px=me.points[i][0]-m.x0,py=me.points[i][1]-m.y0,proj=px*ux+py*uy;
+      for(let i=0;i<tail.length;i+=2){
+        const px=tail[i][0]-m.x0,py=tail[i][1]-m.y0,proj=px*ux+py*uy;
         if(proj>-4&&proj<ahead+2&&Math.abs(px*-uy+py*ux)<5.2){ui.danger=1;break;}
       }
     }
     const b=island.ball,at=!ui.danger&&b?.to&&b.by&&b.by!==me.id&&island.bouncing(island.n);
     if(at){
       const far=Math.hypot(b.x1-b.x0,b.y1-b.y0)||1,ux=(b.x1-b.x0)/far,uy=(b.y1-b.y0)/far;
-      for(let i=0;i<me.points.length;i+=2){
-        const px=me.points[i][0]-at.x,py=me.points[i][1]-at.y,ahead=px*ux+py*uy;
+      for(let i=0;i<tail.length;i+=2){
+        const px=tail[i][0]-at.x,py=tail[i][1]-at.y,ahead=px*ux+py*uy;
         if(ahead>-1&&ahead<BALL.hop*1.5&&Math.abs(px*-uy+py*ux)<BALL.cut+1){ui.danger=1;break;}
       }
     }
-    if(!ui.danger)for(const p of island.players.values())if(p!==me&&close(p)){ui.danger=1;break;}
+    if(!ui.danger)for(const p of island.players.values())if(p!==me&&p!==pal&&close(p)){ui.danger=1;break;}
   }
   if(ui.danger&&ui.t>alarmAt){alarmAt=ui.t+.7;play.alarm();}
 }

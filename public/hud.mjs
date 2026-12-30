@@ -9,6 +9,7 @@ import {cannonIcon} from './cannon.mjs';
 import {artist,easel,mouseIcon,paw,thread} from './artist.mjs';
 import {raccoonIcon} from './raccoon.mjs';
 import {ballIcon} from './ball.mjs';
+import {bow} from './knot.mjs';
 import {SKY,nightMood,skyIcon} from './night.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
@@ -20,7 +21,7 @@ export const PRIZE=80;
 function ventIcon(c,scale,rise=1){
   stamp(c,'vent'+rise,scale,-1.6,-1.8,3.2,2.4,g=>volcano(g,{rise}));
 }
-export const causes={cut:n=>n+' cut your tail',loop:n=>n+' looped you whole',ball:n=>n+'\'s beach ball rolled over your tail',land:n=>n+' took all your land',king:()=>'The Slop King stepped on your tail',mum:n=>n?n+'\'s giant duck stomped your tail':'A giant duck stomped your tail',left:()=>'You left the island',away:()=>'You fell asleep'};
+export const causes={cut:n=>n+' cut your tail',loop:n=>n+' looped you whole',ball:n=>n+'\'s beach ball rolled over your tail',land:n=>n+' took all your land',king:()=>'The Slop King stepped on your tail',mum:n=>n?n+'\'s giant duck stomped your tail':'A giant duck stomped your tail',left:()=>'You left the island',knot:n=>n?n+' cut your partner\'s tail':'Your partner\'s tail was cut',away:()=>'You fell asleep'};
 
 export class Hud{
   buttons=[];faces=new Map();board=new Plate();chart=new Plate();charted='';chartAt=0;
@@ -81,12 +82,53 @@ export class Hud{
       c.globalAlpha=1;
     }
   }
-  // Two loops on a miniature beach. The second one appears on the easel as it grows.
-  lesson(x,y,w,h){
-    const {c,ui}=this,s=Math.min(w/340,h/150),scale=s*ui.r;
-    const t=ui.t%8,second=t>=3.3,done=t>=6.5,color=COLORS[ui.color];
+  // Two strangers on the same postcard. They meet, tie a bow, and the first one home closes it for both.
+  together(x,y,w,h){
+    const {c,ui}=this,s=Math.min(w/340,h/150),scale=s*ui.r,{calm}=ui.view;
+    const t=ui.t%8,A=COLORS[ui.color],b=ui.color%6+1,B=COLORS[b],met=t>=2.6,done=t>=6.2;
     c.save();c.translate(x+w/2-170*s,y+h/2-75*s);c.scale(s,s);
-    stamp(c,'postcard',scale,-6,-6,352,164,g=>{
+    this.postcard(scale);
+    const land=(x,y,r,d,color)=>{
+      disc(c,x,y+4,r,d,color.dark);disc(c,x,y,r,d,color.main);disc(c,x-r*.44,y-d*.32,r*.15,d*.13,color.light);
+    };
+    // Along the top to the middle, down side by side, and along the bottom to the land of the other one.
+    const arc=(from,to)=>Array.from({length:25},(_,i)=>{const a=from+(to-from)*i/24;return [170+112*Math.cos(a),88-31*Math.sin(a)];});
+    const down=x=>Array.from({length:14},(_,i)=>[x,57+i*4.6]);
+    const out=[arc(Math.PI,Math.PI/2),arc(0,Math.PI/2)],back=[[...down(163),...arc(Math.PI*1.5,Math.PI*2)],[...down(177),...arc(Math.PI*1.5,Math.PI)]];
+    if(done)for(const [dy,shade] of [[4,'dark'],[0,'main']])for(let i=0;i<4;i++){
+      // What is nearer to your own stretch of tail: the top on your side, the bottom on the other.
+      c.fillStyle=(i%2?B:A)[shade];c.beginPath();c.moveTo(170,88+dy);c.ellipse(170,88+dy,116,36,0,Math.PI*(1+i/2),Math.PI*(1.5+i/2));c.closePath();c.fill();
+    }
+    land(52,88,25,18,A);land(288,88,25,18,B);
+    const u=Math.min(1,t/2.6),v=Math.max(0,Math.min(1,(t-3)/3.2)),heads=[];
+    [A,B].forEach((color,i)=>{
+      const line=out[i].slice(0,Math.max(2,Math.ceil(u*25))),more=v?back[i].slice(0,Math.ceil(v*(i?33:39))):[];
+      heads.push(more.at(-1)||line.at(-1));
+      if(done)return;
+      for(const [col,dy] of [[color.dark,3],[color.main,0]]){
+        c.strokeStyle=col;c.lineWidth=9;
+        for(const part of [line,more])if(part.length>1){c.beginPath();for(const [X,Y] of part)c.lineTo(X,Y+dy);c.stroke();}
+      }
+    });
+    if(met&&!done){c.save();c.translate(170,55);const p=calm?1:1+.35*Math.exp(-(t-2.6)*4)*Math.cos((t-2.6)*20);c.scale(15*p,15);bow(c,ui.color,b,15*scale);c.restore();}
+    if(done)for(let i=0;i<3;i++)for(const f of [-1,1]){
+      const clap=calm?0:Math.max(0,Math.sin((t-6.2)*9));
+      this.chickOn(170+f*(11-clap*2),72+i*17-clap*4,18,{face:-f,cheer:true,step:0},18*scale);
+    }
+    [[A,ui.hat],[B,3]].forEach(([color,hat],i)=>{
+      const [X,Y]=heads[i],f=i?-1:1;
+      // Nose to nose, not on top of each other.
+      const gap=met?9*(1-Math.min(1,Math.max(0,v*39-12)/6)):Math.max(0,u-.8)*45;
+      c.save();c.translate(X-f*gap,Y+4);c.scale(15,15);
+      blob(c,{t,scale:15*scale,color,dir:f>0?.3:2.8,hat,mood:done?'yum':'brave'});c.restore();
+    });
+    c.restore();
+    text(c,done?'ONE LOOP, HALF EACH!':met?'2. REACH EACH OTHER\'S LAND':'1. BOTH OUT? MEET NOSE TO NOSE',x+w/2,y+h/2+63*s,15*s,YELLOW,'center',0,320*s);
+  }
+  chickOn(x,y,size,pose,scale){const {c}=this;c.save();c.translate(x,y);waddle(c,{size,...pose},scale);c.restore();}
+  // The empty beach both lessons are drawn on.
+  postcard(scale){
+    stamp(this.c,'postcard',scale,-6,-6,352,164,g=>{
       slab(g,-4,-4,348,159,20,INK);
       slab(g,0,0,340,150,16,'#ffe6ad');g.clip();
       g.fillStyle='#ffbc93';g.fillRect(0,0,340,50);
@@ -104,6 +146,13 @@ export class Hud{
       }
       g.fillStyle=INK;g.fillRect(0,125,340,26);
     });
+  }
+  // Two loops on a miniature beach. The second one appears on the easel as it grows.
+  lesson(x,y,w,h){
+    const {c,ui}=this,s=Math.min(w/340,h/150),scale=s*ui.r;
+    const t=ui.t%8,second=t>=3.3,done=t>=6.5,color=COLORS[ui.color];
+    c.save();c.translate(x+w/2-170*s,y+h/2-75*s);c.scale(s,s);
+    this.postcard(scale);
     const land=(x,y,r,d)=>{
       disc(c,x,y+4,r,d,color.dark);disc(c,x,y,r,d,color.main);
       disc(c,x-r*.44,y-d*.32,r*.15,d*.13,color.light);
@@ -155,10 +204,12 @@ export class Hud{
       this.chick(mx-face*158*s,y+(42-Math.abs(step)*4)*s,54*s,{face,step,bucket:face===-1,open:step>.8});
     }
     text(c,'RAIDER',mx,y+104*s-bob,70*s,YELLOW,'center',18*s);
-    text(c,'PAINT A SECOND HOME!',mx,y+160*s,18*s,PAPER,'center',6*s,360*s);
+    // The two lessons take turns.
+    const pair=ui.t%16<8;
+    text(c,pair?'TIE TAILS WITH A STRANGER!':'PAINT A SECOND HOME!',mx,y+160*s,18*s,PAPER,'center',6*s,360*s);
     y+=186*s;
-    if(side){this.lesson(mx-170*s,y,340*s,Math.min(150*s,h-y-14));y=h/2-150*s;}
-    else{this.lesson(m-170*s,y,340*s,150*s);y+=172*s;}
+    if(side){this[pair?'together':'lesson'](mx-170*s,y,340*s,Math.min(150*s,h-y-14));y=h/2-150*s;}
+    else{this[pair?'together':'lesson'](m-170*s,y,340*s,150*s);y+=172*s;}
     const bx=side?w*.73:m,wide=300*s;
     const busy=ui.mode==='join';
     this.button('start',busy?'JOINING...':'PLAY',bx-wide/2,y,wide,76*s,{color:'#2fc45c',size:40*s,off:busy});
@@ -242,6 +293,16 @@ export class Hud{
       c.save();c.translate(22,5);c.scale(12,12);ghost(c,{color:boo.by,boo:true},12*ui.r*badgeS);c.restore();
       text(c,me.flags&1?'SAFE OUT HERE':'LEAVE HOME!',43,0,16,me.flags&1?'#8bf071':'#ff9db1','left',0,112);
       text(c,left+'s',193,0,16,PAPER,'right',0);
+      c.restore();
+    }
+    // Tied to somebody. Whoever gets to the land of the other one first wins it for both.
+    const pal=me&&island.mate(me.id);
+    if(pal){
+      const y=badgeY();
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
+      slab(c,0,-17,205,34,13,INK);
+      c.save();c.translate(23,1);c.scale(13,13);bow(c,me.id,pal.id,13*ui.r*badgeS);c.restore();
+      text(c,'TO THEIR LAND!',44,0,16,COLORS[pal.id].light,'left',0,152);
       c.restore();
     }
     // Wearing a crab house as one-hit armor!
@@ -434,6 +495,11 @@ export class Hud{
         c.globalAlpha=1;
       }
     }
+    // Every knot is a loop in the making: worth a detour for the others.
+    for(const [id,q] of island.ties)if(id===q.a){
+      const s=small?6:8.5;
+      c.save();c.translate(x0+(q.x-MID)*k,y0+(q.y-MID)*k*.86);c.scale(s,s);bow(c,q.a,q.b,s*ui.r);c.restore();
+    }
     if(me)dot(me.sx,me.sy,small?3:4,'#ffffff');
     const target=wearer||island.king;
     if(target){
@@ -468,7 +534,7 @@ export class Hud{
       const left=Math.max(1,Math.ceil((shot.fireAt-island.n)/HZ));
       text(c,(ui.aim.own?'AIM! ':'STEER TO AIM! ')+left,w/2,h-(small?112:70),small?24:30,YELLOW,'center',7,w-40,1+(ui.view.calm?0:.05*Math.sin(ui.t*14)));
     }
-    if(ui.danger>0)text(c,'GO HOME!',w/2,h/2-(small?92:116),small?24:32,'#ff6f93','center',8,0,1+.06*Math.sin(ui.t*20));
+    if(ui.danger>0)text(c,pal?'HURRY!':'GO HOME!',w/2,h/2-(small?92:116),small?24:32,'#ff6f93','center',8,0,1+.06*Math.sin(ui.t*20));
     if(ui.hint){
       const y=h*(small?.76:.8),size=small?16:21;
       const across=Math.min(w-24,wide(ui.hint,size)+44);

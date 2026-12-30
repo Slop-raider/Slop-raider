@@ -157,6 +157,11 @@ export const play={
   header(far=1){if(far<.05)return;crunch(520,.09,.42*far);tone(150,620,.17,0,'triangle',.3*far);tone(310,1240,.2,.03,'sine',.13*far);},
   bop(i=0,far=1,beach=false){if(far<.05)return;const hz=note(i%8);tone(hz*.5,hz,.13,0,'sine',.22*far);crunch(420,.07,.2*far);if(beach)tone(hz*2,hz*3,.14,.05,'triangle',.08*far);},
   ballPop(far=1){if(far<.05)return;crunch(2600,.12,.8*far);crunch(700,.3,.55*far,.01);tone(420,40,.24,0,'square',.13*far);for(let i=0;i<5;i++)tone(note(i*2+5),note(i*2+5),.16,.14+i*.05,'triangle',.07*far);},
+  // Two tails: a squeaky pull and a twang, the bow slipping loose, wings that clap, and one loop for two.
+  knot(far=1){if(far<.05)return;tone(300,740,.13,0,'triangle',.17*far);tone(440,1080,.13,.09,'triangle',.15*far);tone(1319,1319,.22,.22,'sine',.12*far);tone(1568,1568,.26,.29,'sine',.1*far);},
+  loosen(far=1){if(far<.05)return;tone(700,330,.2,0,'triangle',.13*far);crunch(2200,.09,.1*far,.12);},
+  five(far=1,n=1){if(far<.05)return;crunch(2300,.06,.42*far);crunch(1300,.05,.26*far,.015);tone(note(6+n*2),note(6+n*2),.13,.01,'triangle',.08*far);if(n===3)quack(690,.08,.1*far);},
+  unite(far=1){if(far<.05)return;[0,2,4,5,7].forEach((n,i)=>{tone(note(n+3),note(n+3),.32,i*.07,'triangle',.09*far);tone(note(n+5),note(n+5),.32,i*.07+.03,'sine',.07*far);});},
   // Night cycle: warm sunset chime, cozy owl hoot, joyful rooster crow, fireflies, fireworks and lantern puffs.
   sunset(){chord([587,523,440,392],.11,.36,'sine',.07);},
   owl(){

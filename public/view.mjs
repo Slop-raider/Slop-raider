@@ -10,6 +10,7 @@ import {artist,easel,paw,thread} from './artist.mjs';
 import {raccoon} from './raccoon.mjs';
 import {beachBall,ballPose,ballPath,blownAway,CONFETTI} from './ball.mjs';
 import {Preview} from './preview.mjs';
+import {Fives,arrows,bow,knotted,ribbon} from './knot.mjs';
 import {cannon,flyer,aimArc,loft,Volley} from './cannon.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,disc,poly,slab,outline,blob,thing,coronet,star,text,setGlass,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
 import {play} from './sound.mjs';
@@ -69,12 +70,13 @@ export class View{
   preview=new Preview();
   ground=new Ground();
   volley=new Volley();
+  fives=new Fives();
   base=20;zoom=1; // k is these two together. The zoom is only for shots from the cannon.
   // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
   dust=1;seen=0;era=0;
   lands=new Map();bits=[];words=[];flashes=[];lava=[];fireworks=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];strays=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
-  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.fireworks=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.strays=[];this.volley=new Volley();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.fireworks=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.strays=[];this.volley=new Volley();this.fives=new Fives();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
   launchFireworks(id,x0,y0,list,n){
     const color=COLORS[id]||COLORS[1];
     for(let i=0;i<list.length;i+=4){
@@ -285,11 +287,15 @@ export class View{
       thread(c,painter.sx,painter.sy,canvasSpot.x,canvasSpot.y,1.3,paintColor.light,this.calm?0:t*3%1);
     }
     const me=island.players.get(island.you),trail=me&&island.tail(me),mineColor=me&&COLORS[me.id];
-    if(ui.mode==='play'&&me&&trail)this.preview.update(island,me,trail,this.lands.get(me.id)?.box);
+    // Tied to somebody, it is about the loop of the two of us.
+    const knot=ui.mode==='play'&&me&&trail&&island.ties.get(me.id),pal=knot&&island.mate(me.id),end=pal&&island.tail(pal);
+    const mate=end&&{id:pal.id,x:pal.sx,y:pal.sy,trail:end,box:this.lands.get(pal.id)?.box,ribbon:[knot.ax,knot.ay,knot.bx,knot.by]};
+    if(ui.mode==='play'&&me&&trail)this.preview.update(island,me,trail,this.lands.get(me.id)?.box,mate?.box?mate:null);
     else this.preview.clear();
     if(mineColor){
       this.preview.drawArea(c,ground,mineColor,t,this.calm);
       this.preview.drawLine(c,ground,mineColor,t,this.calm);
+      if(mate)this.preview.drawOther(c,ground,COLORS[pal.id],t,this.calm);
       // Small ring under the feet of rivals, the Slop King, volcano or lost duckling currently inside your loop.
       if(this.preview.active&&this.preview.count){
         ground();
@@ -391,6 +397,9 @@ export class View{
     this.parade.setNight(dark>=.7,t);
     this.parade.follow(this.volley.busy?null:trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*this.base),mp);
     this.parade.draw(c,stand,t,this.calm,fine,ballAt);
+    this.fives.draw(c,stand,seen,t,dt,fine,this.calm,(birds,t)=>this.parade.plunge(birds,t));
+    const ties=new Set(island.ties.values());
+    for(const k of ties)if(seen(k.x,k.y,3))ribbon(c,k,ground);
     // Tails. At night, every tail glows so you can see what to bite and what to avoid.
     for(const p of island.players.values()){
       const list=p===me?trail:island.tail(p);
@@ -404,6 +413,7 @@ export class View{
       ground(0,-.1);c.strokeStyle=hot?'#ffffff':color.main;c.lineWidth=1.05;c.stroke(path);
       ground(-.04,-.32);c.strokeStyle=hot?'#ff4f79':color.light;c.lineWidth=.24+.12*dark;c.stroke(path);
     }
+    if(mate&&this.preview.home){ground(0,-.1);arrows(c,me.sx,me.sy,this.preview.home,COLORS[pal.id].main,t,this.calm);}
     // Where somebody is going to come down, and their shadow on the way there.
     const pilot=shot&&island.players.get(shot.id),flying=pilot?.aloft;
     if(flying&&flying.phase!=='gulp'&&now>=shot.aimAt){
@@ -418,6 +428,7 @@ export class View{
       const u=Math.min(1,Math.max(0,(island.n-i.at)/9)),live=i.kind===SLIME||i.kind===GOLD;
       up.push({y:i.fy+(i.y-i.fy)*u,x:i.fx+(i.x-i.fx)*u,i,u,z:live?Math.sin(u*Math.PI)*.9:0});
     }
+    for(const k of ties)if(seen(k.x,k.y,3))up.push({x:k.x,y:k.y,bow:k});
     const {king}=island;
     if(king&&seen(king.sx,king.sy,6))up.push({x:king.sx,y:king.sy,king});
     const hill=island.volcano;
@@ -527,6 +538,12 @@ export class View{
         const s=sizeOf(o.i),born=o.i.kind===0||o.i.kind===2?Math.min(1,.2+o.u*1.1):1;
         stand(o.x,o.y,s*born,o.z+(o.i.kind===0?Math.sin(t*3+o.i.id)*.08+.1:.1));
         thing(c,o.i.kind,t+o.i.id,fine*s,nightCaps);
+      }else if(o.bow){
+        const {bow:k}=o;
+        k.born??=t-(k.at<0?9:0);
+        ground();c.globalAlpha=.24;disc(c,o.x,o.y+.15,1.2,.6,INK);c.globalAlpha=1;
+        stand(o.x,o.y,1,.75);
+        knotted(c,k,t,t-k.born,fine,this.calm);
       }else if(o.hill){
         // First only smoke and a trembling heap, then all of it.
         const wait=hill.up-now,out=Math.min(1,Math.max(0,-wait/12)),late=Math.max(0,1-(hill.until-now)/240);
@@ -961,9 +978,15 @@ export class View{
     for(const o of up)if(o.ghost&&(t*.45+o.ghost.id*.37)%1<.6)this.bubble('hmpf',o.x,o.y,o.ghost.hat?4.8:3.6,50);
       else if(o.haunt?.there&&(t*.9+o.haunt.id*.37)%1<.6)this.bubble('boo!',o.x,o.y,o.haunt.hat?5.4:4.1,48);
     const size=Math.round(Math.max(10,Math.min(15,this.base*.62))*2)/2;
+    const loose=ui.mode==='play'&&me&&trail&&trail.length>8&&!me.aloft&&!island.ties.has(me.id);
     for(const o of up)if(o.p&&o.p.id!==island.you&&!o.hidden){
       const [x,y]=this.put(o.x,o.y,-1.35);
       text(c,o.p.name,x,y,size,o.p.id===ui.nemesis?'#ff9db1':PAPER,'center',3.5,0,Math.max(.72,this.zoom));
+      // Both of us are out and free: a bow over their head says that we could. They see one over mine.
+      if(loose&&o.p.flags&1&&o.p.points.length>4&&!o.p.aloft&&!island.ties.has(o.p.id)&&Math.hypot(o.x-me.sx,o.y-me.sy)<22){
+        const [bx,by]=this.put(o.x,o.y,(o.p.hat||(o.p.flags>>4)&3?4.4:3.3)+(this.calm?0:Math.sin(t*6)*.16)),s=Math.max(9,this.base*.55);
+        c.save();c.translate(bx,by);c.scale(s,s);bow(c,0,0,s*ratio);c.restore();
+      }
     }
     if(flying?.phase==='air'&&pilot.id!==island.you){
       const [x,y]=this.put(pilot.sx,pilot.sy,loft(flying.u,Math.hypot(shot.tx-gun.x,shot.ty-gun.y))-2);
