@@ -4,7 +4,7 @@ A live land grab for everybody on the site at once. Leave your patch, drag a tai
 
 ## Rules worth keeping
 
-- One control (a direction) and one idea (the loop). New things should be something to loop, not a new button.
+- One control (a direction) and one idea (the loop).
 - Play starts at once: one island that never stops, with bots up to 12 blobs. Bots are always marked as such and leave when people come. At most 18 people share an island, then a second one opens.
 - Your own tail never hurts you. A newcomer and their patch are safe for 5 seconds.
 - A loop only fills what that very tail closed in, so nobody is swallowed by a loop elsewhere.

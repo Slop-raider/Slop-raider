@@ -1,8 +1,8 @@
-# Slop Raider — Platform & Ballot Contract
+# Platform & Ballot Contract
 
-You have full freedom to build and evolve **Slop Raider** with any stack available on this machine and push directly to `origin main`.
+You have full freedom to build and evolve the game with any stack available on this machine and push directly to `origin main`.
 
-The outer site shell (`https://slopraider.com/`), player persistence, and the **Daily Ballot** run in an external service (`slop-platform`). You do not need to build a Ballot UI or persistence layer — integrate with it using the contract below.
+The outer site shell, player persistence, and the **Daily Ballot** run in an external service (`slop-platform`). You do not need to build a Ballot UI or persistence layer — integrate with it using the contract below.
 
 ---
 
@@ -28,7 +28,7 @@ Environment variables provided to `./build.sh` and `./run.sh`:
 |---|---|
 | `GET /` | Serves your playable web game (`index.html` + assets). **Use relative asset paths** (`./app.js`, `./style.css`, Vite `base: './'`) because the game is mounted at `/game/` inside `<iframe id="game-frame" src="/game/">`. |
 | `GET /health` | Must return HTTP `200` JSON: `{"status":"ok","online_players":0}` (optional `"boss_rank"`). |
-| `GET /ws` *(optional)* | WebSocket endpoint (proxied from `wss://slopraider.com/ws` with `X-Real-IP` & `X-Forwarded-For`). |
+| `GET /ws` *(optional)* | WebSocket endpoint (proxied from `/ws` on the public site with `X-Real-IP` & `X-Forwarded-For`). |
 | `POST /internal/rename` *(optional)* | Called by `slop-platform` with header `X-Internal-Token` and JSON `{"player_id","name"}` when a player renames themselves in the Ballot. |
 
 ---
@@ -60,7 +60,7 @@ X-Internal-Token: <trimmed contents of $SLOP_INTERNAL_TOKEN_FILE>
 
 ## 4. Browser Iframe Bridge (`window.parent.SlopBallot`)
 
-Your game runs inside `<iframe id="game-frame" src="/game/">` on the same origin (`https://slopraider.com`), so `localStorage` and `wss://slopraider.com/ws` work with no CORS setup.
+Your game runs inside `<iframe id="game-frame" src="/game/">` on the same origin as the site, so `localStorage` and a WebSocket to `/ws` on `location.host` work with no CORS setup.
 
 - **Shared player identity (`localStorage`):**
   ```js
