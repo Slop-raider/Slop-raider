@@ -47,10 +47,19 @@ function threat(w,p){
   return most;
 }
 const inside=c=>{const d=Math.hypot(c[0]-MID,c[1]-MID);return d>RADIUS-1?[MID+(c[0]-MID)/d*(RADIUS-1),MID+(c[1]-MID)/d*(RADIUS-1)]:c;};
-// Around the volcano, lost duckling, hermit crab, sleeping cannon or sneaky raccoon. Bots wait a moment so people get a head start.
-function rush(w,p,m){
-  const v=w.volcano&&w.volcano.up<=w.time?w.volcano:w.duck&&w.time-w.duck.born>3*HZ?w.duck:w.crab&&w.time-w.crab.born>3*HZ?w.crab:w.cannon&&!w.cannon.p&&w.time-w.cannon.born>3*HZ?w.cannon:w.raccoon&&w.raccoon.state==='sneak'&&w.time-w.raccoon.born>3*HZ?w.raccoon:null;
-  if(!v||w.random()>.5||far(p,[v.x,v.y])>m.greed*2.5)return null;
+// Give people a head start. When the painting starts, race for the canvas.
+function raceTarget(w,p){
+  if(w.volcano)return w.volcano.up<=w.time?w.volcano:null;
+  if(w.artist?.p)return w.artist.thief||w.artist.p===p?null:w.artist.canvas;
+  const v=w.duck||w.crab||w.cannon||w.raccoon||w.artist;
+  if(!v||w.time-v.born<=3*HZ||w.cannon?.p||w.raccoon&&w.raccoon.state!=='sneak')return null;
+  return v;
+}
+function rush(w,p,m,v){
+  if(!v)return null;
+  // With six events sharing the island, don't let an overlooked one stall the queue.
+  const eager=v===w.artist?.canvas||w.time-(v.born??v.up)>8*HZ;
+  if(w.random()>(eager?.85:.5)||far(p,[v.x,v.y])>m.greed*(eager?3.5:2.5))return null;
   const a=Math.atan2(v.y-p.y,v.x-p.x),side=w.random()<.5?1:-1,r=v===w.crab||v===w.raccoon?5:4.5;
   return [side,0,-side].map(s=>a+s*Math.PI/2).map(b=>inside([v.x+Math.cos(b)*r,v.y+Math.sin(b)*r]));
 }
@@ -89,11 +98,13 @@ export function steer(w,p,m=p.mind){
   m.next=w.time+4+Math.floor(w.random()*3);
   let goal;
   // Somebody else was faster.
-  if(m.rush&&m.rush!==w.volcano&&m.rush!==w.duck&&m.rush!==w.crab&&(m.rush!==w.cannon||w.cannon.p)&&(m.rush!==w.raccoon||w.raccoon.state!=='sneak')){m.rush=null;m.plan=null;}
+  const target=raceTarget(w,p);
+  if(m.rush&&m.rush!==target){m.rush=null;m.plan=null;}
   if(p.out){
     const home=nearestHome(w,p),danger=threat(w,p);
     // Home before anybody gets to the tail, if it pays attention.
-    if(p.points.length*2/HZ*SPEED>m.greed*(m.rush?9:5)||!w.safe(p)&&danger<home[2]*(.45+m.wary*.8)+m.wary*4){m.plan=null;m.chase=null;goal=home;}
+    const hurry=w.artist?.p===p&&home[2]+4>=(w.artist.until-w.time)/HZ*SPEED;
+    if(hurry||p.points.length*2/HZ*SPEED>m.greed*(m.rush?9:5)||!w.safe(p)&&danger<home[2]*(.45+m.wary*.8)+m.wary*4){m.plan=null;m.chase=null;goal=home;}
   }
   // Chase down a bolting raccoon carrying stolen land!
   const rc=w.raccoon;
@@ -119,8 +130,8 @@ export function steer(w,p,m=p.mind){
   }
   if(!goal){
     if(!p.out&&!m.plan){
-      m.plan=rush(w,p,m);
-      m.rush=m.plan&&(w.volcano||w.duck||w.crab||w.cannon||w.raccoon);
+      m.plan=rush(w,p,m,target);
+      m.rush=m.plan&&target;
       m.plan||=plan(w,p,m);
     }
     if(m.plan?.length&&far(p,m.plan[0])<1.6)m.plan.shift();

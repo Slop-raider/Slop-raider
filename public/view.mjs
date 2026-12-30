@@ -1,10 +1,11 @@
 // The island and everybody on it.
-import {N,MID,RADIUS,KING,CRAB,CANNON,RACCOON,GOLD,SLIME} from './world.mjs';
+import {N,MID,RADIUS,HZ,ARTIST,KING,CRAB,CANNON,RACCOON,GOLD,SLIME} from './world.mjs';
 import {Ground,TILT,THICK,shore} from './ground.mjs';
 import {turn} from './stamp.mjs';
 import {Parade,waddle,giantMum,webbedFoot,mumState} from './ducks.mjs';
 import {ghost,drift} from './ghosts.mjs';
 import {HOUSE_COLORS,house,hermitCrab,houseWearer,nakedCrab} from './crab.mjs';
+import {artist,easel,paw,thread} from './artist.mjs';
 import {raccoon} from './raccoon.mjs';
 import {Preview} from './preview.mjs';
 import {cannon,flyer,aimArc,loft,Volley} from './cannon.mjs';
@@ -242,6 +243,20 @@ export class View{
     // Where the server is by now, in ticks, but smooth.
     const now=island.show+3,mp=mumState(island.mum,now);
     // Keep every tail (including its danger flash) visible over the parade.
+    const art=island.artist,painter=island.players.get(art?.by),canvasSpot=art?.canvas;
+    const target=canvasSpot||art,paintColor=COLORS[art?.thief||art?.by];
+    const signed=island.signature;
+    if(signed&&seen(signed.x,signed.y,3)){
+      const age=Math.max(0,ARTIST.signature-(signed.until-now));
+      stand(signed.x,signed.y,1,THICK);
+      c.globalAlpha=clamp01((signed.until-now)/18);
+      paw(c,0,0,.87+(this.calm?0:1.6*(1-clamp01(age/13))**2));
+      c.globalAlpha=1;
+    }
+    if(painter&&canvasSpot){
+      ground(0,-lift);
+      thread(c,painter.sx,painter.sy,canvasSpot.x,canvasSpot.y,1.3,paintColor.light,this.calm?0:t*3%1);
+    }
     const me=island.players.get(island.you),trail=me&&island.tail(me),mineColor=me&&COLORS[me.id];
     if(ui.mode==='play'&&me&&trail)this.preview.update(island,me,trail,this.lands.get(me.id)?.box);
     else this.preview.clear();
@@ -257,6 +272,7 @@ export class View{
         const cr=island.crab;
         const rc=island.raccoon;
         for(const g of island.ghosts.values())if(this.preview.catches(g.x,g.y))this.preview.drawRing(c,g.x,g.y,mineColor,t,this.calm,false);
+        if(target&&painter!==me&&!art.thief&&this.preview.catches(target.x,target.y))this.preview.drawRing(c,target.x,target.y,mineColor,t,this.calm,true);
         if(v&&this.preview.catches(v.x,v.y))this.preview.drawRing(c,v.x,v.y,mineColor,t,this.calm,true);
         if(d&&this.preview.catches(d.x,d.y))this.preview.drawRing(c,d.x,d.y,mineColor,t,this.calm,true);
         if(gun&&!shot&&this.preview.catches(gun.x,gun.y))this.preview.drawRing(c,gun.x,gun.y,mineColor,t,this.calm,true);
@@ -378,6 +394,8 @@ export class View{
     this.naps=this.naps.filter(o=>o.t<1);
     const cr=island.crab;
     if(cr&&seen(cr.sx,cr.sy,6))up.push({x:cr.sx,y:cr.sy,crab:cr});
+    if(art&&seen(art.x,art.y,6))up.push({x:art.x,y:art.y,artist:true});
+    if(canvasSpot&&seen(canvasSpot.x,canvasSpot.y,5))up.push({...canvasSpot,easel:true});
     if(rc&&seen(rc.sx,rc.sy,6))up.push({x:rc.sx,y:rc.sy,raccoon:rc});
     for(const r of this.raccoonRun){
       r.t+=dt;
@@ -519,6 +537,17 @@ export class View{
         c.globalAlpha=.24;disc(c,o.x,o.y+.28,1.35,1.05,INK);c.globalAlpha=1;
         stand(o.x,o.y,1.25,.08);
         hermitCrab(c,{kind:cr.kind,dir:cr.sd,t,peek:cr.peek,scale:fine*1.25,calm:this.calm});
+      }else if(o.artist||o.easel){
+        ground();
+        if(o.easel?!art.thief:!art.by)ring(c,o.x,o.y,o.easel?2.5:3.3,this.calm?0:-t*.65);
+        c.globalAlpha=.22;disc(c,o.x,o.y+.18,o.easel?1.8:2.55,1,INK);c.globalAlpha=1;
+        if(o.easel){
+          stand(o.x,o.y,.062,.1);
+          easel(c,fine*.062,art.line,art.thief||art.by);
+        }else{
+          stand(o.x-.65,o.y,.04,.12);
+          artist(c,fine*.04,this.calm?0:t,art.by,this.calm?1:Math.max(0,(ARTIST.paint-art.until+now)/HZ));
+        }
       }else if(o.raccoon){
         const r=o.raccoon,face=Math.cos(r.sd)<0?-1:1;
         const pose=r.state===0?(r.glance?'glance':'sneak'):r.state===1?(r.bandit?'shrug':'salute'):r.state===2?'sprint':'bolt';
@@ -732,6 +761,11 @@ export class View{
     }
     // Names, "peep!" bubble, and words that float up.
     c.setTransform(ratio,0,0,ratio,ox*ratio,oy*ratio);
+    if(art&&!art.by&&seen(art.x,art.y,5))this.bubble('Loop me!',art.x,art.y,3.8+20/k,80);
+    if(canvasSpot&&seen(canvasSpot.x,canvasSpot.y,5)){
+      const label=art.thief?'Stolen!':art.by===island.you?'Your canvas':'Loop to steal!';
+      this.bubble(label,canvasSpot.x,canvasSpot.y,3.7+20/k,art.thief?68:112);
+    }
     if(lost&&seen(lost.x,lost.y,4)){
       const bob=this.calm?0:Math.sin(t*4)*.2;
       this.bubble('peep!',lost.x,lost.y,2.45+bob,52);

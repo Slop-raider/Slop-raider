@@ -11,7 +11,7 @@ import {open} from '../tools/page.mjs';
 const dice=seed=>()=>{seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};
 function empty(seed=1){
   const news=[],w=new World({random:dice(seed),emit:(...e)=>news.push(e)});
-  w.items.clear();w.kingAt=w.volcanoAt=w.duckAt=w.crabAt=w.cannonAt=Infinity;w.stock=()=>{};
+  w.items.clear();w.kingAt=w.volcanoAt=w.duckAt=w.crabAt=w.cannonAt=w.artistAt=Infinity;w.stock=()=>{};
   const add=(name,x,y,r=0,more={})=>{
     w.home=()=>[x,y];
     const p=w.enter({name,...more});
@@ -306,6 +306,7 @@ test('the page renders knock knock, all 3 houses with hat on roof, naked pink cr
         // Rival cuts my tail -> house shatters, tail snaps back, I survive safely at home!
         me.out=true;me.x=me.x+10;me.cells=[at(me.x-4,me.y)];w.trail[at(me.x-4,me.y)]|=1<<(me.id-1);
         foe.x=me.x-4;foe.y=me.y;
+        w.tick(); // Resolve the staged contact before queued input can close the tail.
         const shatterWords=new Set();
         await page.run(15,()=>{for(const s of page.words())shatterWords.add(s);});
         assert.equal(w.players.get(me.id),me,'survived cut via house armor');

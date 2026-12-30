@@ -234,6 +234,8 @@ function event(type,a,what){
       // Raccoon bit a chunk out of the leader's border back into sand.
       if(loop===6)return;
       if(!p||island.n-p.born<3&&!loop)return;
+      // A printed home is extra land, never another loop.
+      if(loop===8){view.flash(cells,COLORS[id]);return;}
       // Raccoon splatter on delivery or catcher's splash.
       if(loop===7){
         const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+.5;
@@ -441,6 +443,36 @@ function event(type,a,what){
       else if(far>.05)play.reclaim(far);
       return;
     }
+    case 'artist':
+      if(you){play.plop();notify('LOOP THE ARTIST FOR A SECOND HOME!',YELLOW,3.5);}
+      return;
+    case 'paint':{
+      const {x,y,by}=island.artist;
+      view.splash(x,y,COLORS[by].main,16);
+      if(you){
+        play.plop();
+        if(by===you)notify('CLOSE ANOTHER LOOP IN 8s!',YELLOW,2.4);
+        else notify('LOOP THE CANVAS TO STEAL THE PAINTING!',COLORS[by].light,2.4);
+      }
+      return;
+    }
+    case 'stealart':
+      if(!you)return;
+      if(a[0])play.clang();
+      notify(!a[0]?'THE CANVAS IS FREE AGAIN!':a[0]===you?'YOU STOLE THE PAINTING!':name(a[0])+' STOLE THE PAINTING!',YELLOW);
+      return;
+    case 'signed':{
+      const [{by,x,y,painter}]=a;
+      view.splash(x,y,COLORS[by].main,24,1.3);
+      if(!you)return;
+      if(you===by){play.reward();buzz(60);notify('SECOND HOME PAINTED!',YELLOW,3);}
+      else if(you===painter)notify(name(by)+' GOT YOUR SECOND HOME!',COLORS[by].light);
+      else if(loud(x,y))play.plop();
+      return;
+    }
+    case 'artistbye':
+      if(you&&what?.by&&(what.by===you||what.thief===you))notify('PAINTING UNFINISHED',PAPER);
+      return;
     case 'raccoon':
       if(ui.mode==='play'){
         play.psst(.45+.55*loud(a[0],a[1]));

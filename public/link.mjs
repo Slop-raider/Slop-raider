@@ -1,5 +1,5 @@
 // What the browser knows about the island. It walks ahead with its own blob, without waiting for the server.
-import {N,HZ,LAND,CANNON,stride,turnTo} from './world.mjs';
+import {N,HZ,LAND,CANNON,stride,turnTo,at} from './world.mjs';
 
 const LAG=4; // Ticks that others are shown late, so that they move smoothly.
 export class Island{
@@ -8,6 +8,8 @@ export class Island{
   load(m){
     this.ver++;
     Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
+    this.artist=m.artist||null;
+    this.signature=m.signature||null;
     for(const [id,...list] of m.land)this.paint(id,list);
     for(const [id,name,bot,hat,x,y,dir,trip,flags,points] of m.p){
       const p=this.add(id,name,bot,hat);
@@ -135,6 +137,8 @@ export class Island{
     this.royal(m.k);
     if(m.c!==undefined)this.hermit(m.c);
     if(m.r!==undefined)this.bandit(m.r);
+    const sig=this.signature;
+    if(sig&&(this.n>=sig.until||this.owner[at(sig.x,sig.y)]!==sig.by))this.signature=null;
     if(this.mum&&this.n>this.mum.until+12)this.mum=null;
     const shot=this.cannon?.shot;
     if(shot&&m.b&&!shot.landAt)[shot.tx,shot.ty]=m.b;
@@ -156,6 +160,7 @@ export class Island{
         what.lost=this.land[id];
         this.land[id]=0;this.dirty.add(id);
         this.players.delete(id);
+        if(this.signature?.by===id)this.signature=null;
         this.houses.delete(id);
         // Somebody else may get that seat soon.
         if(this.cannon?.shot?.id===id)this.cannon.shot.id=0;
@@ -164,6 +169,14 @@ export class Island{
       case 'item':this.items.set(id,{id,kind:b,x:c,y:d,fx:c,fy:d,at:this.n});break;
       case 'hop':{const i=this.items.get(id);if(i)Object.assign(i,{fx:i.x,fy:i.y,x:b,y:c,at:this.n});break;}
       case 'loot':what=this.items.get(id);this.items.delete(id);break;
+      case 'artist':this.artist={x:id,y:b,until:c,by:0,thief:0};break;
+      case 'paint':
+        if(this.artist)Object.assign(this.artist,{by:id,canvas:{x:b,y:c},until:d,line:a.slice(4)});
+        break;
+      case 'stroke':this.artist?.line?.push(id,b);return;
+      case 'stealart':if(this.artist)this.artist.thief=id;break;
+      case 'signed':this.signature=a[0];this.artist=null;break;
+      case 'artistbye':what=this.artist;this.artist=null;break;
       case 'smoke':this.smoke(...a);break;
       case 'erupt':case 'burp':this.volcano=null;break;
       case 'duck':this.lostDuck(...a);break;

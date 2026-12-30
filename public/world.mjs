@@ -17,6 +17,8 @@ export const CRAB={every:75*HZ,stay:45*HZ,wear:40*HZ,wobble:5*HZ,bounty:5,pace:2
 export const CANNON={every:68*HZ,stay:45*HZ,gulp:15,aim:2*HZ,far:46,near:24,turn:.14,r:7.3,after:3*HZ,dizzy:5*HZ};
 // A sneaky masked raccoon tiptoes onto the sand. Loop it to send it robbing the leader (or second place if you lead).
 export const RACCOON={every:80*HZ,stay:45*HZ,tiptoe:1.9,glanceFor:Math.round(1.8*HZ),salute:Math.round(.75*HZ),sprint:12,carry:7.4,flee:10.5,bite:7.2,maxBite:95,splash:3.8,loot:15,catchR:2.0,maxHeist:28*HZ};
+// A mouse paints the sea until looped, then copies the next loop onto a distant canvas.
+export const ARTIST={every:75*HZ,stay:45*HZ,paint:8*HZ,signature:15*HZ};
 // Whoever is splatted leaves a grumpy ghost. It works for whoever loops it, and haunts the killer.
 export const GHOST={stay:20*HZ,most:3,haunt:8*HZ,revenge:12*HZ,burst:6,step:8};
 const CRUMB=12; // Cells that slop from the sky and ghosts always leave to a rival.
@@ -54,6 +56,7 @@ export function runs(cells){
 
 export class World{
   time=0;ids=0;items=new Map();players=new Map();king=null;crown=null;kingAt=6*HZ;volcano=null;volcanoAt=20*HZ;rain=[];duck=null;duckAt=80*HZ;mum=null;crab=null;crabAt=75*HZ;cannon=null;cannonAt=48*HZ;raccoon=null;raccoonAt=85*HZ;ghosts=[];haunts=[];
+  artist=null;artistAt=46*HZ;signature=null;
   owner=new Uint8Array(N*N);
   trail=new Uint32Array(N*N); // One bit for each seat.
   #seen=new Uint8Array(N*N);
@@ -109,6 +112,8 @@ export class World{
       if(this.crab)far=Math.min(far,Math.hypot(this.crab.x-x,this.crab.y-y)*2-20);
       if(this.cannon)far=Math.min(far,Math.hypot(this.cannon.x-x,this.cannon.y-y)*2-20);
       if(this.raccoon)far=Math.min(far,Math.hypot(this.raccoon.x-x,this.raccoon.y-y)*2-20);
+      const target=this.artist?.canvas||this.artist;
+      if(target)far=Math.min(far,Math.hypot(target.x-x,target.y-y)*2-20);
       for(const g of this.ghosts)far=Math.min(far,Math.hypot(g.x-x,g.y-y)*2);
       let taken=0;
       for(let dy=-6;dy<=6;dy+=2)for(let dx=-6;dx<=6;dx+=2)if(this.owner[at(x+dx,y+dy)])taken++;
@@ -141,6 +146,9 @@ export class World{
     if(this.players.get(p.id)!==p)return;
     this.unwind(p);
     this.players.delete(p.id);
+    if(this.artist?.p===p)this.packUp();
+    if(this.artist?.thief===p){this.artist.thief=null;this.emit('stealart',0);}
+    if(this.signature?.by===p.id)this.signature=null;
     for(let i=0;i<N*N;i++)if(this.owner[i]===p.id)this.owner[i]=0;
     const share=percent(p.land),killer=by&&this.players.get(by.id)===by?by:null;
     if(killer){killer.kills++;killer.coins+=10;}
@@ -168,7 +176,11 @@ export class World{
   // Nobody can get at somebody in the cannon or in the air (shot), wherever their land goes.
   claim(p,cells,loop,rain=false){
     const took=[],robbed=new Set(),{owner}=this,free=this.ghosts.filter(g=>owner[at(g.x,g.y)]!==p.id);
+    // Keep the mouse and the blank canvas on sand until an actual loop wins them.
+    const target=!loop&&(this.artist?.canvas||this.artist);
+    const reserved=target?at(target.x,target.y):-1;
     for(const c of cells){
+      if(c===reserved)continue;
       const o=owner[c];
       if(o===p.id)continue;
       if(o){
@@ -214,6 +226,7 @@ export class World{
     for(const g of caught)this.cheer(p,g);
     const {cannon:n}=this;
     if(n&&!n.p&&owner[at(n.x,n.y)]===p.id&&this.here(p))this.gulp(p);
+    if(loop&&this.artist&&this.here(p))this.paintLoop(p,took);
     const {raccoon:rc}=this;
     if(rc&&rc.state==='sneak'&&(loop||this.time>p.born)&&owner[at(rc.x,rc.y)]===p.id&&this.here(p))this.hireRaccoon(p);
   }
@@ -259,6 +272,11 @@ export class World{
     const x0=p.x,y0=p.y;
     p.want=want;
     stride(p,want,p.sauce>this.time);
+    if(this.artist?.p===p){
+      const x=Math.round(p.x*100),y=Math.round(p.y*100);
+      this.artist.line.push(x,y);
+      this.emit('stroke',x,y);
+    }
     // Every cell on the way, corner cells too, so that a tail never leaks.
     let cx=Math.floor(x0),cy=Math.floor(y0);
     const ex=Math.floor(p.x),ey=Math.floor(p.y);
@@ -318,6 +336,7 @@ export class World{
     this.shuffleCrab();
     this.snore();
     this.prowl();
+    this.sketch();
     this.spook();
     for(const item of [...this.items.values()]){
       if(item.kind!==SLIME&&item.kind!==GOLD||item.hop>this.time)continue;
@@ -337,13 +356,18 @@ export class World{
   }
   // --- The volcano ---
   // Free ground, away from everybody, so that it takes a race to get there.
-  vent(){
+  vent(nearPlayers=false){
     let best=null,most=-Infinity;
     for(let i=0;i<60;i++){
       const [x,y]=this.spot(9).map(n=>Math.floor(n)+.5);
       if(this.owner[at(x,y)])continue;
       let score=16;
       for(const p of this.players.values())score=Math.min(score,Math.hypot(p.x-x,p.y-y));
+      if(nearPlayers){
+        let distance=60;
+        for(const p of this.players.values())if(!p.bot)distance=Math.min(distance,Math.hypot(p.x-x,p.y-y));
+        score-=Math.abs(distance-18)*.5;
+      }
       for(let dy=-8;dy<=8;dy+=2)for(let dx=-8;dx<=8;dx+=2)if(this.owner[at(x+dx,y+dy)])score-=.5;
       if(score>most){most=score;best=[x,y];}
     }
@@ -357,7 +381,7 @@ export class World{
     }
     const v=this.volcano;
     if(!v){
-      if(this.time<this.volcanoAt||this.duck||this.mum||this.crab||this.cannon||this.raccoon)return;
+      if(this.time<this.volcanoAt||this.duck||this.mum||this.crab||this.cannon||this.raccoon||this.artist)return;
       const place=this.vent();
       if(!place){this.volcanoAt=this.time+2*HZ;return;}
       const [x,y]=place,up=this.time+VOLCANO.smoke;
@@ -374,12 +398,12 @@ export class World{
     this.volcanoAt=Math.max(this.time+15*HZ,born+VOLCANO.every+Math.floor((this.random()-.5)*16*HZ));
     this.rest();
   }
-  // Volcano, duckling, crab, cannon and raccoon take turns. A moment of peace in between, then the cannon if it
+  // Volcano, duckling, crab, cannon, raccoon and artist take turns. A moment of peace in between, then the cannon if it
   // is due (it loses its turn most easily), or else whoever has waited longest.
   rest(){
     const free=this.time+3*HZ;
     this.cannonAt=Math.max(this.cannonAt,free);
-    ['volcanoAt','duckAt','crabAt','raccoonAt'].sort((a,b)=>this[a]-this[b]).forEach((due,i)=>{this[due]=Math.max(this[due],free+1+i);});
+    ['volcanoAt','duckAt','crabAt','raccoonAt','artistAt'].sort((a,b)=>this[a]-this[b]).forEach((due,i)=>{this[due]=Math.max(this[due],free+1+i);});
   }
   // Slop flies everywhere, in turns near and far, and becomes land where it comes down.
   erupt(p){
@@ -492,7 +516,7 @@ export class World{
   }
   waddleMum(){
     if(!this.duck&&!this.mum){
-      if(this.time<this.duckAt||this.volcano||this.rain.length||this.crab||this.cannon||this.raccoon)return;
+      if(this.time<this.duckAt||this.volcano||this.rain.length||this.crab||this.cannon||this.raccoon||this.artist)return;
       const place=this.vent();
       if(!place){this.duckAt=this.time+2*HZ;return;}
       const [x,y]=place;
@@ -615,7 +639,7 @@ export class World{
     }
     const c=this.crab;
     if(!c){
-      if(this.time<this.crabAt||this.volcano||this.rain.length||this.duck||this.mum||this.cannon||this.raccoon||this.hasHouse())return;
+      if(this.time<this.crabAt||this.volcano||this.rain.length||this.duck||this.mum||this.cannon||this.raccoon||this.artist||this.hasHouse())return;
       const place=this.vent();
       if(!place){this.crabAt=this.time+2*HZ;return;}
       const [x,y]=place,kind=1+Math.floor(this.random()*3),dir=this.random()*2*Math.PI-Math.PI;
@@ -654,7 +678,7 @@ export class World{
   snore(){
     const c=this.cannon,n=this.time;
     if(!c){
-      if(n<this.cannonAt||this.volcano||this.rain.length||this.duck||this.mum||this.crab||this.raccoon)return;
+      if(n<this.cannonAt||this.volcano||this.rain.length||this.duck||this.mum||this.crab||this.raccoon||this.artist)return;
       const place=this.vent();
       if(!place){this.cannonAt=n+2*HZ;return;}
       const [x,y]=place;
@@ -894,7 +918,7 @@ export class World{
   prowl(){
     const r=this.raccoon,n=this.time;
     if(!r){
-      if(n<this.raccoonAt||this.volcano||this.rain.length||this.duck||this.mum||this.crab||this.cannon)return;
+      if(n<this.raccoonAt||this.volcano||this.rain.length||this.duck||this.mum||this.crab||this.cannon||this.artist)return;
       const place=this.vent();
       if(!place){this.raccoonAt=n+2*HZ;return;}
       const [x,y]=place,dir=this.random()*2*Math.PI-Math.PI;
@@ -1008,6 +1032,110 @@ export class World{
       employer.coins+=RACCOON.loot;
       this.emit('raccoondump',by,sx,sy,stolen,RACCOON.loot);
     }
+  }
+  // --- The tiny artist ---
+  sketch(){
+    const a=this.artist,n=this.time;
+    const sig=this.signature;
+    if(sig&&(n>=sig.until||this.owner[at(sig.x,sig.y)]!==sig.by))this.signature=null;
+    if(a){
+      if(n>=a.until)this.packUp();
+      return;
+    }
+    if(n<this.artistAt||this.volcano||this.rain.length||this.duck||this.mum||this.crab||this.cannon||this.raccoon)return;
+    const place=this.vent(true);
+    if(!place){this.artistAt=n+2*HZ;return;}
+    const [x,y]=place;
+    this.artist={x,y,born:n,until:n+ARTIST.stay};
+    this.emit('artist',x,y,this.artist.until);
+  }
+  packUp(done=false){
+    const {born}=this.artist;
+    this.artist=null;
+    this.artistAt=Math.max(this.time+20*HZ,born+ARTIST.every);
+    this.rest();
+    if(!done)this.emit('artistbye');
+  }
+  // Opposite the painter, with room for a miniature and a chance for a rival to reach it.
+  canvasSpot(p){
+    const a=Math.atan2(MID-p.y,MID-p.x),r=Math.max(34,Math.min(46,Math.hypot(p.x-MID,p.y-MID)));
+    const ux=Math.cos(a),uy=Math.sin(a),tx=MID+r*ux,ty=MID+r*uy;
+    let best=null,score=Infinity;
+    for(let i=0;i<isle.length;i++){
+      if(!isle[i]||this.owner[i])continue;
+      const x=i%N+.5,y=Math.floor(i/N)+.5;
+      if((x-MID)*ux+(y-MID)*uy<=0)continue;
+      let d=(tx-x)**2+(ty-y)**2;
+      if(d>=score)continue;
+      for(let dy=-6;dy<=6;dy+=3)for(let dx=-6;dx<=6;dx+=3)if(this.owner[at(x+dx,y+dy)])d+=12;
+      if(d<score){score=d;best={x,y};}
+    }
+    return best;
+  }
+  paintLoop(p,took){
+    const a=this.artist;
+    if(this.time>=a.until)return this.packUp();
+    if(!a.p){
+      if(!took.includes(at(a.x,a.y)))return;
+      const canvas=this.canvasSpot(p);
+      if(!canvas)return this.packUp();
+      const line=[Math.round(p.x*100),Math.round(p.y*100)];
+      Object.assign(a,{p,canvas,line,until:this.time+ARTIST.paint});
+      return this.emit('paint',p.id,canvas.x,canvas.y,a.until,...line);
+    }
+    if(a.p!==p){
+      if(!a.thief&&took.includes(at(a.canvas.x,a.canvas.y))){
+        a.thief=p;
+        this.emit('stealart',p.id);
+      }
+      return;
+    }
+    const winner=a.thief||p;
+    this.packUp(true);
+    this.printHome(winner,took,a.canvas,p.id);
+  }
+  // Downsample occupied 2x2 blocks, keeping even the thin parts of a loop.
+  // Align a central painted cell with the easel. If the thief already owns
+  // the sand there, start at the nearest fresh cell on that border.
+  printHome(p,took,{x,y},painter){
+    let l=N,t=N,r=0,b=0;
+    for(const c of took){
+      const u=c%N,v=Math.floor(c/N);
+      l=Math.min(l,u);r=Math.max(r,u);t=Math.min(t,v);b=Math.max(b,v);
+    }
+    const shape=new Set();
+    for(const c of took)shape.add(Math.floor((c%N-l)/2)+N*Math.floor((Math.floor(c/N)-t)/2));
+    let anchor,nearest=Infinity;
+    for(const c of shape){
+      const d=(c%N-(r-l)/4)**2+(Math.floor(c/N)-(b-t)/4)**2;
+      if(d<nearest){nearest=d;anchor=c;}
+    }
+    const left=new Map(),available=c=>{
+      const v=this.players.get(this.owner[c]);
+      return !v||v!==p&&v.spared<=this.time&&(left.get(v)??v.land)>CRUMB&&!this.cursed(p,c);
+    };
+    let center=at(x,y);
+    if(!available(center)){
+      let best=Infinity;
+      for(let c=0;c<isle.length;c++)if(isle[c]&&available(c)){
+        const d=(c%N+.5-x)**2+(Math.floor(c/N)+.5-y)**2;
+        if(d<best){best=d;center=c;}
+      }
+    }
+    const cells=[];
+    shape.delete(anchor);
+    for(const c of [anchor,...shape]){
+      const u=center%N+c%N-anchor%N,v=Math.floor(center/N)+Math.floor(c/N)-Math.floor(anchor/N),i=v*N+u;
+      if(u<0||u>=N||!isle[i])continue;
+      const q=this.players.get(this.owner[i]);
+      if(q!==p&&!available(i))continue;
+      if(q&&q!==p)left.set(q,(left.get(q)??q.land)-1);
+      cells.push(i);
+    }
+    if(!cells.length)return this.emit('artistbye');
+    this.claim(p,cells,false,8);
+    this.signature={by:p.id,x:center%N+.5,y:Math.floor(center/N)+.5,until:this.time+ARTIST.signature,painter,cells:runs(cells)};
+    this.emit('signed',this.signature);
   }
   // --- Ghosts ---
   // Where p was splatted. killer: whom it is cross with, if there is anybody left to haunt.

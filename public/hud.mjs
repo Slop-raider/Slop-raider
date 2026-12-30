@@ -1,11 +1,12 @@
 // Everything on the glass. Draws the menus and tells the page where its buttons are.
-import {MID,RADIUS,VOTE,KING,HZ,COIN} from './world.mjs';
-import {COLORS,KINGLY,HATS,INK,PAPER,YELLOW,blob,thing,coronet,star,disc,poly,slab,volcano,text,wide} from './look.mjs';
+import {MID,RADIUS,VOTE,KING,HZ,COIN,N,ARTIST} from './world.mjs';
+import {COLORS,HATS,INK,PAPER,YELLOW,blob,thing,coronet,star,disc,poly,slab,volcano,text,wide} from './look.mjs';
 import {Plate,stamp} from './stamp.mjs';
 import {waddle,mumState} from './ducks.mjs';
 import {ghost,secondsLeft} from './ghosts.mjs';
 import {house} from './crab.mjs';
 import {cannonIcon} from './cannon.mjs';
+import {artist,easel,mouseIcon,paw,thread} from './artist.mjs';
 import {raccoonIcon} from './raccoon.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
@@ -71,57 +72,73 @@ export class Hud{
     c.globalAlpha=1;this.flat();
     this[ui.mode==='join'?'title':ui.mode]();
     if(ui.toast&&ui.t<ui.toastEnd){
-      const a=Math.min(1,(ui.toastEnd-ui.t)*3,(ui.t-ui.toastAt)*8),y=ui.mode==='play'?(ui.w<700?(this.crowded?172:148):44):26;
+      const a=Math.min(1,(ui.toastEnd-ui.t)*3,(ui.t-ui.toastAt)*8),y=ui.mode==='play'?(ui.w<700?this.toastY:44):26;
       c.globalAlpha=Math.max(0,a);
       const room=ui.mode==='play'&&ui.w>=700?ui.w-480:ui.w-30;
       text(c,ui.toast,ui.w/2,y+(1-a)*-10,ui.w<700?18:26,ui.toastColor||PAPER,'center',7,room);
       c.globalAlpha=1;
     }
   }
-  // Loop the King, then catch his crown.
+  // Two loops on a miniature beach. The second one appears on the easel as it grows.
   lesson(x,y,w,h){
-    const {c,ui}=this,u=ui.t*.21%1,cx=x+w*.5,cy=y+h*.56,rx=w*.31,ry=h*.26,color=COLORS[ui.color];
-    slab(c,x-3,y-3,w+6,h+6,18,INK);slab(c,x,y,w,h,15,'#f8edcf');
-    c.save();c.beginPath();c.rect(x+4,y+4,w-8,h-8);c.clip();
-    c.fillStyle='#f0dfb4';c.beginPath();
-    for(let j=0;j<h/20;j++)for(let i=0;i<w/20;i++)if((i+j)%2===0)c.rect(x+i*20,y+j*20,20,20);
-    c.fill();c.restore();
-    const done=u>.65,walk=Math.min(1,u/.65),a=n=>Math.PI-n*2*Math.PI;
-    const fly=Math.min(1,Math.max(0,(u-.65)/.14)),royal=fly===1;
-    const px=n=>cx+Math.cos(a(n))*rx,py=n=>cy-Math.sin(a(n))*-ry;
-    if(done){
-      const pop=Math.max(0,1-fly*2);
-      disc(c,cx,cy+5,rx+7,ry+7,color.dark);disc(c,cx,cy-pop*5,rx+7,ry+7,pop?color.light:color.main);
+    const {c,ui}=this,s=Math.min(w/340,h/150),scale=s*ui.r;
+    const t=ui.t%8,second=t>=3.3,done=t>=6.5,color=COLORS[ui.color];
+    c.save();c.translate(x+w/2-170*s,y+h/2-75*s);c.scale(s,s);
+    stamp(c,'postcard',scale,-6,-6,352,164,g=>{
+      slab(g,-4,-4,348,159,20,INK);
+      slab(g,0,0,340,150,16,'#ffe6ad');g.clip();
+      g.fillStyle='#ffbc93';g.fillRect(0,0,340,50);
+      disc(g,251,33,23,23,'#fff797');
+      for(const [x,y] of [[15,14],[175,19],[285,9]]){
+        disc(g,x+14,y+3,10,7,PAPER);slab(g,x,y,39,7,3,PAPER);
+      }
+      g.fillStyle='#289ccf';g.fillRect(0,33,340,21);
+      g.fillStyle='#3bd8dc';g.fillRect(0,44,340,10);
+      for(let j=0;j<10;j++){
+        disc(g,j*38,54+j%3,23,7,PAPER);
+        disc(g,j*38,51+j%3,23,7,'#3bd8dc');
+        slab(g,j*38+6,37+j%3*3,14,2,1,PAPER);
+        for(let i=0;i<4;i++)disc(g,j*35+i*6,67+(i*19+j*37)%52,3,1.5,'#f3c886');
+      }
+      g.fillStyle=INK;g.fillRect(0,125,340,26);
+    });
+    const land=(x,y,r,d)=>{
+      disc(c,x,y+4,r,d,color.dark);disc(c,x,y,r,d,color.main);
+      disc(c,x-r*.44,y-d*.32,r*.15,d*.13,color.light);
+    };
+    land(162,86,20,15);
+    if(second)land(93,86,73,32);
+    if(done){land(196,86,37,25);land(286,86,20,14);paw(c,286,84,12);}
+    const u=second?Math.min(1,(t-3.3)/3.2):t/3.3;
+    const line=[],cx=second?196:93,rx=second?-34:69,ry=second?25:32;
+    for(let i=0;i<=48;i++){
+      const a=i/48*u*2*Math.PI;
+      line.push(cx+rx*Math.cos(a),86-ry*Math.sin(a));
     }
-    disc(c,cx-rx,cy+5,25,19,color.dark);disc(c,cx-rx,cy,25,19,color.main);
+    const px=line.at(-2),py=line.at(-1);
     if(!done){
-      c.strokeStyle=color.dark;c.lineWidth=13;c.lineCap='round';c.lineJoin='round';
-      for(const [dy,col,lw] of [[3,color.dark,13],[-1,color.main,11]]){
-        c.strokeStyle=col;c.lineWidth=lw;c.beginPath();c.moveTo(px(0),py(0)+dy);
-        for(let i=1;i<=30;i++)c.lineTo(px(walk*i/30),py(walk*i/30)+dy);
+      if(second)thread(c,px,py,286,86,9,color.light,ui.view.calm?0:t*3%1);
+      else for(let j=0;j<20;j++){
+        const a=j/20*Math.PI*2;
+        disc(c,cx+rx*Math.cos(a),86-ry*Math.sin(a),2.6,2.6,PAPER);
+      }
+      for(const [col,dy] of [[color.dark,3],[color.main,0]]){
+        c.beginPath();c.strokeStyle=col;c.lineWidth=10;
+        for(let i=0;i<line.length;i+=2)c.lineTo(line[i],line[i+1]+dy);
         c.stroke();
       }
-      this.item(cx+rx*.57,cy+7,13,0);this.item(cx-rx*.57,cy+7,13,0);
-      this.figure(cx,cy+15,24,{color:KINGLY,dir:a(walk),king:true});
-    }else{
-      if(!royal){
-        c.save();c.translate(cx-rx*fly,cy-20-20*Math.sin(fly*Math.PI));
-        c.rotate(-.25*Math.sin(fly*Math.PI));coronet(c,0,26,ui.r);c.restore();
+    }
+    c.save();c.translate(77,89);c.scale(.88,.88);artist(c,.88*scale,ui.view.calm?0:t,second?ui.color:0,ui.view.calm?1:t-3.3);c.restore();
+    if(!done){
+      c.save();c.translate(286,92);easel(c,scale,second?line:[],ui.color);c.restore();
+      if(!second){
+        c.save();c.translate(216,68);c.scale(16,16);thing(c,COIN,t,16*scale);c.restore();
       }
-      c.globalAlpha=Math.min(1,(1-u)*12);
-      text(c,'YOURS!',cx+13,cy+3,23,YELLOW,'center',6,0,Math.max(.35,Math.min(1,fly*2)));
-      c.globalAlpha=1;
     }
-    // A little preview of the procession, then a staggered dive into the loop.
-    const count=Math.min(4,Math.floor(walk/.1)),size=Math.min(w/14,h/7);
-    for(let i=0;i<count;i++){
-      const n=walk-.1*(i+1),dive=Math.max(0,(u-.89-i*.015)*16);
-      if(dive>=1)continue;
-      const step=ui.view.calm?0:Math.sin(ui.t*17-i*2);
-      this.chick(px(n),py(n)-size*(.52+Math.abs(step)*.1-.5*dive),size*(1-dive),
-        {face:n<.5?1:-1,step,bucket:i===count-1,cheer:dive>0,bow:done&&!dive?Math.sin(fly*Math.PI*.65):0,tilt:dive});
-    }
-    this.figure(px(done?0:walk),py(done?0:walk)+3,15,{color,dir:done?.4:a(walk)*-1-Math.PI/2+Math.PI,hat:ui.hat,royal,mood:done?'yum':'brave'});
+    c.save();c.translate(px,py+4);c.scale(16,16);
+    blob(c,{t,scale:16*scale,color,dir:second?.4:1.5,hat:ui.hat,mood:done?'yum':'brave'});c.restore();
+    c.restore();
+    text(c,done?'TWO HOMES!':second?'2. CLOSE ANOTHER LOOP IN 8s':'1. LOOP THE MOUSE',x+w/2,y+h/2+63*s,15*s,YELLOW,'center',0,320*s);
   }
   title(){
     const {c,ui}=this,{w,h}=ui,low=h<560,s=Math.min(1,w/430,h/(low?470:760)),m=w/2;
@@ -136,10 +153,10 @@ export class Hud{
       this.chick(mx-face*158*s,y+(42-Math.abs(step)*4)*s,54*s,{face,step,bucket:face===-1,open:step>.8});
     }
     text(c,'RAIDER',mx,y+104*s-bob,70*s,YELLOW,'center',18*s);
-    text(c,'LOOP THE KING. STEAL HIS CROWN!',mx,y+160*s,18*s,PAPER,'center',6*s,360*s);
+    text(c,'PAINT A SECOND HOME!',mx,y+160*s,18*s,PAPER,'center',6*s,360*s);
     y+=186*s;
-    if(side){this.lesson(mx-130*s,y,260*s,Math.min(150*s,h-y-14));y=h/2-150*s;}
-    else{this.lesson(m-135*s,y,270*s,150*s);y+=172*s;}
+    if(side){this.lesson(mx-170*s,y,340*s,Math.min(150*s,h-y-14));y=h/2-150*s;}
+    else{this.lesson(m-170*s,y,340*s,150*s);y+=172*s;}
     const bx=side?w*.73:m,wide=300*s;
     const busy=ui.mode==='join';
     this.button('start',busy?'JOINING...':'PLAY',bx-wide/2,y,wide,76*s,{color:'#2fc45c',size:40*s,off:busy});
@@ -226,7 +243,45 @@ export class Hud{
       text(c,label,43,0,16,mineHeist?YELLOW:'#ff9db1','left',0,150);
       c.restore();
     }
-    this.crowded=slot>=2; // Multiple signs on the left: messages move down on a phone.
+    // A copy on the HUD lets everybody watch even when both ends are off screen.
+    const art=island.artist,sig=island.signature,spot=art?.canvas||art;
+    const painter=island.players.get(art?.by),paintId=art?.thief||art?.by;
+    if(art||sig&&sig.until-island.n>ARTIST.signature-3*HZ){
+      const y=badgeY(),seconds=art?Math.ceil((art.until-island.n)/HZ):0;
+      const col=COLORS[paintId||sig?.by];
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
+      if(art&&!painter){
+        slab(c,0,-17,205,34,13,INK);
+        c.save();c.translate(21,0);c.scale(15,15);mouseIcon(c,15*badgeS*ui.r);c.restore();
+        text(c,'LOOP THE ARTIST',42,0,15,YELLOW,'left',0,150);
+      }else{
+        slot++;
+        slab(c,0,-17,205,69,14,INK);
+        if(art){
+          c.save();c.translate(37,39);c.scale(.93,.93);easel(c,ui.r*badgeS,art.line,paintId);c.restore();
+          const label=art.thief?art.thief===me?.id?'STOLEN BY YOU':'STOLEN!':painter===me?'CLOSE A LOOP':'LOOP TO STEAL';
+          text(c,label,75,4,14,col.light,'left',0,121);
+          text(c,seconds+'s',193,29,17,seconds<=2?'#ff8ba6':PAPER,'right',0);
+          slab(c,75,25,82,8,4,'#61507c');
+          slab(c,75,25,82*Math.min(1,Math.max(0,(art.until-island.n)/ARTIST.paint)),8,4,col.main);
+        }else{
+          const {cells}=sig;
+          let l=N,t=N,r=0,b=0;
+          for(let i=0;i<cells.length;i+=2){
+            const x=cells[i]%N,y=Math.floor(cells[i]/N);
+            l=Math.min(l,x);r=Math.max(r,x+cells[i+1]);t=Math.min(t,y);b=Math.max(b,y+1);
+          }
+          const s=Math.min(54/(r-l),50/(b-t));
+          c.fillStyle=col.main;c.beginPath();
+          for(let i=0;i<cells.length;i+=2)c.rect(36+(cells[i]%N-(l+r)/2)*s,17+(Math.floor(cells[i]/N)-(t+b)/2)*s,cells[i+1]*s,s);
+          c.fill();paw(c,40,20,12);
+          text(c,'SECOND HOME',75,5,14,YELLOW,'left',0,121);
+          text(c,sig.by===me?.id?'YOURS!':island.players.get(sig.by)?.name||'',75,28,16,col.light,'left',0,121);
+        }
+      }
+      c.restore();
+    }
+    this.toastY=148+Math.max(0,slot-1)*27; // Multiple signs on the left: messages move down on a phone.
     // Who is ahead.
     const table=ui.table,rows=table.slice(0,small?4:6),at=table.indexOf(me);
     if(at>=rows.length)rows[rows.length-1]=me;
@@ -260,6 +315,17 @@ export class Hud{
       for(const [id,{path}] of view.lands){c.fillStyle=COLORS[id].main;c.fill(path);}
     });
     const dot=(x,y,r,color)=>{const X=x0+(x-MID)*k,Y=y0+(y-MID)*k*.86;disc(c,X,Y,r+1.8,r+1.8,INK);disc(c,X,Y,r,r,color);};
+    if(spot){
+      const X=x0+(spot.x-MID)*k,Y=y0+(spot.y-MID)*k*.86;
+      if(painter)thread(c,x0+(painter.sx-MID)*k,y0+(painter.sy-MID)*k*.86,X,Y,small?5:7,COLORS[paintId].light,ui.view.calm?0:ui.t*3%1);
+      const s=small?7:10;
+      disc(c,X,Y,s+1,s+1,paintId?COLORS[paintId].light:YELLOW);
+      c.save();c.translate(X,Y);c.scale(s,s);
+      if(painter){c.scale(.031,.031);c.translate(0,26);easel(c,s*.031*ui.r,[],paintId);}
+      else mouseIcon(c,s*ui.r);
+      c.restore();
+    }
+    if(sig)paw(c,x0+(sig.x-MID)*k,y0+(sig.y-MID)*k*.86,small?5:8,COLORS[sig.by].light);
     const hill=island.volcano;
     if(hill){
       const s=mr*.17,X=x0+(hill.x-MID)*k,Y=y0+(hill.y-MID)*k*.86;
@@ -333,6 +399,11 @@ export class Hud{
     if(gun&&!shot)this.arrow(gun.x,gun.y,'#a25bff',()=>{c.save();c.scale(.46,.46);c.translate(-.3,1.35);cannonIcon(c,ui.r*(small?17:21)*.35);c.restore();});
     if(cr)this.arrow(cr.sx,cr.sy,'#ff6fa3',()=>{c.save();c.scale(.54,.54);c.translate(0,.85);house(c,cr.kind,ui.r*(small?17:21)*.4);c.restore();});
     if(rc&&(rc.state===0||rc.state===3))this.arrow(rc.sx,rc.sy,rc.state===3&&COLORS[rc.by]?COLORS[rc.by].main:'#a5a5bc',()=>{c.save();c.scale(.9,.9);raccoonIcon(c,ui.r*(small?17:21)*.68);c.restore();});
+    if(spot)this.arrow(spot.x,spot.y,paintId?COLORS[paintId].light:YELLOW,()=>{
+      const s=(small?17:21)*ui.r;
+      if(painter){c.scale(.035,.035);c.translate(0,26);easel(c,.035*s,art.line,paintId);}
+      else mouseIcon(c,s);
+    });
     const spirit=island.ghosts.get(island.mine);
     if(spirit)this.arrow(spirit.x,spirit.y,PAPER,()=>{c.save();c.scale(.75,.75);c.translate(0,.6);ghost(c,{color:spirit.seat},ui.r*(small?17:21)*.56);c.restore();});
     const foe=island.players.get(ui.nemesis);

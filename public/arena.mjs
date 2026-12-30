@@ -32,7 +32,7 @@ export class Arena{
     return {t,you:s.blob?.id||0,n:w.time,land:[...lands].map(([id,list])=>[id,...list.slice(2)]),
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
       items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),c:this.crab(),r:this.raccoon(),v:this.volcano(),
-      d:this.duck(),m:this.mum(),b:this.cannon(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
+      artist:this.artist(),signature:w.signature,d:this.duck(),m:this.mum(),b:this.cannon(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
       h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
   }
   flags(p){
@@ -46,6 +46,11 @@ export class Arena{
     if(!r)return 0;
     const s=r.state==='sneak'?0:r.state==='salute'?1:r.state==='sprint'?2:3;
     return [cent(r.x),cent(r.y),cent(r.dir),s,r.by||0,r.to||0,r.bandit?1:0,r.state==='sneak'?(r.glanceUntil>this.world.time?1:0):0,r.until];
+  }
+  artist(){
+    const a=this.world.artist;
+    if(!a)return null;
+    return {x:a.x,y:a.y,until:a.until,by:a.p?.id||0,thief:a.thief?.id||0,canvas:a.canvas,line:a.line?.slice()};
   }
   volcano(){const {volcano:v}=this.world;return v?[v.x,v.y,v.up,v.until]:0;}
   duck(){const {duck:d}=this.world;return d?[d.x,d.y,d.until]:0;}
