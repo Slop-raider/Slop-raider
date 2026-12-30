@@ -152,6 +152,11 @@ export const play={
   yoink(far=1){if(far<.05)return;tone(240,920,.14,0,'sine',.24*far);crunch(900,.1,.22*far,.03);tone(720,1180,.09,.12,'triangle',.14*far);},
   chitter(far=1){if(far<.05)return;for(let i=0;i<4;i++)tone(1100+i*180,1520+i*160,.06,i*.055,'sine',.12*far);crunch(1100,.14,.2*far,.06);},
   raccoonSqueak(far=1){if(far<.05)return;tone(1680,2240,.08,0,'sine',.18*far);tone(1960,1120,.12,.08,'sine',.14*far);crunch(1200,.14,.22*far,.04);},
+  // The beach ball: boing?, a header, a bounce (each one a bit higher than the last), and BANG.
+  ballHello(far=1){if(far<.05)return;tone(180,420,.13,0,'sine',.17*far);tone(260,620,.2,.17,'sine',.17*far);},
+  header(far=1){if(far<.05)return;crunch(520,.09,.42*far);tone(150,620,.17,0,'triangle',.3*far);tone(310,1240,.2,.03,'sine',.13*far);},
+  bop(i=0,far=1,beach=false){if(far<.05)return;const hz=note(i%8);tone(hz*.5,hz,.13,0,'sine',.22*far);crunch(420,.07,.2*far);if(beach)tone(hz*2,hz*3,.14,.05,'triangle',.08*far);},
+  ballPop(far=1){if(far<.05)return;crunch(2600,.12,.8*far);crunch(700,.3,.55*far,.01);tone(420,40,.24,0,'square',.13*far);for(let i=0;i<5;i++)tone(note(i*2+5),note(i*2+5),.16,.14+i*.05,'triangle',.07*far);},
   reward(){chord([784,988,1175,1568],.08,.35,'triangle',.13);},
   buy(){chord([659,784,988,1319],.06,.22,'square',.04);}
 };

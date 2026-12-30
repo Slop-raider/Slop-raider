@@ -234,7 +234,7 @@ test('bots wait 3 seconds before going for the raccoon, and bot islands stay bal
     w.tick();
   }
   assert.ok(rushed,'bot goes for raccoon after 3s');
-  // 8-minute bot island simulation across all 5 island events.
+  // 12-minute bot island simulation across all 5 island events.
   let raccoons=0,heists=0,bites=0,dumps=0,catches=0;
   const sim=new World({random:dice(17),emit:t=>{
     if(t==='raccoon')raccoons++;
@@ -244,7 +244,7 @@ test('bots wait 3 seconds before going for the raccoon, and bot islands stay bal
     if(t==='raccooncatch')catches++;
   }}),spawn=()=>sim.enter(newBot(sim.alive.map(p=>p.name),sim.random));
   for(let i=0;i<12;i++)spawn();
-  for(let t=0;t<HZ*60*8;t++){
+  for(let t=0;t<HZ*60*12;t++){
     for(const p of sim.alive)if(sim.players.get(p.id)===p)sim.walk(p,steer(sim,p));
     sim.tick();
     assert.ok([sim.volcano,sim.duck||sim.mum,sim.crab,sim.cannon,sim.raccoon].filter(Boolean).length<2,'one event at a time');

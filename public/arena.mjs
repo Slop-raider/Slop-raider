@@ -32,7 +32,7 @@ export class Arena{
     return {t,you:s.blob?.id||0,n:w.time,land:[...lands].map(([id,list])=>[id,...list.slice(2)]),
       p:w.alive.map(p=>[p.id,p.name,p.bot?1:0,p.hat||0,cent(p.x),cent(p.y),cent(p.dir),p.trip,this.flags(p),p.points.flat().map(cent)]),
       items:[...w.items.values()].map(i=>[i.id,i.kind,i.x,i.y]),k:this.king(),c:this.crab(),r:this.raccoon(),v:this.volcano(),
-      artist:this.artist(),signature:w.signature,d:this.duck(),m:this.mum(),b:this.cannon(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
+      artist:this.artist(),ball:this.ball(),signature:w.signature,d:this.duck(),m:this.mum(),b:this.cannon(),houses:w.alive.filter(p=>p.house).map(p=>[p.id,p.house,p.houseUntil]),g:w.ghosts.map(g=>[g.id,g.x,g.y,g.seat,g.hat,g.name,g.until,g.guest===s?1:0]),
       h:w.haunts.map(h=>[h.id,h.p.id,h.v.id,h.from,h.start,h.until,h.own?1:0,h.x,h.y,h.hat]),crown:w.crown?.id||0,kingAt:w.kingAt,best:this.best()};
   }
   flags(p){
@@ -51,6 +51,13 @@ export class Arena{
     const a=this.world.artist;
     if(!a)return null;
     return {x:a.x,y:a.y,until:a.until,by:a.p?.id||0,thief:a.thief?.id||0,canvas:a.canvas,line:a.line?.slice()};
+  }
+  // In the sand, or with the hop it is making.
+  ball(){
+    const b=this.world.ball;
+    if(!b)return null;
+    const {x,y,until}=b;
+    return b.to?{x,y,until,by:b.p?.id||0,rally:b.rally,x0:b.x0,y0:b.y0,x1:b.x1,y1:b.y1,from:b.from,to:b.to,z:b.z}:{x,y,until,by:0,rally:0,to:0};
   }
   volcano(){const {volcano:v}=this.world;return v?[v.x,v.y,v.up,v.until]:0;}
   duck(){const {duck:d}=this.world;return d?[d.x,d.y,d.until]:0;}

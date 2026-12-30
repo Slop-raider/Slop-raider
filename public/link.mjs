@@ -10,6 +10,7 @@ export class Island{
     Object.assign(this,{owner:new Uint8Array(N*N),land:new Array(33).fill(0),players:new Map(),items:new Map(),n:m.n,show:m.n-LAG,king:null,crab:null,raccoon:null,cannon:null,held:false,houses:new Map(),volcano:null,duck:null,mum:null,ghosts:new Map(),haunts:new Map(),you:m.you,best:m.best||[]});
     this.artist=m.artist||null;
     this.signature=m.signature||null;
+    this.ball=m.ball?{...m.ball,at:-99}:null;
     for(const [id,...list] of m.land)this.paint(id,list);
     for(const [id,name,bot,hat,x,y,dir,trip,flags,points] of m.p){
       const p=this.add(id,name,bot,hat);
@@ -106,6 +107,14 @@ export class Island{
     const u=(now-s.fireAt)/(s.landAt-s.fireAt);
     return {x:c.x+(s.tx-c.x)*u,y:c.y+(s.ty-c.y)*u,u,phase:'air'};
   }
+  // Where the beach ball is at tick `now`. u: how far it is on its way to the next bounce, z: how high, 0 to about 1.
+  bouncing(now){
+    const b=this.ball;
+    if(!b)return null;
+    if(!b.to)return {x:b.x,y:b.y,z:0,u:0,flying:false};
+    const u=Math.min(1,Math.max(0,(now-b.from)/(b.to-b.from)));
+    return {x:b.x0+(b.x1-b.x0)*u,y:b.y0+(b.y1-b.y0)*u,z:b.z*(1-u)+4*u*(1-u),u,flying:true};
+  }
   ghost(id,x,y,seat,hat,name,until,at=this.n){this.ghosts.set(id,{id,x,y,seat,hat,name,until,at});}
   haunt({x,y,hat},id,by,to,from,start,until,own){this.haunts.set(id,{id,x,y,hat,by,to,from,start,until,own:!!own});}
   // The ghost that stays behind blob `id` the longest.
@@ -164,6 +173,7 @@ export class Island{
         this.houses.delete(id);
         // Somebody else may get that seat soon.
         if(this.cannon?.shot?.id===id)this.cannon.shot.id=0;
+        if(this.ball?.by===id)this.ball.by=0;
         break;
       }
       case 'item':this.items.set(id,{id,kind:b,x:c,y:d,fx:c,fy:d,at:this.n});break;
@@ -177,6 +187,10 @@ export class Island{
       case 'stealart':if(this.artist)this.artist.thief=id;break;
       case 'signed':this.signature=a[0];this.artist=null;break;
       case 'artistbye':what=this.artist;this.artist=null;break;
+      case 'ball':this.ball={x:id,y:b,until:c,by:0,rally:0,to:0,at:this.n};break;
+      case 'ballhit':if(this.ball)Object.assign(this.ball,{by:id,until:a[4],rally:a[5]});break;
+      case 'ballhop':if(this.ball)[,this.ball.x0,this.ball.y0,this.ball.x1,this.ball.y1,this.ball.from,this.ball.to,this.ball.z]=a;break;
+      case 'ballbye':case 'ballpop':this.ball=null;break;
       case 'smoke':this.smoke(...a);break;
       case 'erupt':case 'burp':this.volcano=null;break;
       case 'duck':this.lostDuck(...a);break;

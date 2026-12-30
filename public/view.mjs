@@ -1,5 +1,5 @@
 // The island and everybody on it.
-import {N,MID,RADIUS,HZ,ARTIST,KING,CRAB,CANNON,RACCOON,GOLD,SLIME} from './world.mjs';
+import {N,MID,RADIUS,HZ,ARTIST,BALL,KING,CRAB,CANNON,RACCOON,GOLD,SLIME} from './world.mjs';
 import {Ground,TILT,THICK,shore} from './ground.mjs';
 import {turn} from './stamp.mjs';
 import {Parade,waddle,giantMum,webbedFoot,mumState} from './ducks.mjs';
@@ -7,6 +7,7 @@ import {ghost,drift} from './ghosts.mjs';
 import {HOUSE_COLORS,house,hermitCrab,houseWearer,nakedCrab} from './crab.mjs';
 import {artist,easel,paw,thread} from './artist.mjs';
 import {raccoon} from './raccoon.mjs';
+import {beachBall,ballPose,ballPath,blownAway,CONFETTI} from './ball.mjs';
 import {Preview} from './preview.mjs';
 import {cannon,flyer,aimArc,loft,Volley} from './cannon.mjs';
 import {COLORS,KINGLY,INK,PAPER,YELLOW,disc,poly,slab,outline,blob,thing,coronet,star,text,setGlass,ROYAL_SCALE,volcano,heap,smoke} from './look.mjs';
@@ -62,9 +63,9 @@ export class View{
   base=20;zoom=1; // k is these two together. The zoom is only for shots from the cannon.
   // dust: how much of the slop that flies around, 0 to 1. seen: goes up when any land changes.
   dust=1;seen=0;era=0;
-  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];shake=0;x=MID;y=MID;k=20;calm=false;
+  lands=new Map();bits=[];words=[];flashes=[];lava=[];craters=[];footprints=[];splashes=[];crabRun=[];houseFly=null;reclaims=[];snaps=[];naps=[];puffs=[];raccoonRun=[];raccoonJoy=[];strays=[];shake=0;x=MID;y=MID;k=20;calm=false;
   constructor(canvas){this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});}
-  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.volley=new Volley();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
+  reset(island,x,y){this.era++;this.ground.old=true;this.flight=null;this.houseFly=null;this.parade=new Parade();this.preview.clear();this.lands.clear();this.bits=[];this.words=[];this.flashes=[];this.lava=[];this.craters=[];this.footprints=[];this.splashes=[];this.crabRun=[];this.reclaims=[];this.snaps=[];this.naps=[];this.puffs=[];this.raccoonRun=[];this.raccoonJoy=[];this.strays=[];this.volley=new Volley();this.zoom=1;if(x!==undefined){this.x=x;this.y=y;}}
   fleeRaccoon(x0,y0,ex,ey,caught=false){
     this.raccoonRun.push({x0,y0,ex,ey,x:x0,y:y0,t:0,caught,dur:Math.max(.55,Math.hypot(ex-x0,ey-y0)/RACCOON.flee)});
     if(this.raccoonRun.length>3)this.raccoonRun.shift();
@@ -140,6 +141,14 @@ export class View{
     }
     const most=Math.ceil(260*this.dust);
     if(this.bits.length>most)this.bits.splice(0,this.bits.length-most);
+  }
+  // Slips of paper that whirl down slowly.
+  confetti(x,y,n=60){
+    n=Math.ceil(this.calm?n/4:n*this.dust);
+    for(let i=0;i<n;i++){
+      const a=Math.random()*2*Math.PI,v=2+Math.random()*9;
+      this.bits.push({x,y,z:2,vx:Math.cos(a)*v,vy:Math.sin(a)*v,vz:6+Math.random()*9,r:.24+Math.random()*.16,color:CONFETTI[Math.floor(i/n*CONFETTI.length)],life:1,slip:Math.random()*7});
+    }
   }
   say(x,y,text,color=PAPER,big=1){this.words.push({x,y,text,color,big,t:0});if(this.words.length>12)this.words.shift();}
   flash(cells,color){
@@ -276,6 +285,7 @@ export class View{
         if(v&&this.preview.catches(v.x,v.y))this.preview.drawRing(c,v.x,v.y,mineColor,t,this.calm,true);
         if(d&&this.preview.catches(d.x,d.y))this.preview.drawRing(c,d.x,d.y,mineColor,t,this.calm,true);
         if(gun&&!shot&&this.preview.catches(gun.x,gun.y))this.preview.drawRing(c,gun.x,gun.y,mineColor,t,this.calm,true);
+        if(island.ball&&!island.ball.to&&this.preview.catches(island.ball.x,island.ball.y))this.preview.drawRing(c,island.ball.x,island.ball.y,mineColor,t,this.calm,true);
         if(cr&&this.preview.catches(cr.sx,cr.sy))this.preview.drawRing(c,cr.sx,cr.sy,mineColor,t,this.calm,true);
         if(rc&&rc.state===0&&this.preview.catches(rc.sx,rc.sy))this.preview.drawRing(c,rc.sx,rc.sy,mineColor,t,this.calm,true);
         if(k&&this.preview.catches(k.sx,k.sy))this.preview.drawRing(c,k.sx,k.sy,mineColor,t,this.calm,true);
@@ -350,13 +360,18 @@ export class View{
       c.globalAlpha=1;
     }
     this.snaps=this.snaps.filter(s=>s.t<1);
+    // The beach ball, and the way it is going.
+    const ball=island.ball,ballAt=island.bouncing(now),pose=ball&&ballPose(ball,ballAt,now,t,this.calm);
+    if(ballAt?.flying&&!this.calm)ballPath(c,ball,ballAt,COLORS[ball.by]||{light:PAPER},ground,lift,seen);
+    // The ducklings of whoever it belongs to hop along with it.
+    this.parade.hop=ballAt?.flying&&me&&ball.by===me.id?(this.calm?.001:Math.max(.001,Math.min(1,ballAt.z))):0;
     drift(island,now,dt);
     this.parade.sheet=false;
     for(const h of island.haunts.values())if(h.own&&me&&h.by===me.id)this.parade.sheet=true;
     const rc=island.raccoon;
     this.parade.bandit=!!(rc&&rc.state>=1&&rc.bandit&&me&&rc.by===me.id);
     this.parade.follow(this.volley.busy?null:trail,me,t,dt,TILT,this.calm,Math.min(ui.w,ui.h)/(2*this.base),mp);
-    this.parade.draw(c,stand,t,this.calm,fine);
+    this.parade.draw(c,stand,t,this.calm,fine,ballAt);
     // Tails.
     for(const p of island.players.values()){
       const list=p===me?trail:island.tail(p);
@@ -397,6 +412,13 @@ export class View{
     if(art&&seen(art.x,art.y,6))up.push({x:art.x,y:art.y,artist:true});
     if(canvasSpot&&seen(canvasSpot.x,canvasSpot.y,5))up.push({...canvasSpot,easel:true});
     if(rc&&seen(rc.sx,rc.sy,6))up.push({x:rc.sx,y:rc.sy,raccoon:rc});
+    if(pose&&seen(pose.x,pose.y,8))up.push({x:pose.x,y:pose.y,ball:pose});
+    for(const s of this.strays){
+      s.t+=dt;
+      const gone=blownAway(s);
+      if(!gone)s.done=true;else if(seen(gone.x,gone.y,4))up.push({x:gone.x,y:gone.y,ball:gone});
+    }
+    this.strays=this.strays.filter(s=>!s.done);
     for(const r of this.raccoonRun){
       r.t+=dt;
       const u=Math.min(1,r.t/r.dur);
@@ -548,6 +570,14 @@ export class View{
           stand(o.x-.65,o.y,.04,.12);
           artist(c,fine*.04,this.calm?0:t,art.by,this.calm?1:Math.max(0,(ARTIST.paint-art.until+now)/HZ));
         }
+      }else if(o.ball){
+        const {z,fade=1}=o.ball,by=fade<1||o.ball!==pose?0:ball.by,low=1/(1+z*.16);
+        ground();
+        if(o.ball===pose&&!ball.to)ring(c,ball.x,ball.y,3.7,this.calm?0:-t*.6);
+        c.globalAlpha=(ball?.to?.36:.24)*fade;disc(c,o.x,o.y+.3,BALL.r*low,BALL.r*.8*low,INK);c.globalAlpha=fade;
+        stand(o.x,o.y+.6,BALL.r,z);
+        beachBall(c,{by,roll:o.ball.roll,squash:o.ball.squash},fine*BALL.r);
+        c.globalAlpha=1;
       }else if(o.raccoon){
         const r=o.raccoon,face=Math.cos(r.sd)<0?-1:1;
         const pose=r.state===0?(r.glance?'glance':'sneak'):r.state===1?(r.bandit?'shrug':'salute'):r.state===2?'sprint':'bolt';
@@ -644,6 +674,12 @@ export class View{
         // Down the barrel head first.
         stand(o.x,o.y,grow*(p.aloft?1-.45*p.aloft.u:1),(home?THICK:.12)+o.z);
         if(o.spin)c.rotate(o.spin);
+        // A mighty headbutt: back, and then all of it forward.
+        const butt=(t-p.butt)/.42;
+        if(butt<1&&!this.calm){
+          const push=Math.sin(butt*Math.PI*1.5-.6)*(1-butt)*1.1;
+          c.translate(Math.cos(p.sd)*push,Math.sin(p.sd)*push*TILT);c.rotate(Math.cos(p.sd)*push*.5);c.scale(1+push*.22,1-push*.22);
+        }
         // Hot Sauce burns behind the back, not in the face.
         if(p.flags&2)for(let i=0;i<3;i++){const u=(t*2.4+i/3)%1;c.globalAlpha=1-u;poly(c,i%2?'#ff9626':'#ff4f29',-.85+i*.85-.16,.1-u*.2,-.85+i*.85,-1.3-u*1.1,-.85+i*.85+.16,.1-u*.2);c.globalAlpha=1;}
         const royal=island.crown===p.id&&!this.flight;
@@ -730,6 +766,7 @@ export class View{
     // Draw adjacent drops of the same colour in a single path, in screen order.
     let ink=null;
     for(const b of this.bits){
+      if(b.slip!==undefined&&b.vz<0){const slow=Math.exp(-dt*3);b.vx*=slow;b.vy*=slow;b.vz=Math.max(b.vz,-3.4);b.vz+=17*dt;}
       b.vz-=24*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
       if(b.z<0){b.z=0;b.vx=b.vy=0;b.life-=dt*2.2;}
       const y=b.y*TILT-b.z;
@@ -739,7 +776,7 @@ export class View{
         c.fillStyle=ink=b.color;c.beginPath();
       }
       const r=b.r*b.life*1.25,x=b.x-X,dy=y-Y*TILT;
-      c.moveTo(x+r,dy);c.ellipse(x,dy,r,b.z?r:r*.5,0,0,2*Math.PI);
+      c.moveTo(x+r,dy);c.ellipse(x,dy,r,b.z?b.slip===undefined?r:r*(.2+.8*Math.abs(Math.sin(t*9+b.slip))):r*.5,0,0,2*Math.PI);
     }
     if(ink)c.fill();
     this.bits=this.bits.filter(b=>b.life>0);
@@ -780,6 +817,7 @@ export class View{
       if(rc.state===0)this.bubble('psst!',rc.sx,rc.sy,2.6+bob,52);
       else if(rc.state===1)this.bubble(rc.bandit?'2nd place!':'aye aye!',rc.sx,rc.sy,2.8+bob,rc.bandit?84:70);
     }
+    if(ball&&!ball.to&&seen(ball.x,ball.y,4))this.bubble('boing?',pose.x,pose.y,5.6+pose.z,62);
     for(const r of this.raccoonRun)if(r.caught&&seen(r.x,r.y,4)){
       const bob=this.calm?0:Math.sin(t*14)*.12;
       this.bubble('squeak!',r.x,r.y,2.3+bob,68);

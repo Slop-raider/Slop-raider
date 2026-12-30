@@ -304,7 +304,7 @@ function landing({x,y},runs){
 }
 
 export class Parade{
-  birds=[];divers=[];sheet=false;bandit=false; // Dressed up as ghosts (revenge) or bandits (leader heist).
+  birds=[];divers=[];fans=[];hop=0;sheet=false;bandit=false; // Dressed up as ghosts (revenge) or bandits (leader heist).
   follow(path,p,t,dt,tilt,calm,room,mum=null){
     if(!path){this.birds=[];this.trip=null;return;}
     if(this.trip!==p.trip){
@@ -330,6 +330,17 @@ export class Parade{
       return {x:bx,y:by,face,born,bucket,step:salute?0:step,trip:salute?0:trip,salute};
     });
   }
+  // My loop sent the beach ball off. They stay where they are to watch it, and hop along (hop: how high it is, 0 to 1).
+  watch(t){
+    this.fans=this.birds.map(b=>({...b,step:0}));
+    if(this.fans.length)play.cheer(this.fans.length);
+    this.birds=[];this.trip=null;
+  }
+  // Off you go: the ball is gone or somebody else's, or their hero leaves without them.
+  release(t){
+    this.fans.forEach((b,i)=>this.divers.push({...b,tx:b.x,ty:b.y,salute:false,at:t+.1+i*.05}));
+    this.fans=[];
+  }
   close(cells,t,sovereign){
     if(!this.birds.length||!cells.length)return;
     play.cheer(this.birds.length);
@@ -342,13 +353,20 @@ export class Parade{
   dive(birds,t,p){
     birds.forEach((b,i)=>{const a=i*2.4;this.divers.push({...b,tx:p.sx+Math.cos(a)*2.4,ty:p.sy+Math.sin(a)*2.4,salute:false,at:t+.1+i*.08});});
   }
-  draw(c,stand,t,calm,scale){
+  draw(c,stand,t,calm,scale,at){
+    if(this.fans.length&&(!this.hop||this.birds.length))this.release(t);
+    for(const d of this.fans){
+      stand(d.x,d.y,1,.3);
+      c.globalAlpha=.22;disc(c,0,.26,.51,.15,INK);c.globalAlpha=1;
+      stand(d.x,d.y,1,.6+this.hop*1.3);
+      waddle(c,{...d,face:at&&at.x<d.x?-1:1,sheet:this.sheet,bandit:this.bandit,size:1.18,cheer:this.hop>.3},scale*1.18);
+    }
     for(const d of this.birds){
-      const pop=clamp((t-d.born)*6),hop=calm?0:.32*arc(pop)+.09*Math.abs(d.step);
+      const pop=clamp((t-d.born)*6),hop=(calm?0:.32*arc(pop)+.09*Math.abs(d.step))+this.hop*1.1;
       stand(d.x,d.y,1);
       c.globalAlpha=.22;disc(c,0,.46,.51,.15,INK);c.globalAlpha=1;
       stand(d.x,d.y,1,hop-.26*d.trip);
-      waddle(c,{...d,sheet:this.sheet,bandit:this.bandit,size:1.13*(calm?1:.55+.45*pop+.24*arc(pop)),open:pop<1,tilt:d.trip*1.14},scale*1.13);
+      waddle(c,{...d,sheet:this.sheet,bandit:this.bandit,size:1.13*(calm?1:.55+.45*pop+.24*arc(pop)),open:pop<1,cheer:this.hop>.3,tilt:d.trip*1.14},scale*1.13);
       if(d.trip>.6){
         for(const s of [-1,1]){
           disc(c,s*.45,-.84,.05,.16,PAPER);disc(c,s*.45,-.84,.14,.05,PAPER);

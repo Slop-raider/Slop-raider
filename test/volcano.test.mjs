@@ -111,12 +111,12 @@ test('bots want it, too',()=>{
     if(t==='smoke'){smoke++;assert.ok(w.time-last>45*HZ);last=w.time;}
   }}),bot=()=>w.enter(newBot(w.alive.map(p=>p.name),w.random));
   for(let i=0;i<12;i++)bot();
-  for(let t=0;t<HZ*60*8;t++){
+  for(let t=0;t<HZ*60*10;t++){
     for(const p of w.alive)if(w.players.get(p.id)===p)w.walk(p,steer(w,p));
     w.tick();
     if(t%50===0&&w.players.size<12)bot();
   }
-  assert.ok(smoke>=4,smoke+' volcanoes');assert.ok(blown>=2,blown+' eruptions');books(w);
+  assert.ok(smoke>=3,smoke+' volcanoes');assert.ok(blown>=2,blown+' eruptions');books(w);
 });
 test('whoever comes later sees the volcano that is there, and everybody the same land afterwards',()=>{
   const arena=new Arena({random:dice(9)}),{world:w}=arena,island=new Island(()=>{});

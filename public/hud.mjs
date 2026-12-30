@@ -8,6 +8,7 @@ import {house} from './crab.mjs';
 import {cannonIcon} from './cannon.mjs';
 import {artist,easel,mouseIcon,paw,thread} from './artist.mjs';
 import {raccoonIcon} from './raccoon.mjs';
+import {ballIcon} from './ball.mjs';
 
 export const pct=n=>(n>=10?n.toFixed(0):n.toFixed(1))+'%';
 export const DARES=[
@@ -18,7 +19,7 @@ export const PRIZE=80;
 function ventIcon(c,scale,rise=1){
   stamp(c,'vent'+rise,scale,-1.6,-1.8,3.2,2.4,g=>volcano(g,{rise}));
 }
-export const causes={cut:n=>n+' cut your tail',loop:n=>n+' looped you whole',land:n=>n+' took all your land',king:()=>'The Slop King stepped on your tail',mum:n=>n?n+'\'s giant duck stomped your tail':'A giant duck stomped your tail',left:()=>'You left the island',away:()=>'You fell asleep'};
+export const causes={cut:n=>n+' cut your tail',loop:n=>n+' looped you whole',ball:n=>n+'\'s beach ball rolled over your tail',land:n=>n+' took all your land',king:()=>'The Slop King stepped on your tail',mum:n=>n?n+'\'s giant duck stomped your tail':'A giant duck stomped your tail',left:()=>'You left the island',away:()=>'You fell asleep'};
 
 export class Hud{
   buttons=[];faces=new Map();board=new Plate();chart=new Plate();charted='';chartAt=0;
@@ -243,6 +244,17 @@ export class Hud{
       text(c,label,43,0,16,mineHeist?YELLOW:'#ff9db1','left',0,150);
       c.restore();
     }
+    // The beach ball is up. Whose is it, and for how long?
+    const ball=island.ball,ballAt=island.bouncing(island.show+3);
+    if(me&&ball?.to){
+      const y=badgeY(),own=ball.by===me.id,seconds=Math.max(0,Math.ceil((ball.until-island.n)/HZ));
+      c.save();c.translate(lx,y);c.scale(badgeS,badgeS);
+      slab(c,0,-17,205,34,13,INK);
+      c.save();c.translate(22,0);c.scale(13,13);ballIcon(c,ball.by,13*ui.r*badgeS);c.restore();
+      text(c,own?'YOUR BALL!':'HEAD THE BALL!',43,0,16,own?YELLOW:COLORS[ball.by]?.light||PAPER,'left',0,122);
+      text(c,seconds+'s',193,0,16,seconds<=2?'#ff8ba6':PAPER,'right',0);
+      c.restore();
+    }
     // A copy on the HUD lets everybody watch even when both ends are off screen.
     const art=island.artist,sig=island.signature,spot=art?.canvas||art;
     const painter=island.players.get(art?.by),paintId=art?.thief||art?.by;
@@ -350,6 +362,11 @@ export class Hud{
       const s=small?4.5:6.2;
       c.save();c.translate(X,Y);c.scale(s,s);raccoonIcon(c,s*ui.r);c.restore();
     }
+    if(ball){
+      const X=x0+(ballAt.x-MID)*k,Y=y0+(ballAt.y-MID)*k*.86,s=(small?4:5.5)*(1+.35*ballAt.z);
+      if(!ui.view.calm&&!ball.to){const u=ui.t*.9%1;c.globalAlpha=1-u;c.strokeStyle=YELLOW;c.lineWidth=2;c.beginPath();c.ellipse(X,Y,3+u*9,(3+u*9)*.86,0,0,2*Math.PI);c.stroke();c.globalAlpha=1;}
+      c.save();c.translate(X,Y);c.scale(s,s);ballIcon(c,ball.by,s*ui.r);c.restore();
+    }
     const gun=island.cannon,shot=gun?.shot;
     if(gun&&!(shot?.landAt&&island.n>shot.landAt)){
       const s=mr*.12,X=x0+(gun.x-MID)*k,Y=y0+(gun.y-MID)*k*.86;
@@ -399,6 +416,7 @@ export class Hud{
     if(gun&&!shot)this.arrow(gun.x,gun.y,'#a25bff',()=>{c.save();c.scale(.46,.46);c.translate(-.3,1.35);cannonIcon(c,ui.r*(small?17:21)*.35);c.restore();});
     if(cr)this.arrow(cr.sx,cr.sy,'#ff6fa3',()=>{c.save();c.scale(.54,.54);c.translate(0,.85);house(c,cr.kind,ui.r*(small?17:21)*.4);c.restore();});
     if(rc&&(rc.state===0||rc.state===3))this.arrow(rc.sx,rc.sy,rc.state===3&&COLORS[rc.by]?COLORS[rc.by].main:'#a5a5bc',()=>{c.save();c.scale(.9,.9);raccoonIcon(c,ui.r*(small?17:21)*.68);c.restore();});
+    if(ball)this.arrow(ballAt.x,ballAt.y,COLORS[ball.by]?.main||'#ff4f79',()=>{c.save();c.scale(.95,.95);ballIcon(c,ball.by,ui.r*(small?17:21)*.72);c.restore();});
     if(spot)this.arrow(spot.x,spot.y,paintId?COLORS[paintId].light:YELLOW,()=>{
       const s=(small?17:21)*ui.r;
       if(painter){c.scale(.035,.035);c.translate(0,26);easel(c,.035*s,art.line,paintId);}

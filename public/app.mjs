@@ -1,4 +1,4 @@
-import {N,HZ,LAND,VOTE,KING,CRAB,RACCOON,COIN,SLIME,CHEST,GOLD,POWERS,at,turnTo} from './world.mjs';
+import {N,HZ,LAND,VOTE,KING,CRAB,RACCOON,BALL,COIN,SLIME,CHEST,GOLD,POWERS,at,turnTo} from './world.mjs';
 import {Arena} from './arena.mjs';
 import {Island} from './link.mjs';
 import {View,TILT} from './view.mjs';
@@ -244,6 +244,14 @@ function event(type,a,what){
         if(id===you){view.say(x,y+1,'+'+Math.max(.1,n/LAND*100).toFixed(1)+'%',COLORS[id].light,1.35);play.land(1);}
         return;
       }
+      // Under every bounce of the beach ball. Only the big splash at the end gets a number.
+      if(loop===9){
+        const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+.5;
+        if(id!==you&&!loud(x,y))return;
+        const n=view.flash(cells,COLORS[id]);
+        if(id===you&&n>40)view.say(x,y+7,'+'+(n/LAND*100).toFixed(1)+'%',COLORS[id].light,1.3);
+        return;
+      }
       // Slop from the volcano comes down far from whoever set it off.
       if(loop===2){
         const c=cells[0]+(cells[1]>>1),x=c%N+.5,y=Math.floor(c/N)+1.5,far=loud(x,y);
@@ -289,9 +297,9 @@ function event(type,a,what){
       view.splash(what.x,what.y,COLORS[id].main,26,1.2);
       if(by===you&&you){
         const revenge=id===ui.nemesis&&what.name===ui.foeName;
-        view.say(what.x,what.y,how==='loop'?'SWALLOWED!':how==='mum'?'STOMPED!':'SPLAT!',YELLOW,1.5);
+        view.say(what.x,what.y,how==='loop'?'SWALLOWED!':how==='mum'?'STOMPED!':how==='ball'?'FLATTENED!':'SPLAT!',YELLOW,1.5);
         if(island.crown===id)notify((revenge?'REVENGE! ':'')+'CROWN STOLEN! +'+KING.bounty+' BONUS COINS',YELLOW,3);
-        else notify(revenge?'REVENGE! '+what.name+' IS GONE. +25 COINS':how==='mum'?'MUM STOMPED '+what.name+'! +10 COINS':'YOU '+(how==='cut'?'SPLATTED ':'SWALLOWED ')+what.name+'! +10 COINS',YELLOW);
+        else notify(revenge?'REVENGE! '+what.name+' IS GONE. +25 COINS':how==='mum'?'MUM STOMPED '+what.name+'! +10 COINS':how==='ball'?'YOUR BALL FLATTENED '+what.name+'! +10 COINS':'YOU '+(how==='cut'?'SPLATTED ':'SWALLOWED ')+what.name+'! +10 COINS',YELLOW);
         if(revenge){ui.wallet+=25;keep();}
         view.shake=.8;play.splat();play.kill();buzz(60);
         dared('cut');if(how==='loop')dared('loop');
@@ -479,6 +487,45 @@ function event(type,a,what){
         notify('A SNEAKY RACCOON! LOOP IT TO ROB THE LEADER!','#d8c8ff',3.5);
       }
       return;
+    case 'ball':
+      if(ui.mode==='play'){play.ballHello(.45+.55*loud(a[0],a[1]));notify('A GIANT BEACH BALL! LOOP IT!',YELLOW,3.5);}
+      return;
+    case 'ballbye':
+      view.strays.push({x:a[0],y:a[1],t:0});
+      return;
+    case 'ballhit':{
+      const [id,from,x,y,,rally]=a,mine=id===you&&you,lost=from===you&&you&&!mine,far=loud(x,y),p=island.players.get(id);
+      ui.bops=0;
+      if(p)p.butt=ui.t;
+      // Sent off by my own loop: they stay to watch instead of diving in.
+      if(mine&&rally===1&&from!==id){view.parade.watch(ui.t);homecoming=null;}
+      if(far||mine||lost){view.splash(x,y,COLORS[id].light,18,1.2);view.say(x,y,from===id?'NICE!':rally>1?'BONK! x'+rally:'BONK!',COLORS[id].light,1.6);}
+      if(ui.mode!=='play')return;
+      play.header(mine||lost?1:.3+.7*far);view.shake=Math.max(view.shake,mine?.7:.35*far);
+      if(from===id){if(mine)buzz(30);return;}
+      if(mine){buzz(60);notify(rally>1?'GREAT HEADER! IT\'S YOUR BALL NOW':'HEADBUTT! EVERY BOUNCE IS YOUR LAND',YELLOW,3.2);}
+      else if(lost){buzz([40,30,40]);notify(name(id)+' STOLE YOUR BALL! HEAD IT BACK!','#ff9db1',3.2);}
+      else if(rally===1)notify(name(id)+' HAS THE BALL. WALK INTO IT TO STEAL IT!',COLORS[id].light,3.4);
+      return;
+    }
+    case 'ballhop':{
+      const [how,x,y]=a,{by}=island.ball||{};
+      if(!how)return;
+      ui.bops=(ui.bops||0)+1;
+      const far=loud(x,y),mine=by===you&&you;
+      if(far){view.splash(x,y,COLORS[by]?.main||'#f0dfb4',how===2?14:8,how===2?1:.7);view.shake=Math.max(view.shake,.2*far);}
+      if(far&&how===2)view.say(x,y,'BOING!',COLORS[by]?.light||PAPER,1.2);
+      if(ui.mode==='play')play.bop(ui.bops,mine?Math.max(.35,far):far,how===2);
+      return;
+    }
+    case 'ballpop':{
+      const [id,x,y]=a,mine=id===you&&you,far=loud(x,y);
+      if(far||mine){view.splash(x,y,COLORS[id]?.main||PAPER,26,1.4);view.confetti(x,y);view.say(x,y,'BANG!',YELLOW,2);}
+      if(ui.mode!=='play')return;
+      play.ballPop(mine?1:.25+.75*far);view.shake=Math.max(view.shake,mine?.8:.6*far);
+      if(mine){buzz([80,30,30]);notify('BANG! ONE LAST BIG SPLASH FOR YOU',COLORS[id].light,3);}
+      return;
+    }
     case 'raccoonbye':
       if(loud(a[0],a[1]))view.splash(a[0],a[1],'#f0dfb4',10,.6);
       return;
@@ -839,6 +886,14 @@ function watchOut(me){
       for(let i=0;i<me.points.length;i+=2){
         const px=me.points[i][0]-m.x0,py=me.points[i][1]-m.y0,proj=px*ux+py*uy;
         if(proj>-4&&proj<ahead+2&&Math.abs(px*-uy+py*ux)<5.2){ui.danger=1;break;}
+      }
+    }
+    const b=island.ball,at=!ui.danger&&b?.to&&b.by&&b.by!==me.id&&island.bouncing(island.n);
+    if(at){
+      const far=Math.hypot(b.x1-b.x0,b.y1-b.y0)||1,ux=(b.x1-b.x0)/far,uy=(b.y1-b.y0)/far;
+      for(let i=0;i<me.points.length;i+=2){
+        const px=me.points[i][0]-at.x,py=me.points[i][1]-at.y,ahead=px*ux+py*uy;
+        if(ahead>-1&&ahead<BALL.hop*1.5&&Math.abs(px*-uy+py*ux)<BALL.cut+1){ui.danger=1;break;}
       }
     }
     if(!ui.danger)for(const p of island.players.values())if(p!==me&&close(p)){ui.danger=1;break;}

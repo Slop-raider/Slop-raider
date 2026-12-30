@@ -24,7 +24,7 @@ function empty(seed=1){
 }
 const books=w=>{for(const p of w.players.values())assert.equal(p.land,w.owner.reduce((n,o)=>n+(o===p.id),0));};
 
-test('it comes about every 80 seconds, alone, and sinks again when nobody wants it',()=>{
+test('it comes about every 108 seconds, alone, and sinks again when nobody wants it',()=>{
   const {w,of,wait}=empty(2);
   w.volcanoAt=5;w.cannonAt=10;
   wait(20);

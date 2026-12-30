@@ -1,5 +1,5 @@
 // Computer blobs. They see the island like anybody else, and only steer.
-import {N,MID,RADIUS,SPEED,HZ,CHEST,COIN,CANNON,at,isle,percent} from './world.mjs';
+import {N,MID,RADIUS,SPEED,HZ,CHEST,COIN,CANNON,BALL,at,isle,percent} from './world.mjs';
 
 const NAMES='GLOOP,MR DRIP,BLORB,SQUISH,OOZY,PUDDLE,SLIMON,GOOBER,SPLOTCH,JELLY JAN,MUCK,BLOBERT,DRIZZLE,GUNK,SOUPY,STICKY RIK,WOBBLES,SLURP,PLOP,GRAVY,CUSTARD,FONDUE,SIR OOZE,GLOBBY'.split(',');
 export function newBot(taken,random=Math.random){
@@ -44,6 +44,15 @@ function threat(w,p){
       if(proj>-4&&proj<ahead+2&&Math.abs(px*-uy+py*ux)<5.5)most=Math.min(most,Math.max(0,proj*.35));
     }
   }
+  // Or a beach ball is about to roll over it.
+  const b=w.ball;
+  if(b?.to&&b.p&&b.p!==p){
+    const ux=Math.cos(b.dir),uy=Math.sin(b.dir);
+    for(let i=0;i<p.points.length;i+=3){
+      const px=p.points[i][0]-b.x,py=p.points[i][1]-b.y,ahead=px*ux+py*uy;
+      if(ahead>-1&&ahead<BALL.hop*1.5&&Math.abs(px*-uy+py*ux)<BALL.cut+1)most=Math.min(most,Math.max(0,ahead*.4));
+    }
+  }
   return most;
 }
 const inside=c=>{const d=Math.hypot(c[0]-MID,c[1]-MID);return d>RADIUS-1?[MID+(c[0]-MID)/d*(RADIUS-1),MID+(c[1]-MID)/d*(RADIUS-1)]:c;};
@@ -51,13 +60,13 @@ const inside=c=>{const d=Math.hypot(c[0]-MID,c[1]-MID);return d>RADIUS-1?[MID+(c
 function raceTarget(w,p){
   if(w.volcano)return w.volcano.up<=w.time?w.volcano:null;
   if(w.artist?.p)return w.artist.thief||w.artist.p===p?null:w.artist.canvas;
-  const v=w.duck||w.crab||w.cannon||w.raccoon||w.artist;
-  if(!v||w.time-v.born<=3*HZ||w.cannon?.p||w.raccoon&&w.raccoon.state!=='sneak')return null;
+  const v=w.duck||w.crab||w.cannon||w.raccoon||w.artist||w.ball;
+  if(!v||w.time-v.born<=3*HZ||w.cannon?.p||w.ball?.to||w.raccoon&&w.raccoon.state!=='sneak')return null;
   return v;
 }
 function rush(w,p,m,v){
   if(!v)return null;
-  // With six events sharing the island, don't let an overlooked one stall the queue.
+  // With seven events sharing the island, don't let an overlooked one stall the queue.
   const eager=v===w.artist?.canvas||w.time-(v.born??v.up)>8*HZ;
   if(w.random()>(eager?.85:.5)||far(p,[v.x,v.y])>m.greed*(eager?3.5:2.5))return null;
   const a=Math.atan2(v.y-p.y,v.x-p.x),side=w.random()<.5?1:-1,r=v===w.crab||v===w.raccoon?5:4.5;
@@ -111,6 +120,12 @@ export function steer(w,p,m=p.mind){
   if(!goal&&rc&&rc.state==='bolt'&&rc.p!==p){
     const d=far(p,[rc.x,rc.y]);
     if(d<(rc.v===p?30:18)){m.plan=null;goal=[rc.x,rc.y];}
+  }
+  // Some of them can't resist a header. They make up their minds at every bounce.
+  const ball=w.ball;
+  if(!goal&&ball?.to&&ball.p!==p){
+    if(m.hop!==ball.from){m.hop=ball.from;m.header=w.random()<.4+m.nasty;}
+    if(m.header&&far(p,[ball.x1,ball.y1])<15){m.plan=null;goal=far(p,[ball.x,ball.y])<9?[ball.x,ball.y]:[ball.x1,ball.y1];}
   }
   if(!goal&&m.chase){
     const {v,until}=m.chase;

@@ -199,7 +199,7 @@ test('bot island spawns ducklings and volcanoes without ever overlapping, and ke
     if(t==='smoke'){volcs++;assert.equal(w.duck,null,'no duck during volcano');assert.equal(w.mum,null,'no mum during volcano');}
   }}),bot=()=>w.enter(newBot(w.alive.map(p=>p.name),w.random));
   for(let i=0;i<12;i++)bot();
-  for(let t=0;t<HZ*60*6;t++){
+  for(let t=0;t<HZ*60*9;t++){
     for(const p of w.alive)if(w.players.get(p.id)===p)w.walk(p,steer(w,p));
     w.tick();
     assert.ok(!(w.volcano&&(w.duck||w.mum)),'never volcano + duck/mum at once');
