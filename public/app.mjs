@@ -1,1205 +1,437 @@
-// Every Blink — client controller, tactile eyelid hold/release loop,
-// spot-the-change hit testing, and the interactive Morning Flipbook.
-import {
-  ROOM_W, ROOM_H, CORE, NIGHT_LENGTH, MAX_MISTAKES,
-  WATER_START_S, MAX_HOLD_S, BLINK_MS,
-  buildNightDeck, clockLabel, getMutation, hitMutation, inRoom, houseNights,
-} from './room.mjs';
-import { drawRoom, drawEyelids, drawFlipbookCard, rrect } from './art.mjs';
-import { Sound } from './sound.mjs';
+import { X,Y,MAX_POINTS,SECONDS,names,templates,route,ride,judge,valid } from './stage.mjs';
 import { Link } from './link.mjs';
+import { Sound } from './sound.mjs';
+import { ink,cream,gold,red,mint,pen,push,pop,grad,dot,box,line,path,label,spark,glow,cabin,table,arm,sailor,napkin,stencil,print,machine,supplies,cup,title,timer,soundIcon,galleryIcon,nib,loupe,station,conductor } from './art.mjs';
 
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-const actionsEl = document.getElementById('actions');
-const statusEl = document.getElementById('status');
-
-const sound = new Sound();
-let W = 1280, H = 800, DPR = 1;
-let roomTransform = { ox: 0, oy: 0, scale: 1 };
-
-// Interactive UI hit rects rebuilt each frame (also mirrored as accessible buttons in #actions)
-let buttons = [];
-let scrubRect = null;
-let draggingScrub = false;
-let lastAccessKey = '';
-
-// Game state
-const state = {
-  mode: 'title', // 'title' | 'study' | 'blink' | 'spot' | 'asleep' | 'dawn' | 'flipbook' | 'gallery'
-  nightNum: 1,
-  deck: buildNightDeck(Math.random, 1),
-  applied: 0, // how many mutations from deck[0..applied-1] are currently visible in the room
-  spotted: 0, // how many changes have been spotted
-  mistakes: 0,
-  missedId: null, // if fell asleep, which mutation defeated the player
-
-  // Eyelid & watering physics
-  holding: false,
-  holdTime: 0,
-  lidClose: 0,
-  water: 0,
-  blinkStart: 0,
-  blinkSwapped: false,
-
-  // Feedback / transitions
-  phaseStart: 0,
-  toast: '',
-  toastUntil: 0,
-  highlightId: null,
-  highlightUntil: 0,
-  wrongRipples: [], // { x, y, at }
-  banner: '',
-  bannerUntil: 0,
-
-  // Keyboard reticle (shown only when using arrow keys in spot mode)
-  gaze: { active: false, x: ROOM_W * 0.5, y: ROOM_H * 0.45 },
-  keys: new Set(),
-
-  // Morning Flipbook state
-  flip: {
-    owner: 'Your Night',
-    deck: [],
-    maxPage: 0,
-    survived: false,
-    mistakes: 0,
-    missedId: null,
-    page: 0,
-    playing: false,
-    lastStepAt: 0,
-    showRing: true,
-    viewingOther: false,
-  },
-
-  // Multiplayer Tonight's Sleepers list
-  sleepers: houseNights(),
-  taken: false,
-  guest: false,
-  myName: 'Sleeper',
-  lastFrameAt: 0,
-};
-
-function announce(msg) {
-  if (statusEl && statusEl.textContent !== msg) statusEl.textContent = msg;
+const canvas=document.getElementById('c'), g=canvas.getContext('2d');
+const actions=document.getElementById('actions'),status=document.getElementById('status');
+const sound=new Sound();
+const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
+let W,H,A,scale,phone,cy,zoom,ratio;
+let mode='ready',overlay='',design=0,passenger=0,round,stats,rideNow,down=0,hand=[0,0],hover=false;
+let buttons=[],pointer=[-5000,0],chosen=-1,keys=new Set(),last=0,signature='';
+let rows=[],page=0,tab=0,local=[],puzzle=null,answer=null,example=0,online=false;
+let message='',until=0;
+const clock=()=>performance.now()/1000;
+const say=s=>{status.textContent=s};
+function toast(s){message=s;until=clock()+3.2;say(s)}
+function resize(){
+  const {width,height}=canvas.getBoundingClientRect();
+  const r=width/height;
+  phone=r<1.14;
+  H=phone?Math.max(930,612/r):800;W=H*r;
+  scale=width/W;A=W/2;
+  cy=phone?H*.55:426;
+  zoom=phone?Math.min(W/502,H/825,1.48):1;
+  ratio=Math.min(2,window.devicePixelRatio||1,2400/width,1800/height);
+  canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
 }
-
-function showBanner(text, ms = 3200) {
-  state.banner = text;
-  state.bannerUntil = performance.now() + ms;
-}
-
-const link = new Link((m) => {
-  if (m.t === 'auth') {
-    state.guest = false;
-    state.taken = false;
-    state.myName = m.auth?.name || 'Sleeper';
-  } else if (m.t === 'guest') {
-    state.guest = true;
-  } else if (m.t === 'taken') {
-    state.taken = true;
-  } else if (m.t === 'sleepers' && Array.isArray(m.rows)) {
-    state.sleepers = m.rows.length ? m.rows : houseNights();
-  } else if (m.t === 'reward') {
-    if (m.granted && m.kind === 'vote') showBanner('Vote earned for staying awake!', 3800);
-    if (m.granted && m.kind === 'proposal') showBanner('New Idea earned for reaching Dawn!', 4200);
-  }
-});
-
-function resize() {
-  W = Math.max(320, window.innerWidth || 1280);
-  H = Math.max(320, window.innerHeight || 800);
-  DPR = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.round(W * DPR);
-  canvas.height = Math.round(H * DPR);
-  computeRoomTransform();
-}
-
-function computeRoomTransform() {
-  const portrait = H > W * 1.08;
-  if (portrait) {
-    // Fit CORE width nicely across mobile portrait with headroom for top bar & lower hold pad
-    const availW = W * 0.98;
-    const availH = H * 0.66;
-    const scale = Math.min(availW / CORE.w, availH / CORE.h);
-    const ox = W * 0.5 - (CORE.x + CORE.w * 0.5) * scale;
-    const oy = H * 0.45 - (CORE.y + CORE.h * 0.5) * scale;
-    roomTransform = { ox, oy, scale };
-  } else {
-    // Landscape: cover/fit smoothly so the whole core bedroom fills the viewport cleanly
-    const scale = Math.min(W / CORE.w, (H - 12) / CORE.h);
-    const ox = W * 0.5 - ROOM_W * 0.5 * scale;
-    const oy = H * 0.5 - ROOM_H * 0.5 * scale;
-    roomTransform = { ox, oy, scale };
-  }
-}
-
-function screenToRoom(sx, sy) {
-  return [
-    (sx - roomTransform.ox) / roomTransform.scale,
-    (sy - roomTransform.oy) / roomTransform.scale,
-  ];
-}
-
-function startNight() {
-  sound.enable();
-  state.deck = buildNightDeck(Math.random, state.nightNum);
-  state.applied = 0;
-  state.spotted = 0;
-  state.mistakes = 0;
-  state.missedId = null;
-  state.holding = false;
-  state.holdTime = 0;
-  state.lidClose = 0.16;
-  state.water = 0;
-  state.toast = 'Ordinary bedroom. Hold to study, release to blink.';
-  state.toastUntil = performance.now() + 4500;
-  state.highlightId = null;
-  state.highlightUntil = 0;
-  state.wrongRipples = [];
-  state.mode = 'study';
-  state.phaseStart = performance.now();
-  link.send({ t: 'begin', deck: state.deck });
-  announce('Ordinary bedroom. Hold to keep your eyes open, release to blink.');
-}
-
-function triggerBlink(now = performance.now()) {
-  if (state.mode !== 'study') return;
-  state.holding = false;
-  state.holdTime = 0;
-  state.water = 0;
-  state.mode = 'blink';
-  state.blinkStart = now;
-  state.blinkSwapped = false;
-  sound.blink();
-}
-
-function openFlipbook({ owner, deck, maxPage, survived, mistakes, missedId, viewingOther = false }) {
-  state.mode = 'flipbook';
-  state.holding = false;
-  state.water = 0;
-  state.lidClose = 0;
-  state.flip = {
-    owner,
-    deck: deck.slice(),
-    maxPage: Math.max(0, Math.min(deck.length, maxPage)),
-    survived,
-    mistakes,
-    missedId: missedId || null,
-    page: 0,
-    playing: false,
-    lastStepAt: performance.now(),
-    showRing: true,
-    viewingOther,
-  };
-  announce(`Morning Flipbook ready. ${survived ? 'You made it to 6:00 AM!' : `Fell asleep at ${clockLabel(maxPage - 1)}.`} Scrub pages 0 to ${state.flip.maxPage}.`);
-}
-
-function setFlipPage(nextPage, playSound = true) {
-  const clamped = Math.max(0, Math.min(state.flip.maxPage, Math.round(nextPage)));
-  if (clamped !== state.flip.page) {
-    state.flip.page = clamped;
-    if (playSound) sound.flip();
-    const mut = clamped > 0 ? getMutation(state.flip.deck[clamped - 1]) : null;
-    announce(mut ? `Blink ${clamped}: ${mut.caption}` : 'Blink 0: A perfectly ordinary bedroom.');
-  }
-}
-
-function handleSpotTap(wx, wy, now = performance.now()) {
-  if (state.mode !== 'spot') return;
-  if (!inRoom(wx, wy)) return;
-  const activeId = state.deck[state.applied - 1];
-  const mut = getMutation(activeId);
-  if (!mut) return;
-
-  if (hitMutation(activeId, wx, wy)) {
-    // Spotted the change! It stays permanently.
-    state.spotted = state.applied;
-    sound.spot(state.spotted);
-    link.send({ t: 'spot', step: state.spotted - 1, x: Math.round(wx), y: Math.round(wy) });
-    state.highlightId = activeId;
-    state.highlightUntil = now + 1150;
-    state.toast = mut.caption;
-    state.toastUntil = now + 2600;
-    announce(`Spotted! ${mut.caption}`);
-
-    if (state.spotted >= NIGHT_LENGTH) {
-      // Survived all 12 blinks until 6:00 AM Dawn!
-      state.mode = 'dawn';
-      state.phaseStart = now;
-      sound.dawn();
-      announce('6:00 AM! You survived the night. Opening your Morning Flipbook.');
-    } else {
-      state.mode = 'study';
-      state.phaseStart = now;
-      state.holding = false;
-      state.holdTime = 0;
-    }
-  } else {
-    // Wrong guess
-    state.mistakes++;
-    sound.wrong();
-    link.send({ t: 'wrong', step: state.applied - 1 });
-    state.wrongRipples.push({ x: wx, y: wy, at: now });
-    const left = MAX_MISTAKES - state.mistakes;
-    if (left <= 0) {
-      state.missedId = activeId;
-      state.mode = 'asleep';
-      state.phaseStart = now;
-      state.highlightId = activeId;
-      state.highlightUntil = now + 3000;
-      state.toast = `You fell asleep. Missed: ${mut.caption}`;
-      state.toastUntil = now + 3000;
-      sound.sleep();
-      announce(`Three wrong guesses. You fell asleep. Missed: ${mut.caption}`);
-    } else {
-      state.toast = left === 1 ? 'Not that. 1 guess left before you fall asleep.' : `Not that. ${left} guesses left.`;
-      state.toastUntil = now + 1600;
-      announce(state.toast);
-    }
-  }
-}
-
-// ---- Pointer & Touch Controls ----
-let activePointer = null;
-let downPos = null;
-
-function hitButton(x, y) {
-  for (let i = buttons.length - 1; i >= 0; i--) {
-    const b = buttons[i];
-    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b;
-  }
-  return null;
-}
-
-function scrubAt(x) {
-  if (!scrubRect || state.flip.maxPage <= 0) return;
-  const t = Math.max(0, Math.min(1, (x - scrubRect.x) / Math.max(1, scrubRect.w)));
-  setFlipPage(t * state.flip.maxPage);
-}
-
-canvas.addEventListener('pointerdown', (e) => {
-  if (e.button && e.button !== 0) return;
-  e.preventDefault();
-  canvas.focus();
-  sound.enable();
-  const rect = canvas.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const y = e.clientY - rect.top;
-
-  // Check UI buttons first (never counts as a room guess or hold)
-  const btn = hitButton(x, y);
-  if (btn) {
-    btn.action();
-    return;
-  }
-
-  if (state.mode === 'flipbook' && scrubRect) {
-    if (x >= scrubRect.x - 18 && x <= scrubRect.x + scrubRect.w + 18 && y >= scrubRect.y - 24 && y <= scrubRect.y + scrubRect.h + 24) {
-      draggingScrub = true;
-      state.flip.playing = false;
-      activePointer = e.pointerId;
-      try { canvas.setPointerCapture(e.pointerId); } catch {}
-      scrubAt(x);
-      return;
-    }
-  }
-
-  if (state.mode === 'title') {
-    startNight();
-    return;
-  }
-
-  if (state.mode === 'study') {
-    activePointer = e.pointerId;
-    try { canvas.setPointerCapture(e.pointerId); } catch {}
-    state.holding = true;
-    state.holdTime = 0;
-    state.water = 0;
-    sound.openEyes();
-    return;
-  }
-
-  if (state.mode === 'spot') {
-    activePointer = e.pointerId;
-    downPos = { x, y };
-  }
-});
-
-canvas.addEventListener('pointermove', (e) => {
-  if (!draggingScrub || e.pointerId !== activePointer) return;
-  const rect = canvas.getBoundingClientRect();
-  scrubAt(e.clientX - rect.left);
-});
-
-function onPointerEnd(e) {
-  if (activePointer !== null && e.pointerId !== undefined && e.pointerId !== activePointer) return;
-  const rect = canvas.getBoundingClientRect();
-  const x = (e.clientX ?? 0) - rect.left;
-  const y = (e.clientY ?? 0) - rect.top;
-  activePointer = null;
-
-  if (draggingScrub) {
-    draggingScrub = false;
-    return;
-  }
-
-  if (state.mode === 'study' && state.holding) {
-    triggerBlink(performance.now());
-    return;
-  }
-
-  if (state.mode === 'spot' && downPos) {
-    const moved = Math.hypot(x - downPos.x, y - downPos.y);
-    downPos = null;
-    if (moved < 36) {
-      const [wx, wy] = screenToRoom(x, y);
-      handleSpotTap(wx, wy, performance.now());
-    }
-  }
-}
-
-canvas.addEventListener('pointerup', onPointerEnd);
-canvas.addEventListener('pointercancel', () => {
-  activePointer = null;
-  draggingScrub = false;
-  downPos = null;
-  if (state.mode === 'study' && state.holding) triggerBlink(performance.now());
-});
-
-// ---- Keyboard Controls ----
-window.addEventListener('keydown', (e) => {
-  const k = e.key;
-  if (k === 'm' || k === 'M') {
-    sound.toggle();
-    return;
-  }
-  if (state.mode === 'title' && (k === 'Enter' || k === ' ')) {
-    e.preventDefault();
-    startNight();
-    return;
-  }
-  if (state.mode === 'study' && k === ' ') {
-    e.preventDefault();
-    if (!state.holding) {
-      sound.enable();
-      state.holding = true;
-      state.holdTime = 0;
-      state.water = 0;
-      sound.openEyes();
-    }
-    return;
-  }
-  if (state.mode === 'spot') {
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'w', 'a', 's', 'd', 'W', 'A', 'S', 'D'].includes(k)) {
-      e.preventDefault();
-      state.gaze.active = true;
-      state.keys.add(k.toLowerCase());
-      return;
-    }
-    if ((k === 'Enter' || k === ' ') && state.gaze.active) {
-      e.preventDefault();
-      handleSpotTap(state.gaze.x, state.gaze.y, performance.now());
-      return;
-    }
-  }
-  if (state.mode === 'flipbook') {
-    if (k === 'ArrowLeft') { e.preventDefault(); state.flip.playing = false; setFlipPage(state.flip.page - 1); }
-    else if (k === 'ArrowRight') { e.preventDefault(); state.flip.playing = false; setFlipPage(state.flip.page + 1); }
-    else if (k === ' ') { e.preventDefault(); toggleFlipPlay(); }
-    else if (k === 'Escape' && state.flip.viewingOther) { state.mode = 'gallery'; }
-  } else if (state.mode === 'gallery' && k === 'Escape') {
-    state.mode = 'flipbook';
-  }
-});
-
-window.addEventListener('keyup', (e) => {
-  const k = e.key;
-  state.keys.delete(k.toLowerCase());
-  if (state.mode === 'study' && k === ' ' && state.holding) {
-    triggerBlink(performance.now());
-  }
-});
-
-function toggleFlipPlay() {
-  state.flip.playing = !state.flip.playing;
-  if (state.flip.playing && state.flip.page >= state.flip.maxPage) {
-    setFlipPage(0, false);
-  }
-  state.flip.lastStepAt = performance.now();
-}
-
-// ---- Simulation Step ----
-function update(now) {
-  const dt = Math.min(0.1, Math.max(0.001, (now - (state.lastFrameAt || now)) / 1000));
-  state.lastFrameAt = now;
-
-  // Keyboard reticle movement in spot mode
-  if (state.mode === 'spot' && state.gaze.active) {
-    const spd = 460 * dt;
-    if (state.keys.has('arrowleft') || state.keys.has('a')) state.gaze.x -= spd;
-    if (state.keys.has('arrowright') || state.keys.has('d')) state.gaze.x += spd;
-    if (state.keys.has('arrowup') || state.keys.has('w')) state.gaze.y -= spd;
-    if (state.keys.has('arrowdown') || state.keys.has('s')) state.gaze.y += spd;
-    state.gaze.x = Math.max(105, Math.min(ROOM_W - 105, state.gaze.x));
-    state.gaze.y = Math.max(36, Math.min(ROOM_H - 28, state.gaze.y));
-  }
-
-  if (state.mode === 'study') {
-    if (state.holding) {
-      state.holdTime += dt;
-      // Eyes pry wide open when held; quiver slightly as watering nears limit
-      const water = Math.max(0, Math.min(1, (state.holdTime - WATER_START_S) / (MAX_HOLD_S - WATER_START_S)));
-      state.water = water;
-      sound.strain(water);
-      const twitch = water > 0.25 ? Math.max(0, Math.sin(now * 0.035) * 0.11 * water) : 0;
-      state.lidClose = Math.max(0, state.lidClose - dt * 6) + twitch;
-      if (state.holdTime >= MAX_HOLD_S) {
-        triggerBlink(now);
-      }
-    } else {
-      state.water = Math.max(0, state.water - dt * 3);
-      sound.strain(0);
-      // Heavy relaxed eyelids invite you to hold open
-      const target = 0.16 + Math.sin(now * 0.0024) * 0.025;
-      state.lidClose += (target - state.lidClose) * Math.min(1, dt * 6);
-    }
-  } else if (state.mode === 'blink') {
-    const elapsed = now - state.blinkStart;
-    const t = Math.min(1, elapsed / BLINK_MS);
-    if (t < 0.38) {
-      const k = t / 0.38;
-      state.lidClose = k * k;
-    } else if (t < 0.56) {
-      state.lidClose = 1;
-      if (!state.blinkSwapped) {
-        state.blinkSwapped = true;
-        if (state.applied < state.deck.length) state.applied++;
-        state.highlightId = null;
-        state.toast = '';
-      }
-    } else {
-      const k = (t - 0.56) / 0.44;
-      state.lidClose = Math.max(0, 1 - (1 - (1 - k) * (1 - k)));
-    }
-    if (t >= 1) {
-      state.lidClose = 0;
-      state.mode = 'spot';
-      state.phaseStart = now;
-      announce(`Blink ${state.applied}. Tap the one thing that changed.`);
-    }
-  } else if (state.mode === 'spot') {
-    state.lidClose = Math.max(0, state.lidClose - dt * 5);
-    state.water = 0;
-  } else if (state.mode === 'asleep') {
-    const elapsed = now - state.phaseStart;
-    // Brief reveal of what you missed, then eyelids drift softly closed into sleep -> Morning!
-    if (elapsed > 650) {
-      state.lidClose = Math.min(1, (elapsed - 650) / 1450);
-    }
-    if (elapsed >= 2350) {
-      openFlipbook({
-        owner: 'Your Night',
-        deck: state.deck,
-        maxPage: state.applied,
-        survived: false,
-        mistakes: state.mistakes,
-        missedId: state.missedId,
-      });
-    }
-  } else if (state.mode === 'dawn') {
-    const elapsed = now - state.phaseStart;
-    if (elapsed >= 1550) {
-      openFlipbook({
-        owner: 'Your Night',
-        deck: state.deck,
-        maxPage: NIGHT_LENGTH,
-        survived: true,
-        mistakes: state.mistakes,
-        missedId: null,
-      });
-    }
-  } else if (state.mode === 'flipbook') {
-    if (state.flip.playing && now - state.flip.lastStepAt >= 520) {
-      state.flip.lastStepAt = now;
-      if (state.flip.page < state.flip.maxPage) {
-        setFlipPage(state.flip.page + 1);
-      } else {
-        state.flip.playing = false;
-      }
-    }
-  }
-
-  // Prune old wrong-tap ripples
-  state.wrongRipples = state.wrongRipples.filter((r) => now - r.at < 750);
-}
-
-// ---- UI Helpers ----
-function addButton(label, x, y, w, h, action, style = {}) {
-  buttons.push({ label, x, y, w, h, action, style });
-  ctx.save();
-  const radius = style.r ?? Math.min(16, h * 0.45);
-  ctx.fillStyle = style.bg || 'rgba(18, 25, 48, 0.86)';
-  rrect(ctx, x, y, w, h, radius);
-  ctx.fill();
-  ctx.strokeStyle = style.border || 'rgba(220, 210, 188, 0.35)';
-  ctx.lineWidth = style.lw || 1.6;
-  ctx.stroke();
-
-  ctx.fillStyle = style.color || '#f4ede0';
-  ctx.font = style.font || `700 ${Math.round(Math.min(16, h * 0.42))}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, x + w * 0.5, y + h * 0.52);
-  ctx.restore();
-}
-
-function syncAccessButtons() {
-  if (!actionsEl) return;
-  const key = buttons.map((b) => b.label).join('|');
-  if (key === lastAccessKey) return;
-  lastAccessKey = key;
-  const nodes = buttons.map((b) => {
-    const el = document.createElement('button');
-    el.textContent = b.label;
-    el.onclick = () => b.action();
-    return el;
-  });
-  actionsEl.replaceChildren(...nodes);
-}
-
-// ---- Main Draw ----
-function drawRoomBackdrop(now, activeIds, extra = {}) {
-  // Seamless ceiling-to-duvet atmospheric backdrop (especially cozy on tall portrait phones)
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  if (extra.morning) {
-    bg.addColorStop(0, '#2a3654');
-    bg.addColorStop(0.5, '#3a4663');
-    bg.addColorStop(1, '#263452');
-  } else {
-    bg.addColorStop(0, '#0f162b');
-    bg.addColorStop(0.55, '#131b32');
-    bg.addColorStop(1, '#1d2a45');
-  }
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.save();
-  ctx.translate(roomTransform.ox, roomTransform.oy);
-  ctx.scale(roomTransform.scale, roomTransform.scale);
-  drawRoom(ctx, activeIds, extra);
-
-  // Wrong guess subtle coral ripple
-  for (const r of state.wrongRipples) {
-    const t = (now - r.at) / 750;
-    ctx.strokeStyle = `rgba(255, 118, 102, ${(1 - t).toFixed(3)})`;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(r.x, r.y, 12 + t * 34, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Keyboard gaze reticle (only if player used arrow keys)
-  if (state.mode === 'spot' && state.gaze.active) {
-    const { x, y } = state.gaze;
-    ctx.strokeStyle = 'rgba(255, 232, 166, 0.9)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(x, y, 18, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x - 24, y); ctx.lineTo(x - 10, y);
-    ctx.moveTo(x + 10, y); ctx.lineTo(x + 24, y);
-    ctx.moveTo(x, y - 24); ctx.lineTo(x, y - 10);
-    ctx.moveTo(x, y + 10); ctx.lineTo(x, y + 24);
-    ctx.stroke();
-  }
-
-  ctx.restore();
-}
-
-function drawTopHUD(now) {
-  const dim = state.mode === 'study' && state.holding ? 0.34 : 0.94;
-  ctx.save();
-  ctx.globalAlpha = dim;
-
-  // Top-left night clock & blink progress pill
-  const compact = W < 540;
-  const pillW = compact ? 174 : 226;
-  const pillH = 38;
-  const px = 14, py = 12;
-  ctx.fillStyle = 'rgba(11, 16, 34, 0.78)';
-  rrect(ctx, px, py, pillW, pillH, 19);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(220, 210, 184, 0.24)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  ctx.fillStyle = '#f5e7c4';
-  ctx.font = `700 ${compact ? 13 : 14}px sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(clockLabel(state.spotted), px + 14, py + pillH * 0.52);
-
-  ctx.fillStyle = '#a8b7d4';
-  ctx.font = `600 ${compact ? 12 : 13}px sans-serif`;
-  ctx.textAlign = 'right';
-  ctx.fillText(`Blink ${state.applied}/${NIGHT_LENGTH}`, px + pillW - 14, py + pillH * 0.52);
-
-  // Top-center / right awake-eye pips (3 guesses before you fall asleep)
-  const pipW = 104, pipH = 38;
-  const pipX = W - pipW - 62;
-  ctx.fillStyle = 'rgba(11, 16, 34, 0.78)';
-  rrect(ctx, pipX, py, pipW, pipH, 19);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(220, 210, 184, 0.24)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  const left = MAX_MISTAKES - state.mistakes;
-  for (let i = 0; i < MAX_MISTAKES; i++) {
-    const ex = pipX + 24 + i * 28;
-    const ey = py + pipH * 0.5;
-    const awake = i < left;
-    if (awake) {
-      // Open little glowing eye icon
-      ctx.fillStyle = '#f7ebd0';
-      ctx.beginPath();
-      ctx.ellipse(ex, ey, 9, 5.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#1b2848';
-      ctx.beginPath();
-      ctx.arc(ex, ey, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      // Closed sleepy lash arc
-      ctx.strokeStyle = '#6c7794';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(ex, ey - 1, 7.5, 0.2, Math.PI - 0.2);
-      ctx.stroke();
-    }
-  }
-
-  ctx.restore();
-
-  // Mute button top-right
-  addButton(sound.muted ? 'Unmute' : 'Sound', W - 56, py, 44, 38, () => sound.toggle(), {
-    r: 19,
-    bg: 'rgba(11, 16, 34, 0.78)',
-    border: 'rgba(220, 210, 184, 0.24)',
-    color: sound.muted ? '#8a94ad' : '#f5e7c4',
-    font: '700 11px sans-serif',
-  });
-
-  // Reward toast banner if any
-  if (state.banner && now < state.bannerUntil) {
-    const bw = Math.min(W - 36, 360);
-    const bx = (W - bw) * 0.5;
-    const by = 60;
-    ctx.save();
-    ctx.fillStyle = 'rgba(238, 198, 98, 0.94)';
-    rrect(ctx, bx, by, bw, 34, 17);
-    ctx.fill();
-    ctx.fillStyle = '#1a150b';
-    ctx.font = '700 13px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(state.banner, W * 0.5, by + 17);
-    ctx.restore();
-  }
-}
-
-function drawBottomPrompt(now) {
-  const portrait = H > W * 1.08;
-  const bottomY = portrait ? H - 56 : H - 40;
-
-  // Discovery / miss toast floating gently above bottom pill
-  if (state.toast && now < state.toastUntil) {
-    const fontSize = W < 460 ? 11.5 : 14;
-    const tw = Math.min(W - 24, Math.max(220, state.toast.length * (fontSize * 0.54) + 34));
-    const tx = (W - tw) * 0.5;
-    const ty = bottomY - 56;
-    ctx.save();
-    ctx.fillStyle = 'rgba(15, 21, 42, 0.88)';
-    rrect(ctx, tx, ty, tw, 36, 18);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 218, 122, 0.55)';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.fillStyle = '#fff5dc';
-    ctx.font = `600 ${fontSize}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(state.toast, W * 0.5, ty + 18);
-    ctx.restore();
-  }
-
-  if (state.mode === 'study') {
-    if (state.holding) {
-      // Minimal unobstructed open-eye stamina bar while studying!
-      const barW = Math.min(240, W - 64);
-      const bx = (W - barW) * 0.5;
-      const by = bottomY - 6;
-      const frac = Math.max(0, 1 - state.holdTime / MAX_HOLD_S);
-      ctx.save();
-      ctx.fillStyle = 'rgba(10, 15, 32, 0.66)';
-      rrect(ctx, bx - 12, by - 14, barW + 24, 34, 17);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      rrect(ctx, bx, by + 4, barW, 7, 3.5);
-      ctx.fill();
-      ctx.fillStyle = state.water > 0.05 ? '#8fd4ff' : '#f4dfa6';
-      rrect(ctx, bx, by + 4, Math.max(4, barW * frac), 7, 3.5);
-      ctx.fill();
-
-      ctx.fillStyle = state.water > 0.05 ? '#bce6ff' : '#ebe2cc';
-      ctx.font = '600 11px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(state.water > 0.05 ? 'Eyes watering… let go to blink' : 'Studying room… release to blink', W * 0.5, by - 5);
-      ctx.restore();
-    } else {
-      const label = state.applied === 0
-        ? 'Hold screen to study · Release to blink'
-        : 'Hold to keep eyes open · Release to blink';
-      const pw = Math.min(W - 28, Math.max(290, label.length * 7.8 + 48));
-      const px = (W - pw) * 0.5;
-      const py = bottomY - 22;
-      ctx.save();
-      ctx.fillStyle = 'rgba(14, 21, 44, 0.88)';
-      rrect(ctx, px, py, pw, 44, 22);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(246, 218, 138, 0.68)';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-
-      ctx.fillStyle = '#fff5dc';
-      ctx.font = `700 ${W < 460 ? 13 : 14}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, W * 0.5, py + 22);
-      ctx.restore();
-    }
-  } else if (state.mode === 'spot') {
-    const label = 'Tap the one thing that changed';
-    const pw = Math.min(W - 36, 290);
-    const px = (W - pw) * 0.5;
-    const py = bottomY - 20;
-    ctx.save();
-    ctx.fillStyle = 'rgba(14, 21, 44, 0.82)';
-    rrect(ctx, px, py, pw, 40, 20);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(176, 206, 255, 0.45)';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.fillStyle = '#eef4ff';
-    ctx.font = '700 14px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, W * 0.5, py + 20);
-    ctx.restore();
-  }
-}
-
-function drawTitleOverlay() {
-  // Subtle twilight dim over the live ordinary bedroom
-  ctx.save();
-  ctx.fillStyle = 'rgba(7, 10, 24, 0.48)';
-  ctx.fillRect(0, 0, W, H);
-
-  const cw = Math.min(W - 36, 460);
-  const ch = 264;
-  const cx = (W - cw) * 0.5;
-  const cy = (H - ch) * 0.5;
-
-  ctx.fillStyle = 'rgba(13, 19, 38, 0.92)';
-  rrect(ctx, cx, cy, cw, ch, 22);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(235, 206, 146, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Drawn open eye emblem at top of card
-  const ex = W * 0.5, ey = cy + 40;
-  ctx.strokeStyle = '#f2d99b';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.moveTo(ex - 26, ey);
-  ctx.quadraticCurveTo(ex, ey - 18, ex + 26, ey);
-  ctx.quadraticCurveTo(ex, ey + 18, ex - 26, ey);
-  ctx.stroke();
-  ctx.fillStyle = '#f2d99b';
-  ctx.beginPath();
-  ctx.arc(ex, ey, 6.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#fbf3df';
-  ctx.font = '700 32px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('Every Blink', W * 0.5, cy + 84);
-
-  ctx.fillStyle = '#cdd8ee';
-  ctx.font = `500 ${W < 440 ? 13 : 15}px sans-serif`;
-  ctx.fillText('Hold the screen to keep your eyes open.', W * 0.5, cy + 124);
-  ctx.fillText('Let go to blink. Tap the one thing that changed.', W * 0.5, cy + 148);
-  ctx.fillStyle = '#9aa9c7';
-  ctx.font = '500 13px sans-serif';
-  ctx.fillText('Three wrong guesses and you fall asleep.', W * 0.5, cy + 176);
-
-  ctx.restore();
-
-  addButton('Sit Up in Bed', cx + cw * 0.5 - 104, cy + 202, 208, 46, () => startNight(), {
-    r: 23,
-    bg: '#e8c474',
-    border: '#fff1c7',
-    color: '#18130a',
-    font: '700 16px sans-serif',
-  });
-}
-
-function drawFlipbookScreen() {
-  const f = state.flip;
-  // Warm sunlit linen morning backdrop
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#f5e4c2');
-  bg.addColorStop(0.55, '#ebd3a8');
-  bg.addColorStop(1, '#dec090');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
-  // Soft diagonal morning sunbeam across the desk
-  ctx.fillStyle = 'rgba(255, 250, 230, 0.28)';
-  ctx.beginPath();
-  ctx.moveTo(W * 0.12, 0);
-  ctx.lineTo(W * 0.56, 0);
-  ctx.lineTo(W * 0.85, H);
-  ctx.lineTo(W * 0.34, H);
-  ctx.closePath();
-  ctx.fill();
-
-  const compact = W < 540;
-
-  // Header
-  ctx.save();
-  ctx.fillStyle = '#3b2b1a';
-  ctx.font = `700 ${compact ? 19 : 26}px Georgia, serif`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  const titleText = f.viewingOther
-    ? `${f.owner}'s Flipbook`
-    : (f.survived ? (compact ? 'Good Morning · 6 AM' : 'Good Morning — 6:00 AM') : 'Morning Flipbook');
-  ctx.fillText(titleText, 20, 30);
-
-  ctx.fillStyle = '#71573b';
-  ctx.font = `600 ${compact ? 11.5 : 13.5}px sans-serif`;
-  const subText = f.survived
-    ? `Survived all ${NIGHT_LENGTH} blinks (${f.mistakes} ${f.mistakes === 1 ? 'miss' : 'misses'}) · Scrub to replay`
-    : `Fell asleep at ${clockLabel(Math.max(0, f.maxPage - 1))} · Spotted ${Math.max(0, f.maxPage - (f.missedId ? 1 : 0))}/${NIGHT_LENGTH}`;
-  ctx.fillText(subText, 20, 54);
-  ctx.restore();
-
-  // Top-right mute button
-  addButton(sound.muted ? 'Unmute' : 'Sound', W - 74, 14, 58, 34, () => sound.toggle(), {
-    r: 17,
-    bg: 'rgba(64, 46, 26, 0.12)',
-    border: 'rgba(92, 66, 38, 0.35)',
-    color: '#43311e',
-    font: '700 11px sans-serif',
-  });
-
-  // Flipbook card layout (generous bottom space so both control rows always fit cleanly!)
-  const topSpace = 72;
-  const bottomSpace = compact ? 204 : 196;
-  const availW = Math.min(W - 36, 920);
-  const availH = Math.max(185, H - topSpace - bottomSpace);
-  const aspect = (ROOM_W + 50) / (ROOM_H + 28);
-  let cardW = availW;
-  let cardH = cardW / aspect;
-  if (cardH > availH) {
-    cardH = availH;
-    cardW = cardH * aspect;
-  }
-  const cardX = (W - cardW) * 0.5;
-  const cardY = topSpace + (availH - cardH) * 0.5;
-
-  const activeIds = f.deck.slice(0, f.page);
-  const changedId = f.page > 0 ? f.deck[f.page - 1] : null;
-  const isMissedPage = Boolean(f.missedId && f.page === f.maxPage && changedId === f.missedId);
-  const isDawnPage = Boolean(f.survived && f.page === f.maxPage);
-
-  drawFlipbookCard(ctx, { x: cardX, y: cardY, w: cardW, h: cardH }, {
-    activeIds,
-    page: f.page,
-    totalPages: f.maxPage,
-    highlightId: f.showRing ? changedId : null,
-    missed: isMissedPage,
-    isDawn: isDawnPage,
-  });
-
-  // Caption & page stamp right beneath the flipbook card
-  const capY = cardY + cardH + 20;
-  const mut = changedId ? getMutation(changedId) : null;
-  const stamp = `BLINK ${f.page} / ${f.maxPage}  ·  ${clockLabel(f.page)}`;
-  const caption = f.page === 0
-    ? 'A perfectly ordinary bedroom.'
-    : isMissedPage
-      ? `Missed: ${mut?.caption || ''}`
-      : (mut?.caption || '');
-
-  ctx.save();
-  ctx.fillStyle = isMissedPage ? '#a9342a' : '#7b5d3b';
-  ctx.font = '700 12px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(stamp + (isMissedPage ? '  ·  FELL ASLEEP HERE' : ''), W * 0.5, capY);
-
-  ctx.fillStyle = '#2d2013';
-  ctx.font = `700 ${compact ? 13 : 16}px Georgia, serif`;
-  ctx.fillText(caption, W * 0.5, capY + 22);
-  ctx.restore();
-
-  // Tactile horizontal Scrub Bar
-  const trackW = Math.min(W - 60, Math.max(240, cardW * 0.88));
-  const trackX = (W - trackW) * 0.5;
-  const trackY = capY + 46;
-  scrubRect = { x: trackX, y: trackY, w: trackW, h: 10 };
-
-  ctx.save();
-  // Track trough
-  ctx.fillStyle = 'rgba(92, 66, 38, 0.24)';
-  rrect(ctx, trackX, trackY, trackW, 10, 5);
-  ctx.fill();
-
-  const progress = f.maxPage > 0 ? f.page / f.maxPage : 0;
-  ctx.fillStyle = '#b46f2b';
-  rrect(ctx, trackX, trackY, Math.max(10, trackW * progress), 10, 5);
-  ctx.fill();
-
-  // Page ticks along the scrubber
-  for (let i = 0; i <= f.maxPage; i++) {
-    const tx = trackX + (f.maxPage > 0 ? (i / f.maxPage) * trackW : 0);
-    ctx.fillStyle = i <= f.page ? '#6c3e14' : 'rgba(92, 66, 38, 0.45)';
-    ctx.beginPath();
-    ctx.arc(tx, trackY + 5, i === f.page ? 5 : 2.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Draggable brass thumb knob
-  const knobX = trackX + progress * trackW;
-  ctx.fillStyle = '#fbf5e6';
-  ctx.strokeStyle = '#734a20';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(knobX, trackY + 5, 13, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-
-  // Flipbook control buttons row
-  const rowY = trackY + 26;
-  const btnH = 38;
-  const controls = [
-    { label: 'Prev', w: compact ? 62 : 76, act: () => { state.flip.playing = false; setFlipPage(f.page - 1); } },
-    { label: f.playing ? 'Pause' : 'Play Night', w: compact ? 92 : 112, act: () => toggleFlipPlay(), accent: true },
-    { label: 'Next', w: compact ? 62 : 76, act: () => { state.flip.playing = false; setFlipPage(f.page + 1); } },
-    { label: f.showRing ? 'Hide Ring' : 'Show Ring', w: compact ? 82 : 98, act: () => { state.flip.showRing = !state.flip.showRing; } },
-  ];
-  const gap = 8;
-  const totalRowW = controls.reduce((s, c) => s + c.w, 0) + gap * (controls.length - 1);
-  let rx = (W - totalRowW) * 0.5;
-  for (const c of controls) {
-    addButton(c.label, rx, rowY, c.w, btnH, c.act, {
-      r: 19,
-      bg: c.accent ? '#3b2b1a' : 'rgba(255, 249, 236, 0.84)',
-      border: c.accent ? '#3b2b1a' : 'rgba(116, 86, 52, 0.4)',
-      color: c.accent ? '#fbf4e2' : '#3b2b1a',
-      font: '700 13px sans-serif',
-    });
-    rx += c.w + gap;
-  }
-
-  // Bottom action buttons: Another Night & Other Sleepers
-  const botY = rowY + btnH + 10;
-  const actW = compact ? 148 : 172;
-  addButton('Another Night', W * 0.5 - actW - 6, botY, actW, 40, () => {
-    state.nightNum++;
-    startNight();
-  }, {
-    r: 20,
-    bg: '#b46f2b',
-    border: '#7c4816',
-    color: '#fff8ec',
-    font: '700 14px sans-serif',
-  });
-
-  addButton(f.viewingOther ? 'Back to Sleepers' : 'Other Sleepers', W * 0.5 + 6, botY, actW, 40, () => {
-    link.send({ t: 'sleepers' });
-    state.mode = 'gallery';
-  }, {
-    r: 20,
-    bg: 'rgba(255, 249, 236, 0.9)',
-    border: 'rgba(116, 86, 52, 0.42)',
-    color: '#3b2b1a',
-    font: '700 14px sans-serif',
-  });
-}
-
-function drawGalleryScreen() {
-  // Warm morning desk backdrop
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#f5e4c2');
-  bg.addColorStop(1, '#dec090');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.save();
-  ctx.fillStyle = '#3b2b1a';
-  ctx.font = '700 26px Georgia, serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText("Tonight's Sleepers", 24, 38);
-  ctx.fillStyle = '#6f5539';
-  ctx.font = '600 13px sans-serif';
-  ctx.fillText('Pick any night to scrub through their Morning Flipbook.', 24, 66);
-  ctx.restore();
-
-  addButton('Back', W - 102, 20, 78, 38, () => {
-    state.mode = 'flipbook';
-  }, {
-    r: 19,
-    bg: '#3b2b1a',
-    border: '#3b2b1a',
-    color: '#fbf4e2',
-    font: '700 13px sans-serif',
-  });
-
-  const rows = state.sleepers.slice(0, 6);
-  const cols = W >= 780 ? 2 : 1;
-  const pad = 20;
-  const gap = 14;
-  const cardW = (Math.min(W, 960) - pad * 2 - gap * (cols - 1)) / cols;
-  const cardH = 88;
-  const startX = (W - (cardW * cols + gap * (cols - 1))) * 0.5;
-  const startY = 96;
-
-  rows.forEach((row, i) => {
-    const col = i % cols;
-    const r = Math.floor(i / cols);
-    const x = startX + col * (cardW + gap);
-    const y = startY + r * (cardH + gap);
-    if (y + cardH > H - 20) return;
-
-    const status = row.survived
-      ? `Reached 6:00 AM · ${row.mistakes} ${row.mistakes === 1 ? 'miss' : 'misses'}`
-      : `Fell asleep at ${clockLabel(row.spotted)} · ${row.spotted}/${NIGHT_LENGTH}`;
-
-    addButton(`Open ${row.name}'s flipbook`, x, y, cardW, cardH, () => {
-      openFlipbook({
-        owner: row.name,
-        deck: row.deck,
-        maxPage: row.survived ? row.deck.length : Math.min(row.deck.length, row.spotted + (row.missed ? 1 : 0)),
-        survived: row.survived,
-        mistakes: row.mistakes,
-        missedId: row.missed,
-        viewingOther: true,
-      });
-    }, {
-      r: 14,
-      bg: '#fbf5e6',
-      border: '#c7b28e',
-      color: 'rgba(0,0,0,0)',
-    });
-
-    // Paint neat card copy on top of the hit button
-    ctx.save();
-    ctx.fillStyle = '#312315';
-    ctx.font = '700 16px Georgia, serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(row.name, x + 18, y + 30);
-
-    ctx.fillStyle = row.survived ? '#3f7241' : '#964035';
-    ctx.font = '700 13px sans-serif';
-    ctx.fillText(status, x + 18, y + 58);
-
-    ctx.fillStyle = '#8b6a44';
-    ctx.font = '700 12px sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText('Scrub →', x + cardW - 18, y + 44);
-    ctx.restore();
-  });
-}
-
-function render(now) {
-  buttons = [];
-  scrubRect = null;
-
-  ctx.save();
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-
-  if (state.mode === 'flipbook') {
-    drawFlipbookScreen();
-  } else if (state.mode === 'gallery') {
-    drawGalleryScreen();
-  } else {
-    const activeIds = state.deck.slice(0, state.applied);
-    const showHighlight = state.highlightId && now < state.highlightUntil;
-    const isDawn = state.mode === 'dawn';
-
-    drawRoomBackdrop(now, activeIds, {
-      morning: isDawn,
-      highlightId: showHighlight ? state.highlightId : null,
-      highlightColor: state.mode === 'asleep' ? '#ff6f61' : '#ffd978',
-      highlightDashed: state.mode === 'asleep',
-    });
-
-    // Warm golden sunrise wash during dawn transition
-    if (isDawn) {
-      const t = Math.min(1, (now - state.phaseStart) / 1450);
-      ctx.fillStyle = `rgba(255, 232, 178, ${(t * 0.65).toFixed(3)})`;
-      ctx.fillRect(0, 0, W, H);
-    }
-
-    // Anatomical eyelids & watering eye blur
-    drawEyelids(ctx, W, H, {
-      close: state.lidClose,
-      water: state.water,
-      pulse: now * 0.001,
-    });
-
-    if (state.mode === 'title') {
-      drawTitleOverlay();
-    } else {
-      drawTopHUD(now);
-      drawBottomPrompt(now);
-    }
-  }
-
-  // Reclaim-tab notice if another tab opened the desk
-  if (state.taken) {
-    addButton('Reconnect', 14, H - 52, 118, 36, () => link.takeBack(), {
-      r: 18,
-      bg: 'rgba(180, 68, 56, 0.92)',
-      border: '#ffd6d0',
-      color: '#ffffff',
-      font: '700 13px sans-serif',
-    });
-  }
-
-  ctx.restore();
-  syncAccessButtons();
-}
-
-function loop(now) {
-  update(now);
-  render(now);
-  requestAnimationFrame(loop);
-}
-
-window.addEventListener('resize', resize);
 resize();
-requestAnimationFrame(loop);
+window.addEventListener('resize',resize);
 
-// Export tiny hook for deterministic visual inspection tools
-export const _debug = { state, startNight, triggerBlink, openFlipbook, setFlipPage, handleSpotTap, screenToRoom };
+function start(){
+  if(mode!=='ready'||overlay)return;
+  mode='run';sound.enable();sound.bell();
+  round={start:clock(),lines:[],points:0,distance:0,events:route(Math.random()*2**32),rail:-1,elapsed:0};
+  rideNow=ride(round.events,0);
+  hand=[0,0];hover=false;stats=judge(design,[]);
+  round.sent=link.send({t:'begin',design});
+  say('Trace the '+names[design]+'. Lift before jolts. 45 seconds.');
+}
+const localKey='midnight_ink_guest_v1';
+const today=()=>new Date().toISOString().slice(0,10);
+try{
+  const log=JSON.parse(localStorage.getItem(localKey));
+  if(log?.day===today()&&Array.isArray(log.rows))local=log.rows.filter(r=>r?.mine&&valid(r.lines)).slice(0,6)
+}catch{}
+function saveLocal(){
+  try{localStorage.setItem(localKey,JSON.stringify({day:today(),rows:local}))}catch{}
+}
+function end(){
+  if(mode!=='run')return;
+  lift();mode='result';keys.clear();hover=false;
+  stats=judge(design,round.lines);sound.bell();
+  if(stats.length>=35){
+    const entry={id:'local-'+round.start,design,lines:round.lines,mine:true,name:'You',score:stats.score,guesses:0,correct:0};
+    local.unshift(entry);local=local.slice(0,6);
+    saveLocal();
+    if(online)link.send({t:'finish',lines:round.lines});
+  }
+  say(review()+' '+stats.score+' percent match.');
+}
+function next(){
+  passenger++;
+  if(!bag.length) {
+    bag=[0,1,2,3,4].filter(i=>i!==design);
+    for(let i=bag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]]}
+  }
+  design=bag.pop();
+  mode='ready';overlay='';hover=false;
+  say('Requested tattoo, '+names[design]);
+}
+let bag=[];
+function review(){
+  if(!stats.length)return 'Invisible ink?';
+  if(stats.score>=90)return 'I’ll roll up both sleeves!';
+  if(stats.score>=72)return 'Just like the sketch!';
+  if(stats.score>=50)return 'It’s got character.';
+  if(stats.coverage<30)return 'That’s it?';
+  return 'Did we hit a cow?';
+}
+function tip(){
+  return [Math.round(clamp(hand[0]+rideNow.dx,-X,X)),Math.round(clamp(hand[1]+rideNow.dy,-Y,Y))];
+}
+function mark(){
+  if(!down||mode!=='run')return;
+  const [x,y]=tip(),l=round.lines.at(-1);
+  if(l.at(-2)===x&&l.at(-1)===y)return;
+  if(l.length)round.distance+=Math.abs(x-l.at(-2))+Math.abs(y-l.at(-1));
+  if(round.points>=MAX_POINTS||round.distance>36000){lift();toast('Out of ink!');return}
+  l.push(x,y);round.points++;round.dirty=true;
+}
+function lower(id){
+  if(down||round.lines.length>=400||round.points>=MAX_POINTS||round.distance>36000)return;
+  down=id;round.lines.push([]);sound.buzz(true);mark()
+}
+function lift(){down=0;sound.buzz(false)}
+function tick(t){
+  const dt=clamp(t-last,0,.05);last=t;
+  if(mode!=='run')return;
+  const elapsed=t-round.start;
+  if(elapsed>=SECONDS){end();return}
+  round.elapsed=elapsed;
+  rideNow=ride(round.events,elapsed);rideNow.time=elapsed;
+  const {event,warn}=rideNow;
+  if(event&&warn&&event!==round.warning){
+    round.warning=event;sound.warn();say(warnings[event.type]);
+  }
+  if(event&&!warn&&event!==round.active){round.active=event;sound.bump(event.type)}
+  const beat=Math.floor(elapsed/.68);
+  if(round.rail!==beat){sound.rail();round.rail=beat}
+  if(keys.size){
+    const speed=(keys.has('Shift')?48:123)*dt;
+    hand[0]=clamp(hand[0]+(keys.has('ArrowRight')-keys.has('ArrowLeft'))*speed,-X,X);
+    hand[1]=clamp(hand[1]+(keys.has('ArrowDown')-keys.has('ArrowUp'))*speed,-Y,Y);
+    hover=true;
+  }
+  mark();
+  if(round.dirty&&(!round.measured||t-round.measured>.12)){
+    stats=judge(design,round.lines);round.dirty=false;round.measured=t;
+    if(online&&elapsed-(round.reported||0)>5){
+      link.send({t:'preview',lines:round.lines});
+      round.reported=elapsed;
+    }
+  }
+}
+
+function inside(x,y,w,h){return Math.abs(pointer[0]-x)<=w/2&&Math.abs(pointer[1]-y)<=h/2}
+function button(txt,x,y,w,h,fn,style='dark',icon){
+  const hot=inside(x,y,w,h)||buttons.length===chosen,primary=style==='red';
+  buttons.push({txt,x,y,w,h,fn});
+  push(x,y-(hot?3:0));
+  const r=Math.min(18,h*.29);
+  box(-w/2,-h/2+6,w,h,r,ink,ink,5);
+  box(-w/2,-h/2+3,w,h,r,primary?'#912333':'#40314a',ink,4);
+  box(-w/2,-h/2-2,w,h,r,primary?grad(-h/2,h,hot?'#ff8b42':'#ff623a','#cf2931'):hot?'#48445f':'#232338',ink,5);
+  box(-w/2+5,-h/2+3,w-10,h-10,r-4,null,hot?cream:primary?'#ffb25a':'#c48854',2);
+  if(icon){
+    push(txt==='Wall'?-w*.25:0,-2,h/60);icon();pop()
+  }
+  if(txt==='Wall')label(txt,18,-1,22,cream,'b',w*.45);
+  else if(!icon){
+    if(primary&&w>340)for(let d of [-1,1])spark(d*(w/2-35),-2,11,cream);
+    const size=h*(primary?.48:.4);
+    label(txt,0,primary?1:-1,size,primary?'#781e2e':cream,primary?'isb':'b',w*(primary&&w>340?.72:.81));
+    if(primary)label(txt,0,-2,size,cream,'isb',w*(w>340?.72:.81));
+  }
+  pop()
+}
+function controlBar(){
+  const x=Math.min(A-48,835),y=phone?51:48;
+  const stack=phone||W<1150;
+  if(mode!=='run')button('Wall',x-(stack?9:111),stack?y+80:y,stack?101:134,56,wall,'dark',galleryIcon);
+  button(sound.muted?'Sound on':'Mute',x,y,64,60,()=>sound.toggle(),'dark',()=>soundIcon(sound.muted))
+}
+const warnings={joint:'Rail joint!',curve:'Sharp bend!',tunnel:'Tunnel!',coffee:'Hot coffee!',conductor:'Conductor!',brake:'Brakes!'};
+function warning(active){
+  const {event,warn}=active;
+  if(!event)return;
+  const danger=warn||event.type==='joint'||event.type==='brake';
+  const text=warn?'Lift!  '+warnings[event.type]:warnings[event.type];
+  push(0,cy-zoom*181,phone?1.1:1);
+  box(-147,-26,294,52,13,danger?red:'#292239',ink,5);
+  label(text,0,0,24,cream,'b',255);
+  pop()
+}
+function carriage(t,s,wide){
+  const playing=mode==='run',event=s.event?.type;
+  push(0,cy+s.shake,1,s.tilt);g.translate(0,-cy);
+  cabin(W,t,s,phone);
+  table(W,H,phone?391:269);
+  const bob=Math.sin(t*5)*1.5;
+  push(phone?Math.min(A*.58,259):Math.min(302,A*.46),phone?Math.max(164,cy-zoom*182-145):128+bob,phone?Math.min(1.13,H/1160):.925);
+  sailor(passenger,t,s.warn?'wow':playing&&down&&Math.abs(s.dx)>20?'hurt':'wait');pop();
+  push(0,cy,zoom,-.047);arm(W/zoom,passenger);pop();
+  if(!phone){
+    push(-wide+145,H-47,Math.min(1,W/1220),-.08);supplies();pop();
+  }
+  push(0,cy,zoom);stencil(design,passenger);
+  if(playing)print(round.lines);
+  pop();
+  if(playing&&down&&round.touch){
+    push(-Math.min(A*.62,402),phone?cy-zoom*204-18:cy-33,phone?.83:1);
+    loupe(...tip(),design,round.lines);pop()
+  }else if(phone){
+    push(-Math.min(A*.62,313),cy-zoom*204-18,.74,-.155);napkin(design);pop();
+  }else{
+    push(-Math.min(wide*.694,495),cy-33,Math.min(1.05,W/1190),-.155);napkin(design);pop();
+  }
+  if(event==='coffee'){
+    push(s.warn?-A+50:(A+100)*(s.phase*2-1),cy+70-50*Math.sin(s.phase*5),1.3,Math.sin(t*20)*.15);cup();pop()
+  }
+  if(mode==='ready'){
+    push(phone?Math.max(175,A-217):Math.min(215,wide*.4),cy+(phone?98:26),phone?.91:Math.min(1.27,W/1020));machine(t);pop()
+  }
+  pop();
+  push(phone?-A+117:-wide+Math.min(221,W*.183),phone?82:108,phone?.54:Math.min(1,W/1210));title();pop();
+  if(event==='conductor'&&!s.warn){
+    const size=phone?.66:Math.min(1,W/1070);
+    push(0,0,size);conductor(W/size,s.phase);pop()
+  }
+}
+function scene(t){
+  const playing=mode==='run', s=playing?rideNow:{tilt:0,shake:0};
+  if(s.dark)box(-A,-1,W,H+2,0,'#090815');
+  else carriage(t,s,Math.min(A,840));
+  push(phone?44:0,0,phone?.9:1);timer(playing?Math.ceil(SECONDS-round.elapsed):45);pop();
+  if(!overlay)controlBar();
+  if(mode==='ready'){
+    const y=phone?H-101:723;
+    label('Hold & drag to trace. Lift before jolts!',0,y-(phone?85:73),phone?25:22,cream,'b',Math.min(W-40,501),ink,6);
+    if(!overlay)button('Start Inking',0,y,phone?424:386,phone?91:80,start,'red');
+  }else if(playing){
+    warning(s);
+    const bottom=phone?H-135:704;
+    const finish=round.elapsed>=4&&round.points;
+    push(finish?-84:0,bottom);
+    box(-152,-36,304,76,15,'#201e31',ink,4);
+    box(-147,-31,294,66,12,null,'#b67e51',2);
+    label('STENCIL   '+stats.coverage+'%',0,-10,19,cream,'b',185);
+    box(-122,9,244,10,5,'#4e4256');
+    if(stats.coverage)box(-122,9,244*stats.coverage/100,10,4,mint);
+    pop();
+    if(finish)button('Finish',162,bottom,144,63,end);
+    label(!round.points?'Hold and drag on the dotted lines':s.warn?'Lift the needle!':'Clean ink   '+stats.clean+'%',0,bottom+65,22,s.warn?gold:cream,'b',440,ink,5);
+    if(hover||down||s.dark){
+      const [x,y]=tip();
+      push(0,cy+s.shake,zoom,s.tilt);
+      if(s.dark){glow(x,y,32,'rgba(250,132,34,.5)');spark(x,y,down?12:6,cream)}
+      else if(!down||!round.touch)nib(x,y,!!down,x>142?-1:1);
+      pop()
+    }
+  }
+}
+
+function wall(){
+  overlay='wall';page=0;tab=0;chosen=-1;requestWall()
+}
+function requestWall(){if(online)link.send({t:'wall'})}
+function close(){overlay='';chosen=-1;puzzle=null}
+function examplePuzzle(id=[2,3,0,4,1][example++%5]){
+  let i=0;
+  const lines=templates[id].map(l=>l.map(v=>v+Math.sin(++i*9)*3+(i%67===0?39:0)));
+  return {id:'sample',name:'House sample',lines,design:id,score:judge(id,lines).score};
+}
+const examples=[0,1,2,3].map(id=>examplePuzzle(id));
+function guess(row){
+  overlay='guess';answer=null;puzzle=null;
+  if(row){puzzle=row;return}
+  if(!online||!link.send({t:'next'}))puzzle=examplePuzzle()
+}
+function choose(choice){
+  if(!puzzle||answer)return;
+  if(puzzle.id==='sample')answer={choice,design:puzzle.design};
+  else if(online)link.send({t:'guess',id:puzzle.id,choice});
+  else toast('Connection lost')
+}
+function panel(heading,height){
+  box(-A,0,W,H,0,'rgba(10,9,25,.81)');
+  const y=H/2-height/2;
+  box(-294,y,588,height,27,'#281f30',ink,8);
+  box(-288,y+6,576,height-12,24,null,'#de9456',3);
+  label(heading,0,y+54,40,cream,'isb',421);
+  button('Close',237,y+51,63,59,close,'dark',()=>path('M-9 -9 L9 9 M-9 9 L9 -9',null,cream,4));
+  return y
+}
+function frame(x,y,w,lines,tint='#ffd399'){
+  push(x,y,w/300);
+  box(-152,-152,304,311,9,ink,ink,5);
+  box(-152,-152,304,304,9,'#b5673d',ink,6);
+  box(-143,-143,286,286,6,null,gold,4);
+  box(-135,-135,270,270,4,tint,ink,5);
+  let extent=150;
+  for(const l of lines)for(const v of l)extent=Math.max(extent,Math.abs(v)+4);
+  push(0,0,128/extent);print(lines,ink,7);pop();pop()
+}
+function result(t){
+  const s=stats.score;
+  station(W,H,t);
+  const mid=H/2;
+  push(0,mid-264,.85);sailor(passenger,t,s>=72?'happy':s>=50?'wait':s<25?'wow':'hurt');pop();
+  box(-283,mid-119,566,325,20,'#332335',ink,6);
+  box(-276,mid-112,552,311,16,null,'#ce8647',3);
+  frame(-131,mid+43,257,round.lines);
+  label(names[design],136,mid-61,34,cream,'isb',227);
+  label(s+'%',136,mid+4,65,gold,'b',223);
+  label('MATCH',136,mid+50,16,gold);
+  label(stats.coverage+'% traced',136,mid+102,20,cream);
+  label(stats.clean+'% clean',136,mid+140,20,cream);
+  label('“'+review()+'”',0,mid-144,28,cream,'isb',552,ink,7);
+  if(!overlay){
+    button('Next Passenger',0,mid+266,435,75,next,'red');
+    button('Guess tattoos',-99,mid+351,282,58,()=>guess());
+    button('Wall',154,mid+351,157,58,wall,'dark',galleryIcon)
+  }
+}
+function gallery(){
+  const y=panel('Parlor Wall',758);
+  const list=[...local,...rows].filter(r=>tab!==2||r.mine);
+  if(!list.length&&tab!==2)list.push(...examples);
+  // Give real guesses a say as well as line quality.
+  const rank=r=>((r.correct||0)*100+2*r.score)/((r.guesses||0)+2);
+  if(tab<2)list.sort((a,b)=>(rank(b)-rank(a))*(tab===0?1:-1));
+  const pages=Math.max(1,Math.ceil(list.length/4));
+  page=clamp(page,0,pages-1);
+  ['Finest','Disasters','My ink'].forEach((txt,i)=>button(txt,(i-1)*177,y+121,166,54,()=>{tab=i;page=0},i===tab?'red':'dark'));
+  if(!list.length){
+    label('No tattoos yet',0,y+349,30,cream,'isb',477);
+    label('Finish a tattoo to hang it here.',0,y+410,22,gold,'b',490);
+  }
+  list.slice(page*4,page*4+4).forEach((r,i)=>{
+    const x=i%2?128:-128,v=y+247+212*Math.floor(i/2);
+    const active=inside(x,v,202,182)||buttons.length===chosen;
+    frame(x,v,active?168:159,r.lines);
+    label((r.mine?'You':r.name)+' · '+r.score+'%',x,v+99,18,active?gold:cream,'b',217);
+    buttons.push({txt:'View tattoo '+(i+1),x,y:v,w:202,h:187,fn:()=>guess(r)});
+  });
+  if(pages>1){
+    if(page>0)button('Prev',-169,y+614,117,49,()=>page--);
+    if(page+1<pages)button('More',169,y+614,117,49,()=>page++);
+    label((page+1)+' / '+pages,0,y+615,19,cream);
+  }
+  button('Guess tattoos',0,y+695,360,70,()=>guess(),'red')
+}
+function guessing(){
+  const known=puzzle?.design!==undefined&&puzzle?.id!=='sample';
+  const y=panel(known?'On the wall':'What was it?',748);
+  if(!puzzle){label('Waiting for a passenger…',0,H/2,24);return}
+  frame(0,y+272,340,puzzle.lines);
+  label(puzzle.id==='sample'?'House sample':puzzle.mine?'Your ink':'Ink by '+puzzle.name,0,y+477,21,gold,'b',467);
+  if(answer||known){
+    const id=answer?.design??puzzle.design;
+    label((answer?answer.choice===id?'Yes!  ':'Oops!  ':'')+names[id],0,y+530,34,cream,'isb',467);
+    if(puzzle.guesses)label(puzzle.correct+' of '+puzzle.guesses+' recognized it',0,y+574,20,mint);
+    button('Guess another',0,y+630,359,65,()=>guess(),'red');
+    button('Back to wall',0,y+700,247,48,wall);
+  }else names.forEach((name,i)=>button(name,i<3?(i-1)*179:(i-3.5)*179,y+(i<3?556:640),167,67,()=>choose(i)));
+}
+function receive(m){
+  if(m.t==='auth'){online=true;if(overlay==='wall')requestWall();if(mode==='run'&&!round.sent)round.sent=link.send({t:'begin',design})}
+  if(m.t==='lost'||m.t==='taken'||m.t==='guest'){
+    online=false;
+    if(mode==='run'&&m.t==='lost')round.sent=false;
+    if(overlay==='guess'&&!puzzle)puzzle=examplePuzzle()
+  }
+  if(m.t==='saved'&&m.id){
+    local.shift();saveLocal();
+    if(overlay==='wall')requestWall()
+  }
+  if(m.t==='wall')rows=m.rows;
+  if(m.t==='puzzle'&&overlay==='guess')puzzle=m.row||examplePuzzle();
+  if(m.t==='answer'&&puzzle?.id===m.id){
+    answer=m;Object.assign(puzzle,{guesses:m.guesses,correct:m.correct})
+  }
+  if(m.t==='gone'){toast('That frame has changed.');wall()}
+  if(m.t==='reaction'){toast(m.name+(m.correct?' recognized it!':' guessed '+names[m.choice]+'!'));if(overlay==='wall')requestWall()}
+  if(m.t==='reward'&&m.granted)toast(m.kind==='vote'?'+1 Vote':message==='+1 Vote'&&clock()<until?'+1 Vote   ·   +1 Idea':'+1 Idea')
+}
+const link=new Link(receive);
+function draw(t){
+  buttons=[];
+  g.setTransform(ratio*scale,0,0,ratio*scale,canvas.width/2,0);
+  pen(g);box(-A,0,W,H,0,ink);
+  if(mode==='result')result(t);
+  else scene(t);
+  if(overlay==='wall')gallery();
+  if(overlay==='guess')guessing();
+  if(until>t){
+    box(-236,12,472,47,14,ink,gold,2);label(message,0,36,22,cream,'b',441)
+  }
+  canvas.style.cursor=findButton()?'pointer':mode==='run'&&hover?'none':'default';
+  const nextSig=buttons.map(b=>b.txt).join('/');
+  if(signature!==nextSig){
+    signature=nextSig;actions.replaceChildren();
+    buttons.forEach((b,i)=>{
+      const el=document.createElement('button');el.textContent=b.txt;
+      el.onclick=()=>activate(buttons[i]);el.addEventListener('focus',()=>chosen=i);
+      el.addEventListener('blur',()=>chosen=-1);actions.append(el)
+    })
+  }
+}
+function findButton(){return buttons.find(b=>inside(b.x,b.y,b.w,b.h))}
+function activate(b){
+  if(!b)return;
+  sound.enable();chosen=-1;lift();b.fn();draw(clock());
+}
+function move(e){
+  if(down&&down!=='pointer'+e.pointerId)return;
+  pointer=[e.clientX/scale-A,e.clientY/scale];chosen=-1;
+  if(mode!=='run')return;
+  const x=pointer[0]/zoom,y=(pointer[1]-cy)/zoom;
+  hover=Math.abs(x)<=X+20&&Math.abs(y)<=Y+10;
+  hand=[clamp(x,-X,X),clamp(y,-Y,Y)];
+  if(down)mark()
+}
+canvas.addEventListener('pointerdown',e=>{
+  if(down||e.button>0)return;
+  e.preventDefault();canvas.focus();move(e);
+  const b=findButton();
+  if(b){activate(b);return}
+  if(mode==='ready'&&!overlay&&Math.abs(pointer[0])<155*zoom&&Math.abs(pointer[1]-cy)<140*zoom){
+    start();move(e)
+  }
+  if(mode==='run'&&hover){
+    round.touch=e.pointerType==='touch';canvas.setPointerCapture(e.pointerId);lower('pointer'+e.pointerId)
+  }
+});
+canvas.addEventListener('pointermove',move);
+canvas.addEventListener('pointerup',e=>{if(down==='pointer'+e.pointerId){move(e);lift();if(e.pointerType==='touch')hover=false}});
+for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{if(down==='pointer'+e.pointerId)lift()});
+canvas.addEventListener('pointerleave',()=>{hover=false;pointer=[-5000,0]});
+window.addEventListener('blur',()=>{keys.clear();lift()});
+window.addEventListener('keydown',e=>{
+  if(e.target?.tagName==='BUTTON')return;
+  if([' ','Enter','Escape','Shift'].includes(e.key)||e.key.startsWith('Arrow'))e.preventDefault();
+  if(e.repeat)return;
+  if(e.key.toLowerCase()==='m')sound.toggle();
+  if(overlay){if(e.key==='Escape')close();return}
+  if(e.key==='Enter'){
+    if(mode==='result')next();
+    else if(mode==='ready')start();
+    else if(round.elapsed>=4&&round.points)end()
+  }else if(mode==='run'){
+    if(e.key===' '){round.touch=false;lower('space')}
+    if(e.key.startsWith('Arrow')||e.key==='Shift')keys.add(e.key)
+  }
+});
+window.addEventListener('keyup',e=>{
+  keys.delete(e.key);if(e.key===' '&&down==='space')lift()
+});
+function animate(){
+  try{
+    const t=clock();
+    tick(t);draw(t);
+  }catch(e){console.error('Frame failed',e)}
+  requestAnimationFrame(animate)
+}
+animate()
