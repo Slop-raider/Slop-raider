@@ -1,64 +1,50 @@
-# Hidden in the Picture
+# Going Up?
 
-One enormous, busy painting that everybody shares. You are a small, blank, white creature. You paint yourself until you disappear into it, and then you go looking for everyone else who did the same.
+One endlessly tall building where every floor was built by a different player, and one small elevator carrying up to four players up through it.
 
-## Hiding
+## The Ride
 
-- **Place.** Drag yourself anywhere, pick one of five poses (stand, curl up, stretch, hang, lie flat; tap a pose again to flip it), and tap "I am *a sheep*" to choose what you claim to be from the things around you.
-- **Paint, 60 seconds.** Touch the picture to pick up a colour; touch yourself to paint. There is a brush in three sizes, a dunk that covers all of you, and stamps: stripes, bricks, wool, half a teapot, leaf, dots. The stamps use the same drawing code as the scenery, so they match it. Undo steps back; holding Peek shows what is behind you.
-- **Freeze.** You stay there after you close the game, and through server restarts. One hiding place per person per painting. You can come out and hide again.
-- Someone who is looking at the spot when you freeze is only told about you once they look away (or after a minute), so nobody sees you pop into place.
+- **Lobby & Boarding.** Start in the Grand Lobby alone or with up to three strangers in the same cab. Solo riders depart immediately; when other players are in the lobby, a brief 3.5-second boarding countdown opens with a **Go Now** button to leave early.
+- **The Lobby Record Counter.** Displays the highest floor anyone has ever reached, who rode there, and the exact incident and culprit that ended it. Below it sits a brass floor-button strip of recently claimed player floors.
+- **Door Stops (5 seconds) & Tug-of-War.** At each floor the doors ding open onto the stranger's room diorama, custom door-open sound, waiting passenger, carried item, destination floor, tip value, and word-tile speech bubble. Every rider in the cab can press **Hold Open** (speeds boarding and holds doors open) or hammer **Slam Close** (shuts doors early and avoids eye contact, at the cost of +5 awkwardness if the cab wasn't full).
+- **Shuffling & Passenger Interactions.** Up to six passengers stand across six slots in the cab. Between and during stops, any rider can drag passengers between slots to swap them. Incompatible neighbors telegraph a pulsing red warning arc before triggering chaos:
+  - The Goat eats adjacent Bouquets, Birthday Cakes, or Tax Forms (ruining the item and halving its tip) or nibbles Brides and Accountants.
+  - The Tuba Player (or Brass Tuba) makes a Baby within two slots cry.
+  - A crying Baby makes a Walrus within two slots cry.
+  - BBQ Dad (or Hot Grill) melts an Ice Sculpture within two slots and smokes a Bride's dress next door.
+  - Clowns terrify Accountants; Mimes and Cursed Dolls creep out neighbors.
+  - Positive pairings soothe awkwardness and grant small tip bonuses: Clowns or Goldfish Bowls cheer up Babies, Saxophones/Goldfish/Ice Sculptures soothe Walruses, and Hot Coffee calms Accountants.
+- **Weight, Awkwardness & The Screaming Drop.** Weight (max 480 kg) and Awkwardness (max 100%) strain the elevator: the cab shakes, overhead lights flicker, the cable creaks, and the synthesized elevator bossa-nova slows down and detunes. Exceeding either drops everyone screaming back to the lobby, forfeiting unbanked ride tips and updating the Lobby Record if a new high floor was reached.
+- **Getting Off.** At any floor (or queued for the next stop), tap **Get Off** to step out safely and bank your ride tips.
 
-## Looking
+## Your Floor & Replays
 
-- Drag, pinch, scroll or use the arrow keys. Tapping while far out zooms in instead of spending a tap.
-- **Five taps a round**, then 25 seconds of rest. The server counts them, so reloading doesn't refill them.
-- Find somebody and they laugh, shake off their paint and run away: "PIP hid as a baguette for 3 days." Everybody in the picture sees it.
-- Tap something with a face and it gives you a half-lidded, disappointed stare. Other things are simply named.
-- **The giveaway:** eyes are closed and nearly invisible, but they open for about half a second now and then. Every 32 seconds or so at first, every 6 after eight days. After three days hiders also get the giggles. Blinks are worked out from the clock, so everyone sees the same one.
+- **Claiming a Floor.** Finishing your first ride (banked or dropped) unlocks a permanent floor number with your name on the button.
+- **1-Minute Floor Builder.** Pick a room backdrop (10 choices), floor surface (8), lighting mood (7), up to 3 objects (16), door-open sound (10), waiting passenger (10), carried item (10), and a 1–4 tile greeting composed from curated word tiles so no unsafe text can be entered. A **Surprise Me** button randomizes a floor immediately.
+- **Founding & Endless Floors.** Player-built floors occupy permanent numbers starting at Floor 1; ten handcrafted founding tenant floors sit directly above them (beginning with the Swamp with Office Carpet and Walrus in a Red Tie), followed by deterministic penthouse floors so the building climbs forever.
+- **While You Were Away.** Every stop at a player's floor records a compact replay moment: who arrived, whether they argued over Open/Close, whether they let the passenger in or slammed the doors, and how far up the passenger got. Returning players can watch their highlight reel right on the elevator canvas.
 
-## While you were away
+## Ballot Integration
 
-The server notes who had you in view, who tapped within a few centimetres and who found you. If you are online you are told live ("ANN is staring right at you. Don't breathe."). If not, a replay plays when you return: magnifying glasses sliding past, fingers poking beside you while your eyes follow them, and the one that got you.
+- **Deliver 3 passengers → Vote** (`POST /internal/game/grant-vote`, reason `delivered_3`), with live progress reported as `"Passengers delivered"`.
+- **Reach Floor 10 → Idea** (`POST /internal/game/grant-proposal`, reason `reached_floor_10`). If the platform cooldown rejects it, the reward stays owed and is retried on reconnect.
+- If the platform is unreachable, players ride as guests; if the game server is unreachable, the browser runs a local `Building` instance offline.
 
-## Paintings and the museum
+## Architecture
 
-- Five themes take turns: market, harbour, messy kitchen, night trains, jungle. A fresh one, with a new layout, hangs every seven days.
-- Last week's painting stays up one more week. It can be searched but not hidden in, so the longest possible stay is 14 days. Whoever is still in it when it comes down is recorded as never found.
-- The museum shows the 18 longest hiders in golden frames, exactly as they were painted, with the piece of painting they hid in.
+Zero-dependency Node.js 22 server and Canvas 2D + Web Audio browser client:
 
-## Bots
-
-When fewer than six people are hiding in the current painting, up to five museum bots join. They wear a paper BOT tag, paint themselves hastily, blink often and are counted separately on screen. Finding one never earns a vote.
-
-## Votes and ideas
-
-- **Find a real person → vote** (`grant-vote`, reason `found_person`).
-- **Stay hidden while ten different people search the picture → idea** (`grant-proposal`, reason `stayed_hidden`). Somebody has searched once they spend a tap in your painting. Only players known to the platform count. Progress is reported as "Searchers fooled".
-- An idea the platform won't grant yet, because of its cooldown, is kept and asked for again the next time that player connects.
-- If the platform is unreachable you play as a guest and the server keeps retrying. If the game server is unreachable the browser runs a private practice picture; what you painted there is sent in when the server returns, if the same painting is still up.
-
-## How it is made
-
-Plain Node 22 and Canvas 2D, no packages and no image files.
-
-| File | What it does |
+| File | Role |
 |---|---|
-| `public/brush.mjs` | Wobbly shapes, brush dabs, and the patterns shared by scenery and body paint |
-| `public/props.mjs`, `props2.mjs` | Over 100 kinds of things and how each is painted |
-| `public/scenes.mjs` | The five layouts. A theme and a seed always give the same list of things, on server and client |
-| `public/easel.mjs` | Draws any rectangle of a painting; caches 512 px tiles at five zoom levels |
-| `public/body.mjs` | Poses, hit testing, checking and drawing paint, eyes, blink timing |
-| `public/gallery.mjs` | All the rules. The server runs one; the browser runs its own for practice |
-| `public/actors.mjs`, `replay.mjs`, `sound.mjs` | Runners, stares, labels; the replay; synthesised sound |
-| `public/link.mjs`, `app.mjs`, `index.html` | Connection and shared identity; camera, brush and buttons |
-| `server.mjs`, `socket.mjs`, `storage.mjs` | HTTP, WebSocket, ballot calls, and the saved gallery |
+| `public/catalog.mjs` | Rooms, floor surfaces, lights, objects, sounds, passengers, items, word tiles, founding floors, allowlist sanitizer, and pair interaction rules |
+| `public/building.mjs` | Shared authoritative `Building` and `Ride` simulation used by both `server.mjs` and offline practice |
+| `public/art.mjs` | Responsive Canvas 2D renderer for the Lobby, floor dioramas, passengers, items, cab gauges, warning arcs, drop effects, builder preview, and replays |
+| `public/sound.mjs` | Web Audio synthesizer for dynamic strain-warped elevator muzak, brass ding, SFX, screaming drop, and all 10 floor door-open sounds |
+| `public/link.mjs` | WebSocket client, `slopraider_auth_v1` identity sync, `window.parent.SlopBallot` bridge, and offline fallback |
+| `public/app.mjs`, `public/index.html` | Full-viewport responsive UI, touch/mouse drag-to-swap, door tug-of-war controls, Floor Builder sheet, and Replay controls |
+| `server.mjs`, `socket.mjs`, `storage.mjs` | HTTP static asset server, `/health`, `/internal/rename`, RFC 6455 WebSockets, Ballot API client, and atomic JSON persistence (`going-up-building.json`) |
 
-Paint travels and is stored as a short list of strokes and stamps (at most 220), not as an image. Browsers get a hider's position and paint, because they have to draw them, but not the name or what they claim to be until they are found.
+## Verification
 
-The gallery is saved as `hidden-in-the-picture.json` in `$STATE_DIRECTORY`, `$XDG_STATE_HOME/slop-raider`, `~/.local/state/slop-raider` or the temp directory, whichever is usable first. `SLOP_GALLERY_FILE` overrides that.
-
-## Checking
-
-- `node --test test/*.test.mjs` covers the paintings, the rules, and the real server with the real client running in a small stand-in browser (`tools/fakedom.mjs`).
-- `node tools/shots.mjs OUT` draws the paintings and `node tools/play.mjs OUT [phone] [replay]` plays the client; `python3 tools/paint.py OUT/*.json` turns either into PNGs. These show the canvas only, not the HTML buttons on top of it.
+- `node --test test/*.test.mjs` runs simulation unit tests and an end-to-end server + fake platform + `fakedom` client test.
+- `node tools/shots.mjs OUT && python3 tools/paint.py OUT/*.json` renders representative desktop and phone Canvas 2D frames to PNG.
