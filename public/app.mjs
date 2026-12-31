@@ -1,325 +1,279 @@
-// Your turn: the leash under your finger, the camera, the cards, and what gets told to
-// everyone else.
-import { HABITS, ITEMS, KEYS, LOOKS, TOWS, character, favouriteDay, freshScores, isItem, level, list, tell, wearing } from './habits.mjs';
-import { GOAL } from './street.mjs';
-import { World } from './sim.mjs';
-import { INK, YK, clamp, oval } from './pen.mjs';
-import { Bits, drawIcon, drawWorld, toScreen, viewFor } from './scene.mjs';
-import { drawItem } from './things.mjs';
-import { Sound } from './sound.mjs';
-import { Link } from './link.mjs';
+// You're the sound effects guy: the running order, the desk under your fingers, and
+// the walk upstairs to hear what you did.
+import { DOWN, LENGTH, MOVE, PREMIERE, Recorder, UP, bestBit, dayOf, filmOf, pack, unpack } from './take.mjs';
+import { Pen, clamp, go } from './pen.mjs';
+import { FILMS } from './films.mjs';
+import { BIT, CREDITS, drawCredits, drawDeskShot, drawFilm, drawLeader, drawTitle, project } from './reel.mjs';
+import { COLOURS, Motion } from './props.mjs';
+import { LOOKS, drawArtist, drawScore } from './artist.mjs';
+import { houseTake } from './house.mjs';
+import { cellAt, drawCrowd, drawDesk, drawRoom, drawRoses, layout } from './theatre.mjs';
+import { Kit, Sound, prepare } from './kit.mjs';
+import { Link, whoAmI } from './link.mjs';
 
 const $ = (id) => document.getElementById(id), canvas = $('c'), ctx = canvas.getContext('2d');
-const store = { get(k, or) { try { return JSON.parse(localStorage.getItem('gerald_' + k)) ?? or; } catch { return or; } }, set(k, v) { try { localStorage.setItem('gerald_' + k, JSON.stringify(v)); } catch {} } };
+const store = { get(k, or) { try { return JSON.parse(localStorage.getItem('foley_' + k)) ?? or; } catch { return or; } }, set(k, v) { try { localStorage.setItem('foley_' + k, JSON.stringify(v)); } catch {} } };
 let W = 1, H = 1, dpr = 1;
 
+let night = { day: dayOf(Date.now()), here: 1, takes: 0, credits: null, mine: null }; // as the server last told us
 let look = store.get('look', null);
-if (!Number.isInteger(look) || look < 0 || look >= LOOKS) store.set('look', (look = Math.floor(Math.random() * LOOKS)));
-const sound = new Sound(store.get('sound', true)), bits = new Bits();
-const photo = document.createElement('canvas'); photo.width = 880; photo.height = 640;
+if (!Number.isInteger(look) || look < 0 || look >= LOOKS) store.set('look', look = Math.floor(Math.random() * LOOKS));
+let mine = store.get('take', null); // {day, data, look, sent}
+if (mine && !unpack(mine.data)) mine = null;
 
-// What the server last said about him. Until it says anything, he's the dog he was born.
-let news = { scores: freshScores(), week: [0, 0, 0, 0, 0, 0, 0], total: 0, here: 1, walking: 0, from: null, you: { walks: store.get('walks', 0), shelf: [] }, diary: [] };
-let world, scene = 'home', heard = false, walk = null, cam = null, wrote = '', seed = Math.floor(Math.random() * 1e9);
+const sound = new Sound(store.get('sound', true));
+const REST = new Motion(), desk = { kit: null, motion: new Motion() }, fingers = new Map();
+let up = 0, dark = 0, running = null, queue = [], after = null, atDoor = false, waitingSeats = null, stand = 0;
+const filmFor = (day) => FILMS[filmOf(day)];
+const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+const words = (n) => ['Nobody', 'One person', 'Two people', 'Three people', 'Four people', 'Five people', 'Six people'][n] || n + ' people';
 
-// ---------- words ----------
-const el = (tag, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+// ---------- words on screen ----------
 function toast(text, kind = '', ms = 4200) {
-  const box = $('toasts'), e = el('div', 'toast ' + kind, text);
-  while (box.children.length > 1) box.children[0].remove();
-  box.append(e);
-  setTimeout(() => e.remove(), ms);
+  const box = $('toasts'), el = document.createElement('div');
+  while (box.children.length > 2) box.children[0].remove();
+  el.className = 'toast ' + kind; el.textContent = text;
+  box.append(el);
+  setTimeout(() => el.remove(), ms);
 }
-// Advice, given twice at most and then never again.
-function tip(id, text, times = 2) {
-  const n = store.get('tip_' + id, 0);
-  if (n >= times || walk?.tips.has(id)) return;
-  walk?.tips.add(id);
-  store.set('tip_' + id, n + 1);
-  toast(text, 'tip', 5200);
-}
-const say = (kind) => ITEMS[kind] || 'nothing', theItem = (kind) => say(kind).replace(/^(an?|some) /, 'the ').replace(/^half a /, 'the ');
-const big = (s) => s[0].toUpperCase() + s.slice(1);
-function ago(t) {
-  const m = Math.max(0, (Date.now() - t) / 60000);
-  if (m < 2) return 'just now';
-  if (m < 60) return Math.round(m) + ' minutes ago';
-  if (m < 1440) { const h = Math.round(m / 60); return h === 1 ? 'an hour ago' : h + ' hours ago'; }
-  const d = Math.round(m / 1440);
-  return d === 1 ? 'yesterday' : d + ' days ago';
-}
-function picture(cls, w, h, draw) { const c = el('canvas', cls); c.width = w; c.height = h; const g = c.getContext('2d'); g.translate(w / 2, h / 2); draw(g); return c; }
-const itemPicture = (kind, cls = '') => picture(cls, 240, 180, (g) => { g.scale(255, 255); drawItem(g, kind, 0.3); });
-function show(...parts) { const s = $('sheet'); s.replaceChildren(...parts.filter(Boolean)); $('card').hidden = false; }
-const hide = () => { $('card').hidden = true; };
-function acts(...buttons) {
-  const row = el('div', 'acts');
-  buttons.filter(Boolean).forEach(([text, act, main]) => { const b = el('button', main ? 'main' : '', text); b.onclick = () => { sound.wake(); act(); }; row.append(b); });
-  return row;
-}
-
-// The card on his collar. What's new since you last looked is marked.
-function traits() {
-  const ul = el('ul', 'traits'), before = store.get('levels', null), lines = character(news.scores, news.week, 6);
-  for (const l of lines) {
-    const li = el('li'), rose = before && l.key !== 'day' && l.level > (before[l.key] || 0);
-    li.append(picture('', 60, 60, (g) => { g.scale(100, 100); drawIcon(g, l.key); }), el('span', '', l.text + '.'));
-    if (rose) li.append(el('b', '', 'new'));
-    ul.append(li);
+const element = (tag, text = '', cls = '') => { const el = document.createElement(tag); if (text) el.textContent = text; if (cls) el.className = cls; return el; };
+// acts: [words, what happens]. artists: portraits to press instead.
+function card({ title, text = '', note = '', portrait = null, artists = [], acts = [] }) {
+  const sheet = $('sheet');
+  sheet.replaceChildren();
+  sheet.className = artists.length ? 'wide' : '';
+  if (portrait) { const el = element('canvas', '', 'portrait'); paintPortrait(el, portrait); sheet.append(el); }
+  sheet.append(element('h1', title));
+  if (text) sheet.append(element('p', text));
+  if (artists.length) {
+    const row = element('div', '', 'artists');
+    for (const a of artists) { const b = element('button', '', 'artist'), el = element('canvas'); paintPortrait(el, a); b.append(el, element('b', a.name)); if (a.house) b.append(element('span', 'House player: ' + a.about)); b.onclick = () => { closeCard(); a.act(); }; row.append(b); }
+    sheet.append(row);
   }
-  const lost = before ? KEYS.filter((k) => (before[k] || 0) >= 2 && level(news.scores[k]) < 2)[0] : null;
-  if (lost) ul.append(el('li', 'gone', 'Used to like ' + HABITS[lost].did + '. Not any more.'));
-  return ul;
+  if (acts.length) { const row = element('div', '', 'acts'); acts.forEach(([say, act], i) => { const b = element('button', say, i || artists.length ? '' : 'main'); b.onclick = () => { sound.wake(); closeCard(); act(); }; row.append(b); }); sheet.append(row); }
+  if (note) sheet.append(element('p', note, 'small'));
+  $('card').hidden = false;
 }
-const remember = () => store.set('levels', Object.fromEntries(KEYS.map((k) => [k, level(news.scores[k])])));
+function closeCard() { $('card').hidden = true; atDoor = false; }
+function paintPortrait(el, a) {
+  el.width = 520; el.height = 400;
+  const p = new Pen(el.getContext('2d'));
+  p.sky('#2c5058', '#1c353b', 0, 400, 0, 520); p.glow(260, 140, 260, '#ffd48a', 0.45);
+  p.at(260, 196, 0, 1, 1, () => drawArtist(p, a.look, null, 0));
+  drawScore(p, unpack(a.data) || [], 14, 312, 492, 76, COLOURS);
+}
 
 // ---------- the running order ----------
-function setTheScene() {
-  const f = news.from, fav = favouriteDay(news.week);
-  world = new World({
-    seed, scores: news.scores, familiar: Math.max(news.you.walks, 0), me: look,
-    worn: f?.worn || {}, tow: f?.tow || null, mouth: f ? (isItem(f.item) ? f.item : null) : 'slipper',
-    from: f?.look ?? 40, next: Math.floor(Math.random() * LOOKS), fond: fav >= 0 && fav === new Date().getUTCDay(),
-  });
-  bits.list = [];
+// A step is {name, len, draw(pen, t), film, up, play, rec, skip (from second), start(), end()}.
+function run(steps, then) { stop(); queue = [...steps]; after = then; next(); }
+function stop() { running?.player?.kit.hush(); running = null; queue = []; after = null; $('skip').hidden = true; }
+function next() {
+  running?.player?.kit.hush();
+  running?.end?.();
+  const step = running = queue.shift() || null;
+  $('skip').hidden = true;
+  if (!step) { const then = after; after = null; return then?.(); }
+  step.t = 0;
+  if (step.play) step.player = new Player(step.play);
+  step.start?.();
 }
+// Plays a take back by handing its events, on time, to a kit and to a set of props.
+class Player {
+  constructor({ data, from = 0, seconds = LENGTH, place = 'theatre' }) {
+    const held = new Set();
+    this.events = (typeof data === 'string' ? unpack(data) || [] : data).filter((e) => { if (e.t < from * 1000 || e.t > (from + seconds) * 1000) return false; if (e.k === DOWN) held.add(e.p); return held.has(e.p); });
+    Object.assign(this, { from, kit: new Kit(sound, place), motion: new Motion(), heard: 0, seen: 0 });
+  }
+  tick(t) {
+    const at = (e) => e.t / 1000 - this.from, now = sound.ctx?.currentTime || 0;
+    while (this.heard < this.events.length && at(this.events[this.heard]) < t + 0.07) { const e = this.events[this.heard++]; this.kit.feed(e, now + Math.max(0, at(e) - t)); }
+    while (this.seen < this.events.length && at(this.events[this.seen]) <= t) this.motion.feed(this.events[this.seen++]);
+  }
+}
+const showFilm = (film) => (p, t) => drawFilm(p, film, Math.min(t, LENGTH - 0.01));
+const nameCard = (a, over, len = 2.6) => ({ name: 'name', len, film: null, up: 1, draw: (p, t) => drawDeskShot(p, { look: a.look, motion: null, name: a.name, over, under: a.house ? 'House player: ' + a.about : '' }, t) });
+const screening = (film, take, extra = {}) => ({ name: 'screening', len: LENGTH, tint: film.tint, up: 1, draw: showFilm(film), play: { data: take.data }, skip: 10, ...extra });
+
+function perform(day, film, official) {
+  const steps = [];
+  if (official && store.get('credits', 0) !== night.day) {
+    const c = night.credits, cat = houseTake(filmFor(night.day - 1), 0, night.day), w = c || cat, events = unpack(w.data) || [], from = bestBit(events, BIT);
+    const ago = c && c.day < night.day - 1 ? 'The last soundtrack we had was by' : 'Last night’s sound effects by';
+    steps.push({ name: 'credits', len: CREDITS, tint: film.tint, up: 0, skip: 0.5, play: { data: events, from, seconds: BIT }, start: () => { store.set('credits', night.day); if (c?.yours) toast('That’s you up there.', 'gold'); },
+      draw(p, t) { if (t > 9 && !this.clapped) { this.clapped = true; sound.applause(1.7, 0.8); } drawCredits(p, film, t, { look: w.look, motion: this.player.motion, name: w.name, over: c ? ago : 'Sound effects by the studio cat', under: c ? (c.score ? plural(c.score, 'standing ovation') : '') : 'Nobody else turned up' }); } });
+  }
+  const again = () => perform(day, film, official);
+  let rec, kept;
+  steps.push({ name: 'leader', len: 6, tint: film.tint, up: 0, draw: (p, t) => drawLeader(p, t, 6), start() { this.beeped = 0; } });
+  steps.push({ name: 'take', len: LENGTH, tint: film.tint, up: 0, rec: true, draw: showFilm(film), start() { freshKit(); rec = this.recorder = new Recorder(); }, end() {
+    for (const e of finish(rec)) desk.motion.feed(e);
+    freshKit();
+    if (!rec.events.some((e) => e.k === DOWN)) { queue = []; after = () => card({ title: 'You didn’t make a sound.', text: 'Thirty seconds of perfect silence. That one doesn’t count.', acts: [['Try again', again], ['Leave', home]] }); return; }
+    kept = { day, data: pack(rec.events), look, sent: false };
+    if (official) { mine = kept; store.set('take', mine); sendMine(); }
+    queue = [{ name: 'lights', len: 1.9, tint: film.tint, up: 1, draw: (p) => drawTitle(p, film) }, screening(film, kept), { name: 'bow', len: 3.4, tint: film.tint, up: 1, start: () => sound.applause(2.6), draw: (p, t) => drawDeskShot(p, { look, motion: null, bow: go(t, 0.5, 1, 0, 1) - go(t, 2.4, 2.9, 0, 1), over: 'Sound effects by', name: myName() }, t) }];
+  } });
+  run(steps, () => afterwards(film, kept, official));
+}
+function finish(rec) { const n = rec.events.length; rec.finish(); return rec.events.slice(n); }
+const myName = () => (whoAmI().name || 'You').toUpperCase().slice(0, 16);
+function afterwards(film, kept, official) {
+  const again = ['Watch it again', () => run([screening(film, kept, { skip: 0.5 })], () => afterwards(film, kept, official))];
+  if (official) card({ portrait: { look, data: kept.data }, title: 'That was you.', text: 'Your soundtrack is in the cinema now. Go and hear what other people did to the same film.', acts: [['Go to the cinema', cinema], again, ['Different face', () => { newFace(); kept.look = look; afterwards(film, kept, official); }]] });
+  else card({ title: 'That was you, again.', text: 'This one was just for fun, so nobody else will hear it.', acts: [['Once more', () => perform(night.day, film, false)], again, ['Done', home]] });
+}
+function newFace() { look = Math.floor(Math.random() * LOOKS); store.set('look', look); if (mine) { mine.look = look; store.set('take', mine); } link.send({ t: 'look', look }); }
+
+// ---------- upstairs ----------
+function cinema() {
+  stop();
+  waitingSeats = { until: performance.now() + (link.live ? 2500 : 0) };
+  if (!link.send({ t: 'seats' })) waitingSeats.until = 0;
+}
+function takeSeats(day, takes) {
+  waitingSeats = null;
+  const film = filmFor(day), list = takes.map((k) => ({ ...k }));
+  let n = store.get('house', 0);
+  while (list.length < 3) list.push(houseTake(film, n++, Date.now() % 9973));
+  store.set('house', n);
+  const steps = list.flatMap((k, i) => [nameCard(k, ['First, sound effects by', 'Next, sound effects by', 'And last, sound effects by'][i]), screening(film, k)]);
+  run(steps.map((s) => ({ ...s, tint: film.tint })), () => pick(film, list, day));
+}
+function pick(film, list, day) {
+  card({ title: 'Who gets your standing ovation?', text: day < night.day ? 'These three played on an earlier night.' : '', artists: list.map((a) => ({ ...a, act: () => ovation(film, a) })), acts: [['Stay in your seat', home]] });
+}
+function ovation(film, a) {
+  if (!a.house) link.send({ t: 'ovation', id: a.id });
+  run([{ name: 'ovation', len: 6, tint: film.tint, up: 1, stand: true, start: () => sound.applause(5.6, 1.5), draw: (p, t) => drawDeskShot(p, { look: a.look, motion: null, bow: go(t, 0.7, 1.3, 0, 1) - go(t, 2.2, 2.7, 0, 1) + go(t, 3.4, 4, 0, 1) - go(t, 4.8, 5.3, 0, 1), over: 'Sound effects by', name: a.name }, t) }],
+    () => card({ title: a.house ? a.name + ' is very moved.' : a.name + ' will hear about this.', text: a.house ? 'Applause for a house player doesn’t earn a vote, but it was kind of you.' : night.day ? 'The best loved soundtrack tonight plays over tomorrow’s opening credits.' : '', acts: [['Hear three more', cinema], ['Go home', home]] }));
+}
+
+// ---------- the stage door ----------
 function home() {
-  scene = 'home';
-  $('hud').hidden = $('good').hidden = $('drop').hidden = true;
-  setTheScene();
-  homeCard();
-}
-function homeCard() {
-  const f = news.from, n = news.you.walks, who = f ? (f.own ? 'you' : f.name) : null, on = wearing(f?.worn);
-  const first = f ? `${big(who)} walked him ${ago(f.at)}:` : 'He has come straight from the dogs’ home.';
-  const others = news.walking > 0 ? `${news.walking === 1 ? 'Somebody else is' : news.walking + ' other people are'} walking him right now. He doesn’t find this strange, so nor should you.` : news.total ? `Walks so far: ${news.total}. Same dog every time.` : '';
-  show(
-    el('h1', '', n ? 'It’s your turn with Gerald.' : 'There is one dog. It’s your turn to walk him.'),
-    n ? null : el('p', '', 'His name is Gerald and the whole internet shares him. Get him to the next gate in 90 seconds.'),
-    el('p', '', first + (f ? '' : ' Nobody has ruined him yet.')), f ? el('p', 'quote', '“' + f.line + '”') : null,
-    on.length || f?.tow ? el('p', '', `Still ${list([on.length ? 'wearing ' + list(on) : '', f.tow ? 'towing ' + TOWS[f.tow] : ''].filter(Boolean))}.`) : null,
-    traits(),
-    acts(['Take the leash', takeLeash, true], news.diary.length ? ['His diary', diary] : null, news.you.shelf.length ? ['Your shelf', shelf] : null),
-    others ? el('p', 'small', others) : null,
-  );
-}
-function diary() {
-  const ul = el('ul', 'diary');
-  for (const d of news.diary) { const li = el('li'); li.append(el('i', '', `${big(d.name)}, ${ago(d.at)}`), el('span', '', d.line), el('i', '', d.kept ? `${big(d.kept)} kept ${theItem(d.item)}.` : `Sent on with ${say(d.item)}.`)); ul.append(li); }
-  show(el('h2', '', 'Gerald’s diary'), ul, acts(['Close', back, true]));
+  stop();
+  const film = filmFor(night.day), done = night.mine || (mine?.day === night.day ? mine : null);
+  if (!done) card({ title: 'You’re the sound effects guy. The movie is already rolling.', text: 'It’s silent. Everything on your desk makes a noise when you touch it. You get one take.', note: 'Turn your sound up.', acts: [['Sit down, quick', () => perform(night.day, film, true)]] });
+  else {
+    const o = night.mine?.ovations || [], left = Math.max(1, Math.round(((night.day + 1) * 864e5 - Date.now()) / 36e5));
+    card({ portrait: { look, data: done.data }, title: o.length ? `${words(o.length)} stood up for you.` : 'Your soundtrack is playing upstairs.', text: (o.length ? 'Applause from ' + o.slice(-3).join(', ') + '. ' : '') + (night.takes > 1 ? `There are ${night.takes} soundtracks tonight. ` : '') + `A new film starts in ${plural(left, 'hour')}.`,
+      acts: [['Go to the cinema', cinema], ['Watch mine', () => run([screening(film, done, { skip: 0.5 })], home)], ['Play another film', shelf]] });
+  }
+  atDoor = true;
 }
 function shelf() {
-  const row = el('div', 'shelf');
-  for (const s of news.you.shelf) row.append(itemPicture(s.item));
-  const last = news.you.shelf.at(-1);
-  show(el('h2', '', 'Things Gerald brought you'), row, el('p', 'small', `The latest is ${say(last.item)}, from ${last.from}.`), acts(['Close', back, true]));
+  const acts = [], since = night.day - PREMIERE;
+  for (let i = 0; i < Math.min(FILMS.length, Math.max(0, since) + 1); i++) { const f = filmFor(night.day - i); acts.push([(i ? '' : 'Tonight again: ') + f.name, () => perform(night.day, f, false)]); }
+  card({ title: 'Just for fun', text: 'Play these as often as you like. Nobody will hear them but you.', acts: [...acts, ['Back', home]] });
 }
-const back = () => (scene === 'home' ? homeCard() : lastCard());
 
-function takeLeash() {
-  hide();
-  remember();
-  scene = 'meet';
-  walk = { id: null, early: [], from: news.from, tips: new Set(), found: new Set(), kept: false, quarter: 0, praised: {}, reward: null, caption: 'A lovely walk, considering.', photographed: false };
-  link.post({ t: 'start', from: news.from?.id || '', look });
-  world.go();
+function sendMine() { if (mine && !mine.sent && mine.day >= night.day - 1) link.send({ t: 'take', day: mine.day, data: mine.data, look: mine.look }); }
+function hear(m) {
+  if (m.t === 'night') {
+    const turned = m.day !== night.day;
+    night = m;
+    if (m.mine && mine?.day === m.day && !mine.sent) { mine.sent = true; store.set('take', mine); }
+    if (!m.mine) sendMine();
+    if (m.news?.length) toast(m.news.length === 1 ? m.news[0] + ' gave you a standing ovation.' : words(m.news.length) + ' gave you a standing ovation.', 'gold', 6000);
+    if (atDoor) home(); else if (turned && !running) toast('It’s midnight. There’s a new film on.');
+  } else if (m.t === 'crowd') { night.here = m.here; night.takes = m.takes; }
+  else if (m.t === 'kept') { if (m.ok && mine?.day === m.day) { mine.sent = true; store.set('take', mine); if (mine.day === night.day) night.mine ||= { data: mine.data, look: mine.look, ovations: [] }; } }
+  else if (m.t === 'seats') { if (waitingSeats) takeSeats(m.day, m.takes); }
+  else if (m.t === 'ovation') { if (night.mine) night.mine.ovations.push(m.name); toast(m.name + ' is giving you a standing ovation.', 'gold', 6000); if (!running?.play && !running?.rec) sound.applause(2, 0.7); if (atDoor) home(); }
+  else if (m.t === 'reward' && m.granted) toast(m.kind === 'loved' ? 'Three ovations. You earned an idea!' : 'You earned a vote!', 'gold');
+  else if (m.t === 'taken') { stop(); card({ title: 'Somebody is at your desk.', text: 'It’s you, in another tab.', acts: [['Work here instead', () => { link.takeBack(); home(); }]] }); }
 }
-function meet() {
-  const kind = world.dog.mouth, f = walk.from, n = news.you.walks;
-  if (!kind) return setOff();
-  const hello = n >= 3 ? 'He remembers you. ' : n ? 'He knows you. ' : '';
-  const line = !f ? 'He found it at the dogs’ home.' : f.own ? 'It’s the one you gave him. Nobody else has been.' : `It’s from ${f.name}. Keep it and it goes on your shelf${f.taken ? '' : ', and they earn a vote'}.`;
-  show(itemPicture(kind, 'gift'), el('h2', '', `${hello}He brought you ${say(kind)}.`), el('p', '', line),
-    acts([`Keep ${theItem(kind)}`, () => { walk.kept = true; world.dog.mouth = null; tellAll({ t: 'keep' }); setOff(); }, true], ['Let him carry it', setOff]));
-}
-function setOff() {
-  hide();
-  scene = 'walk';
-  world.start();
-  $('hud').hidden = $('good').hidden = $('drop').hidden = false;
-  tip('pull', touchy ? 'Drag anywhere to pull the leash. Let go of the screen to give him slack.' : 'Hold the mouse button and point where you want to pull. Release to give him slack.', 3);
-}
-function arrived() {
-  scene = 'over';
-  const r = world.result, item = world.dog.mouth || 'stick';
-  $('hud').hidden = $('good').hidden = $('drop').hidden = true;
-  if (!walk.photographed) snap({ caption: r.delivered ? 'A lovely walk, considering.' : 'Nearly.' });
-  wrote = tell(r, 0);
-  news.you.walks++;
-  store.set('walks', news.you.walks);
-  tellAll({ t: 'arrived', delivered: r.delivered, left: r.left, tally: r.tally, worn: r.worn, tow: r.tow, wet: r.wet, item });
-  setTimeout(photoCard, r.delivered ? 1500 : 300);
-}
-function photoCard() {
-  if (scene !== 'over') return;
-  const r = world.result, state = [r.wet ? 'soaked' : '', wearing(r.worn).length ? 'wearing ' + list(wearing(r.worn)) : '', r.tow ? 'dragging ' + TOWS[r.tow] : ''].filter(Boolean);
-  const frame = el('div', 'photo'), copy = el('canvas'); copy.width = photo.width; copy.height = photo.height; copy.getContext('2d').drawImage(photo, 0, 0, photo.width, photo.height);
-  frame.append(copy, el('span', '', walk.caption));
-  show(frame, el('h2', '', r.delivered ? `Delivered${state.length ? ', ' + list(state) : ', dry and dignified'}.` : 'Out of time. The next stranger came to fetch him.'), el('p', 'quote', '“' + wrote + '”'),
-    acts(['Choose his present', presentCard, true], ['Save the photo', () => { try { const a = el('a'); a.href = photo.toDataURL('image/png'); a.download = 'gerald.png'; a.click(); } catch { toast('This browser won’t let go of the photo.'); } }]));
-}
-function presentCard() {
-  const kinds = [...new Set([world.dog.mouth, ...walk.found].filter(isItem))].reverse().slice(0, 3);
-  if (kinds.length < 2) kinds.push('stick');
-  const row = el('div', 'picks');
-  for (const k of new Set(kinds)) { const b = el('button'); b.append(itemPicture(k), el('span', '', big(say(k)))); b.onclick = () => { sound.wake(); tellAll({ t: 'send', item: k }); hide(); world.leave(k); scene = 'off'; }; row.append(b); }
-  show(el('h2', '', 'What should he take to the next person?'), el('p', '', 'If they keep it, you earn a vote.'), row);
-}
-function lastCard() {
-  scene = 'after';
-  const p = Object.entries(walk.praised), on = wearing(world.dog.worn), r = world.result, ul = el('ul', 'traits');
-  for (const [k, n] of p) { const li = el('li'); li.append(picture('', 60, 60, (g) => { g.scale(100, 100); drawIcon(g, k); }), el('span', '', big(HABITS[k].did) + (n > 1 ? `, ${n} times` : '') + '.')); ul.append(li); }
-  const vote = walk.reward === true ? 'You earned a vote for getting him there.' : walk.reward === false ? 'Your vote is on its way. The ballot box needs a couple of minutes between votes.' : r.delivered ? '' : 'Get him to the gate in time to earn a vote.';
-  show(el('h2', '', `Off he goes${on.length ? ', still wearing ' + list(on) : ''}.`), el('p', '', p.length ? 'You said “good boy” for these. He’ll do a little more of them now, for everybody:' : 'You never said “good boy”. He noticed. Next time, tap when he does something you want the whole world to put up with.'), p.length ? ul : null,
-    vote ? el('p', 'small', vote) : null, acts(['Walk him again', again, true], news.diary.length ? ['His diary', diary] : null));
-}
-function again() { link.send({ t: 'home' }); remember(); seed = Math.floor(Math.random() * 1e9); cam = null; home(); }
 
-// ---------- the server ----------
-// Things about this walk, kept back until the server has given it a number.
-function tellAll(m) { if (walk.id) link.post({ ...m, id: walk.id }); else walk.early.push(m); }
-const link = new Link((m) => {
-  if (m.t === 'dog') {
-    heard = true;
-    news = { ...m, you: { walks: Math.max(m.you.walks, m.known ? 0 : store.get('walks', 0)), shelf: m.you.shelf } };
-    if (scene === 'home') home();
-    for (const n of m.news || []) toast(`${big(n.name)} kept ${theItem(n.item)} you sent!`, 'gold', 6500);
-  } else if (m.t === 'mind') {
-    Object.assign(news, { here: m.here, walking: m.walking, total: m.total });
-    if (m.scores) { news.scores = m.scores; news.week = m.week; if (scene === 'walk') world.setHabits(m.scores); else if (scene === 'home' && !$('card').hidden && $('sheet').children[0]?.tagName?.toLowerCase() === 'h1') homeCard(); }
-  } else if (m.t === 'walk') {
-    if (walk && !walk.id) { walk.id = m.id; for (const e of walk.early.splice(0)) link.post({ ...e, id: m.id }); }
-  } else if (m.t === 'learned') {
-    const says = HABITS[m.habit]?.says[m.level - 1];
-    if (says) toast(m.yours ? `Your doing. Everybody’s Gerald now: “${says}.”` : `${big(m.name)} has changed him: “${says}.”`, 'gold', 5500);
-  } else if (m.t === 'kept') toast(`${big(m.name)} kept ${theItem(m.item)} you sent!`, 'gold', 6500);
-  else if (m.t === 'written') wrote = m.line;
-  else if (m.t === 'reward') {
-    if (m.kind === 'gerald_delivered') { if (walk) walk.reward = m.granted; if (m.granted) toast('Delivered. One vote for you.', 'gold'); if (scene === 'after') lastCard(); } else if (m.kind === 'present_kept' && m.granted) toast('Your present was kept. One vote for you.', 'gold');
-    else if (m.kind === 'taught' && m.granted) toast('You taught him something he loves. One idea for you.', 'gold', 6000);
-  } else if (m.t === 'taken') { scene = 'taken'; show(el('h2', '', 'You’re already walking him in another tab.'), acts(['Walk him here instead', () => { link.takeBack(); home(); }, true])); }
-});
-
-// ---------- fingers ----------
-let touchy = 'ontouchstart' in window;
-const hold = { id: null, x: 0, y: 0, x0: 0, y0: 0, since: 0, moved: false, touch: false }, keys = new Set();
-function praise() {
-  if (scene !== 'walk') return;
-  const r = world.praise();
-  if (!r) return;
-  if (r.counted) { walk.praised[r.habit] = (walk.praised[r.habit] || 0) + 1; tellAll({ t: 'praise', h: r.habit }); toast(`He’ll do more ${HABITS[r.habit].did}, for everybody.`, '', 2600); } else toast('He’s heard that enough for one walk.', '', 2200);
-}
-canvas.addEventListener('pointerdown', (e) => {
+// ---------- hands ----------
+function freshKit() { desk.kit?.hush(); desk.kit = new Kit(sound, 'studio'); fingers.clear(); desk.loose = new Recorder(true); }
+// Everything goes through a recorder, on or off the record, so it always sounds the same.
+function touch(p, k, x, y) {
+  if (up > 0.4) return;
   sound.wake();
-  if (hold.id !== null || e.button > 0) return;
+  if (!desk.kit || (sound.ready && !desk.kit.ok && !desk.kit.quiet)) { const held = [...fingers]; freshKit(); for (const [id, f] of held) fingers.set(id, f); }
+  const take = running?.rec ? running : null;
+  const now = performance.now(), ms = take ? take.t * 1000 + Math.min(100, now - lastFrame) : now;
+  for (const e of (take ? take.recorder : desk.loose).note(ms, p, k, clamp(x), clamp(y))) { desk.kit.feed(e); desk.motion.feed(e); }
+}
+let place = layout(W, H, 0);
+const inside = (i, x, y) => { const k = place.cells[i], s = Math.min(k.w, k.h); return [0.5 + (x - k.x - k.w / 2) / s, 0.5 + (y - k.y - k.h / 2) / s]; };
+canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault?.();
-  Object.assign(hold, { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, since: performance.now(), moved: false, touch: e.pointerType === 'touch' });
-  if (hold.touch) touchy = true;
+  const i = cellAt(place, e.clientX, e.clientY);
+  if (i < 0 || up > 0.4) return;
   try { canvas.setPointerCapture(e.pointerId); } catch {}
+  for (const [id, f] of fingers) if (f === i) fingers.delete(id); // the newest finger has it
+  touch(i, DOWN, ...inside(i, e.clientX, e.clientY));
+  fingers.set(e.pointerId, i);
 });
-canvas.addEventListener('pointermove', (e) => { if (e.pointerId !== hold.id) return; hold.x = e.clientX; hold.y = e.clientY; if (Math.hypot(hold.x - hold.x0, hold.y - hold.y0) > 11) hold.moved = true; });
-const lift = (e) => { if (e.pointerId !== hold.id) return; hold.id = null; if (e.type === 'pointerup' && !hold.moved && performance.now() - hold.since < 260) praise(); };
-canvas.addEventListener('pointerup', lift);
-canvas.addEventListener('pointercancel', lift);
-const ARROWS = { ArrowLeft: 'l', a: 'l', ArrowRight: 'r', d: 'r', ArrowUp: 'u', w: 'u', ArrowDown: 'd', s: 'd' };
-window.addEventListener('keydown', (e) => {
-  const k = e.key?.length === 1 ? e.key.toLowerCase() : e.key;
-  if (e.metaKey || e.ctrlKey || e.altKey || scene !== 'walk') return;
-  if (ARROWS[k]) { keys.add(ARROWS[k]); e.preventDefault?.(); }
-  if (k === ' ') { e.preventDefault?.(); if (!e.repeat) praise(); }
-  if (k === 'x' && !e.repeat) world.letGo();
-});
-window.addEventListener('keyup', (e) => { const k = e.key?.length === 1 ? e.key.toLowerCase() : e.key; keys.delete(ARROWS[k]); });
-window.addEventListener('blur', () => { keys.clear(); hold.id = null; });
-$('good').onclick = () => { sound.wake(); praise(); };
-$('drop').onclick = () => { sound.wake(); world.letGo(); };
-$('sound').onclick = () => { const on = sound.toggle(); store.set('sound', on); $('sound').textContent = on ? 'Sound on' : 'Sound off'; };
-$('sound').textContent = sound.on ? 'Sound on' : 'Sound off';
-
-// Which way you're pulling, 0 to 1 hard. A finger drags from where it landed; a mouse points.
-function pulling(view) {
-  let x = 0, y = 0;
-  if (keys.size) { x = keys.has('r') - keys.has('l'); y = (keys.has('d') - keys.has('u')) / YK; const L = Math.hypot(x, y) || 1; return { x: x / L, y: y / L }; }
-  if (hold.id === null || (!hold.moved && performance.now() - hold.since < 200)) return { x, y };
-  let full = 74;
-  if (hold.touch) { x = hold.x - hold.x0; y = hold.y - hold.y0; } else { const [mx, my] = toScreen(view, world.me.x, world.me.y, 0.7); x = hold.x - mx; y = hold.y - my; full = view.S * 2.2; }
-  y /= YK;
-  const L = Math.hypot(x, y), s = clamp((L - full * 0.12) / (full * 0.88), 0, 1);
-  return L ? { x: (x / L) * s, y: (y / L) * s } : { x: 0, y: 0 };
-}
-
-// ---------- pictures ----------
-function snap(e) {
-  const w = world, d = w.dog, g = photo.getContext('2d'), xs = [d.x, w.me.x, ...w.caught.map((c) => c.x)], ys = [d.y, w.me.y], mid = (l) => (Math.min(...l) + Math.max(...l)) / 2, wide = Math.max(...xs) - Math.min(...xs);
-  const v = viewFor(photo.width, photo.height, mid(xs) + 0.1, clamp(1.75 - wide * 0.12, 1.05, 1.5));
-  v.v = clamp(mid(ys) * YK - 1.15, 0, 5);
-  drawWorld(g, w, v, bits, { bubbles: false });
-  walk.caption = e.caption;
-  walk.photographed = true;
-}
-function lookAt(dt) {
-  const d = world.dog, me = world.me, wide = W >= 780, open = !$('card').hidden, base = viewFor(W, H, 0), tall = H / base.S;
-  let x = scene === 'home' || scene === 'taken' ? -4.6 : scene === 'meet' ? (world.phase === 'arrive' ? clamp(d.x + 0.8, -4.6, -0.4) : -0.4) : scene === 'walk' ? (d.x + me.x) / 2 + (wide ? 1.7 : 1.1) : scene === 'over' ? world.next.x - 0.4 : world.next.x - Math.min(3, Math.max(0, (world.t - (world.leftAt || 0)) * 0.5)), y = base.v;
-  if (scene === 'walk') { x = clamp(x, Math.max(d.x, me.x) - W / base.S / 2 + 1, Math.min(d.x, me.x) + W / base.S / 2 - 0.9); if (tall < 12) y += clamp((Math.min(d.y, me.y) - 3.4) * 0.3, -0.7, 0.25); }
-  if (open) { if (wide) x += 220 / base.S; else y = 5 * YK - 0.9 + tall * (H < 480 ? 0.1 : 0.27); }
-  if (!cam) cam = { x, v: y };
-  const k = 1 - Math.exp(-dt * (scene === 'walk' ? 5 : 3.5));
-  cam.x += (x - cam.x) * k; cam.v += (y - cam.v) * k;
-  return Object.assign(base, { x: cam.x, v: cam.v });
-}
-{ const g = $('paw').getContext('2d'); g.translate(34, 34); g.scale(68, 68); oval(g, 0, 0, 0.42, 0.42, '#fff', 0.06); oval(g, 0, 0.1, 0.16, 0.13, INK, 0); for (const [x, y] of [[-0.2, -0.04], [-0.08, -0.17], [0.08, -0.17], [0.2, -0.04]]) oval(g, x, y, 0.065, 0.085, INK, 0); }
+canvas.addEventListener('pointermove', (e) => { const i = fingers.get(e.pointerId); if (i !== undefined) touch(i, MOVE, ...inside(i, e.clientX, e.clientY)); });
+for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(kind, (e) => { const i = fingers.get(e.pointerId); if (i === undefined) return; fingers.delete(e.pointerId); touch(i, UP, ...inside(i, e.clientX, e.clientY)); });
+// Keys 1 to 6 press the props; the ones that want shaking get shaken while held.
+const keys = new Map();
+window.addEventListener('keydown', (e) => { const i = '123456'.indexOf(e.key); if (i < 0 || e.key.length !== 1 || e.repeat || e.ctrlKey || e.metaKey || e.altKey || keys.has(i) || up > 0.4) return; keys.set(i, performance.now()); touch(i, DOWN, 0.5, i === 5 ? 0.85 : 0.4); });
+window.addEventListener('keyup', (e) => { const i = '123456'.indexOf(e.key); if (keys.delete(i)) touch(i, UP, 0.5, 0.4); });
+function shakeKeys(now) { for (const [i, since] of keys) { const v = (now - since) / 1000; if (i === 5) touch(i, MOVE, 0.5, clamp(0.85 - v * 0.8, 0.05)); else if (v > 0.12 && (i === 2 || i === 4)) touch(i, MOVE, 0.5 + Math.sin(v * 26) * 0.45, 0.4); } }
+window.addEventListener('blur', () => { for (const i of keys.keys()) touch(i, UP, 0.5, 0.4); keys.clear(); });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---------- every frame ----------
-let before = performance.now(), ticked = 0;
-function react(e) {
-  const near = clamp(1.35 - Math.abs(e.x - world.me.x) / 9, 0, 1);
-  bits.react(e, world);
-  sound.play(e, world, near);
-  if (e.type === 'met') setTimeout(() => { if (scene === 'meet') meet(); }, 850);
-  if (e.type === 'moment' && walk) snap(e);
-  if (e.type === 'home' || e.type === 'fetched') arrived();
-  if (e.type === 'late') { hold.id = null; keys.clear(); $('drop').hidden = $('good').hidden = true; toast('Time’s up. The next stranger is coming to fetch him.'); }
-  if (scene !== 'walk') return;
-  if (e.type === 'notice') tip('notice', { pigeon: 'Gerald has seen a pigeon. Tug him off it, or enjoy it.' }[e.habit] || 'The bubble is what he wants. Tug to talk him out of it.');
-  if (e.type === 'do') tip('praise', 'Tap to say “good boy”. He’ll do more of whatever he’s doing, for everyone, forever.', 3);
-  if (e.type === 'sat') tip('sat', 'He’s sat down. Stop pulling and he’ll get up in his own time.');
-  if (e.type === 'loose') tip('loose', 'He’s off! Run and grab the end of the leash.');
-  if (e.type === 'caught') tip('caught', `The leash has collected ${TOWS[e.kind]}. It comes too.`);
-}
+let lastFrame = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, Math.max(0, (now - before) / 1000));
-  before = now;
-  try {
-    const view = lookAt(dt), w = world;
-    w.input = scene === 'walk' && w.phase === 'walk' ? pulling(view) : { x: 0, y: 0 };
-    w.advance(dt);
-    for (const e of w.events.splice(0)) react(e);
-    bits.step(dt);
-    if (scene === 'walk' && w.dog.mouth) walk.found.add(w.dog.mouth);
-    const busker = w.people.find((p) => p.role === 'busker');
-    sound.walk(w, busker ? clamp(1.2 - Math.abs(busker.x - w.me.x) / 7, 0, 1) : 0);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawWorld(ctx, w, view, bits);
-    if (scene === 'walk') {
-      if (hold.id !== null && hold.touch && hold.moved) { ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.moveTo(hold.x0, hold.y0); ctx.lineTo(hold.x, hold.y); ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.stroke(); oval(ctx, hold.x0, hold.y0, 12, 12, '#fff', 3); oval(ctx, hold.x, hold.y, 24, 24, '#fff', 3); ctx.globalAlpha = 1; }
-      const s = Math.ceil(w.left), far = clamp(w.dog.x / GOAL, 0, 1), clock = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-      if ($('clock').textContent !== clock) { $('clock').textContent = clock; $('clock').className = s <= 10 ? 'short' : ''; if (s <= 10 && s > 0 && s !== ticked) sound.play({ type: 'tick' }, w); ticked = s; }
-      $('done').style.width = $('paw').style.left = (far * 100).toFixed(1) + '%';
-      $('drop').textContent = w.loose ? 'Run!' : 'Let go';
-      const q = Math.floor(far * 4);
-      if (q > walk.quarter) { walk.quarter = q; tellAll({ t: 'way', m: Math.round(w.dog.x) }); }
-    }
-    if (scene === 'off' && w.phase === 'off' && w.t - w.leftAt > 3.6) lastCard();
-  } catch (err) { console.error(err); }
+  const dt = clamp((now - lastFrame) / 1000, 0, 0.25);
+  lastFrame = now;
+  if (document.hidden) return;
+  try { step(now, dt); } catch (err) { console.error('Frame failed:', err); if (++frame.bad > 90 && running) { frame.bad = 0; home(); } }
+}
+frame.bad = 0;
+function step(now, dt) {
+  shakeKeys(now);
+  if (running) {
+    const s = running;
+    s.t += dt;
+    if (s.name === 'leader') { const n = Math.ceil(s.len - s.t); if (n !== s.beeped && n > 0) { s.beeped = n; sound.tick(n === 1); } }
+    s.player?.tick(s.t);
+    s.player?.motion.step(dt);
+    if (s.skip !== undefined && s.t > s.skip) $('skip').hidden = false;
+    if (s.t >= s.len) next();
+  } else if (waitingSeats && now > waitingSeats.until) takeSeats(night.day, []);
+  desk.motion.step(dt);
+  const s = running, upTo = s ? s.up : $('card').hidden || !atDoor ? up > 0.5 ? 1 : 0 : 0;
+  up += clamp(upTo - up, -dt / 1.1, dt / 1.1);
+  dark += ((s ? s.up : 0) - dark) * Math.min(1, dt * 3);
+  stand += ((s?.stand ? 1 : 0) - stand) * Math.min(1, dt * 4);
+  draw(now / 1000, s);
+}
+function draw(t, s) {
+  place = layout(W, H, up);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawRoom(ctx, place, t, { glow: s ? 1 - dark * 0.6 : 0.6, rec: s?.rec ? (Math.sin(t * 7) > -0.3 ? 1 : 0.4) : 0 });
+  const film = filmFor(night.day), { x, y, w, h } = place.screen;
+  project(ctx, x, y, w, s?.tint || film.tint, t, (p) => (s ? s.draw(p, s.t) : drawTitle(p, film)));
+  const p = new Pen(ctx);
+  $('sound').hidden = Boolean(s?.rec);
+  if (s?.rec) { const v = s.t / s.len; p.box(x, y + h + 3, w, 3.5, '#3a1218', 0, null); p.box(x, y + h + 3, w * (1 - v), 3.5, '#ff5540', 0, null); }
+  if (dark > 0.02) { ctx.fillStyle = `rgba(10,4,10,${(dark * 0.62).toFixed(3)})`; ctx.fillRect(0, 0, W, Math.max(0, y - 7)); ctx.fillRect(0, y + h + 7, W, H); ctx.fillRect(0, y - 7, x - 7, h + 14); ctx.fillRect(x + w + 7, y - 7, W, h + 14); }
+  if (up > 0.3 && H >= 470) drawCrowd(ctx, place, t, { stand, a: (up - 0.3) / 0.7 });
+  const shown = s?.up ? s.player?.motion || REST : desk.motion;
+  if (up < 0.6 || (s && !s.stand)) drawDesk(ctx, place, shown, t, { night: 1, tags: 1 });
+  if (s?.stand) drawRoses(ctx, place, s.t);
+  if (waitingSeats || (up > 0.6 && !s && $('card').hidden)) p.text('Finding your seat…', W / 2, y + h + 40, 17, '#ffe2b8', { font: 'italic 400' });
 }
 function resize() {
-  W = Math.max(200, window.innerWidth); H = Math.max(200, window.innerHeight); dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = Math.max(1, window.innerWidth); H = Math.max(1, window.innerHeight); dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  place = layout(W, H, up);
 }
 window.addEventListener('resize', resize);
+document.addEventListener?.('visibilitychange', () => { if (document.hidden) { keys.clear(); sound.ctx?.suspend?.()?.catch?.(() => {}); } else { lastFrame = performance.now(); if (sound.ctx) sound.wake(); } });
+
+$('skip').onclick = () => { if (running) next(); };
+const soundButton = () => { $('sound').textContent = sound.on ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', String(sound.on)); };
+$('sound').onclick = () => { sound.set(!sound.on); store.set('sound', sound.on); soundButton(); };
+soundButton();
 resize();
+const link = new Link(hear);
 home();
 requestAnimationFrame(frame);
-
-export const probe = { get world() { return world; }, get scene() { return scene; }, get walk() { return walk; }, get news() { return news; }, get heard() { return heard; }, link, sound, photo, bits };
+setTimeout(prepare, 300);
+export const probe = { get night() { return night; }, get running() { return running; }, get up() { return up; }, get mine() { return mine; }, get place() { return place; }, sound, desk, link, hurry(s) { if (running) running.t += s; } };

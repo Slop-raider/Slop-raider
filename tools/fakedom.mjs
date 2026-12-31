@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { recorder } from './recorder.mjs';
 
 export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8092/game/', keep = false, storage = {} } = {}) {
-  const page = { color: [128, 128, 128], errors: [], frames: [], time: performance.now(), ids: new Map(), listeners: {} };
+  const page = { color: [128, 128, 128], errors: [], frames: [], ids: new Map(), listeners: {} };
   class El {
     constructor(tag) { Object.assign(this, { tagName: tag, width: 300, height: 150, children: [], dataset: {}, attrs: {}, listeners: {}, className: '', hidden: false, words: '', parent: null }); this.style = {}; }
     set id(v) { this._id = v; page.ids.set(v, this); }
@@ -54,22 +54,21 @@ export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8
   });
   return Object.assign(page, {
     window, store, el: (id) => page.ids.get(id),
-    // Runs n animation frames of a sixtieth of a second each, however fast they really go;
-    // each starts the main canvas's notes afresh.
-    async pump(n = 1, gap = 0, ms = 1000 / 60) {
+    // Runs n animation frames; each starts the main canvas's notes afresh.
+    async pump(n = 1, gap = 0) {
       for (let i = 0; i < n; i++) {
         const c = page.ids.get('c').getContext();
         c.ops.length = 0;
         if (c.depth()) throw Error('canvas state left unbalanced');
-        page.time += ms;
-        for (const fn of page.frames.splice(0)) fn(page.time);
-        if (gap || i % 8 === 7) await new Promise((r) => setTimeout(r, gap));
+        for (const fn of page.frames.splice(0)) fn(performance.now());
+        await new Promise((r) => setTimeout(r, gap));
       }
     },
     async until(test, ms = 6000, what = String(test)) { const end = performance.now() + ms; while (!test()) { if (performance.now() > end) throw Error('waited in vain for ' + what); await page.pump(1, 8); } },
-    finger(kind, x, y, id = 1, type = 'touch') { page.el('c').fire('pointer' + kind, { pointerId: id, pointerType: type, clientX: x, clientY: y, button: 0 }); },
+    finger(kind, x, y, id = 1) { page.el('c').fire('pointer' + kind, { pointerId: id, clientX: x, clientY: y, button: 0 }); },
     tap(x, y) { page.finger('down', x, y); page.finger('up', x, y); },
-button(words) { const all = [...page.ids.values()].flatMap(function walk(e) { return typeof e === 'string' ? [] : [e, ...e.children.flatMap(walk)]; }); return all.find((e) => e.onclick && e.textContent.includes(words)); },
+    drag(points) { points.forEach(([x, y], i) => page.finger(i ? 'move' : 'down', x, y)); page.finger('up', ...points.at(-1)); },
+    button(words) { const all = [...page.ids.values()].flatMap(function walk(e) { return typeof e === 'string' ? [] : [e, ...e.children.flatMap(walk)]; }); return all.find((e) => e.onclick && e.textContent.includes(words)); },
     // Everything needed to paint the canvas for real: nested canvases are numbered.
     snapshot() {
       const seen = new Map(), layers = [];
