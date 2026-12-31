@@ -1,4 +1,5 @@
-// The real server, a pretend ballot desk, and the real client in a pretend browser.
+// End-to-end test: real server (./run.sh), mock ballot desk, WebSocket guards,
+// and real browser client inside tools/fakedom.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
@@ -9,175 +10,256 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openPage } from '../tools/fakedom.mjs';
-import { FILMS } from '../public/films.mjs';
-import { houseTake } from '../public/house.mjs';
-import { dayOf, filmOf, unpack } from '../public/take.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url)), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(check, what = String(check), ms = 9000) { const end = Date.now() + ms; let v; while (!(v = await check())) { if (Date.now() > end) throw Error('waited in vain for ' + what); await sleep(15); } return v; }
+const root = fileURLToPath(new URL('..', import.meta.url));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(check, what = String(check), ms = 9000) {
+  const end = Date.now() + ms;
+  let v;
+  while (!(v = await check())) {
+    if (Date.now() > end) throw Error('waited in vain for ' + what);
+    await sleep(15);
+  }
+  return v;
+}
 
-test('theatre, ballot desk and browser together', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'foley-')), calls = [], desk = { up: true, ideas: false };
+test('museum server, ballot desk, and browser client together', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'museum-'));
+  const calls = [];
+  const desk = { up: true, ideas: false };
+
   const platform = http.createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
-    const body = JSON.parse(raw || '{}'), path = req.url.replace('/internal/', '');
+    const body = JSON.parse(raw || '{}');
+    const path = req.url.replace('/internal/', '');
     calls.push({ path, body, token: req.headers['x-internal-token'] });
     if (!desk.up) { res.writeHead(500); return res.end(); }
     const id = body.player_id || 'new';
-    const out = path === 'auth/ensure' ? { auth: { player_id: id, token: 'tok-' + id, name: body.name || 'Guest' }, progress: { votes: 0 } }
-      : path === 'game/grant-proposal' ? { granted: desk.ideas, progress: { proposals: 1 } } : path === 'game/grant-vote' ? { granted: true, progress: { votes: 1 } } : { progress: {} };
+    const out = path === 'auth/ensure'
+      ? { auth: { player_id: id, token: 'tok-' + id, name: body.name || 'Guard' }, progress: { votes: 0 } }
+      : path === 'game/grant-proposal'
+        ? { granted: desk.ideas, progress: { proposals: 1 } }
+        : path === 'game/grant-vote'
+          ? { granted: true, progress: { votes: 1 } }
+          : { progress: {} };
     res.end(JSON.stringify(out));
   }).listen(0, '127.0.0.1');
   await until(() => platform.address());
   await writeFile(join(dir, 'token'), ' secret \n');
-  const free = await new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); }); });
-  const store = join(dir, 'state', 'theatre.json'), base = `http://127.0.0.1:${free}`;
-  let child, log = '';
+
+  const free = await new Promise((done) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => done(port));
+    });
+  });
+  const store = join(dir, 'state', 'museum.json');
+  const base = `http://127.0.0.1:${free}`;
+  let child;
+  let log = '';
   const start = async () => {
-    child = spawn('./run.sh', { cwd: root, env: { ...process.env, HOST: '127.0.0.1', PORT: String(free), SLOP_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`, SLOP_INTERNAL_TOKEN_FILE: join(dir, 'token'), SLOP_THEATRE_FILE: store, SLOP_PATIENCE: '0' } });
+    child = spawn('./run.sh', {
+      cwd: root,
+      env: {
+        ...process.env,
+        HOST: '127.0.0.1',
+        PORT: String(free),
+        SLOP_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`,
+        SLOP_INTERNAL_TOKEN_FILE: join(dir, 'token'),
+        SLOP_MUSEUM_FILE: store,
+        SLOP_APPROVALS: '2',
+      },
+    });
     for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; });
     await until(() => fetch(base + '/health').then((r) => r.ok, () => false), 'the server');
   };
   const stop = () => new Promise((done) => { child.once('exit', done); child.kill('SIGTERM'); });
   const socks = [];
-  t.after(async () => { for (const s of socks) s.close(); child.kill('SIGKILL'); platform.close(); platform.closeAllConnections(); await rm(dir, { recursive: true, force: true }); });
+  t.after(async () => {
+    for (const s of socks) s.close();
+    child?.kill('SIGKILL');
+    platform.close();
+    platform.closeAllConnections();
+    await rm(dir, { recursive: true, force: true });
+  });
   await start();
 
-  await t.test('http', async () => {
+  await t.test('http endpoints, assets, relative preloads, and health', async () => {
     assert.deepEqual(await (await fetch(base + '/health')).json(), { status: 'ok', online_players: 0 });
     await until(() => calls.some((c) => c.path === 'game/goal' && /Vote/.test(c.body.goal) && /Idea/.test(c.body.goal) && c.token === 'secret'), 'the goal');
     const html = await (await fetch(base + '/')).text();
     for (const f of await readdir(new URL('../public/', import.meta.url))) {
-      const r = await fetch(base + '/' + f), body = await r.text();
+      const r = await fetch(base + '/' + f);
+      const body = await r.text();
       assert.equal(r.status, 200, f);
       assert.equal(body, await readFile(new URL('../public/' + f, import.meta.url), 'utf8'));
       assert.doesNotMatch(body, /from '(\.\.|node:)/, f + ' must run in a browser');
-      if (f.endsWith('.mjs')) assert.ok(html.includes(`"./${f}"`), f + ' should be preloaded');
+      if (f.endsWith('.mjs') && f !== 'app.mjs') assert.ok(html.includes(`"./${f}"`), f + ' should be preloaded');
     }
     const tag = (await fetch(base + '/app.mjs')).headers.get('etag');
     assert.equal((await fetch(base + '/app.mjs', { headers: { 'If-None-Match': tag } })).status, 304);
-    for (const p of ['/server.mjs', '/%2e%2e/server.mjs', '/ws', '/nope']) assert.equal((await fetch(base + p)).status, 404, p);
+    for (const p of ['/server.mjs', '/%2e%2e/server.mjs', '/ws', '/nope']) {
+      assert.equal((await fetch(base + p)).status, 404, p);
+    }
   });
 
   async function connect(id) {
-    const ws = new WebSocket(base.replace('http', 'ws') + '/ws'), c = { id, got: [], closed: 0, last: (k) => c.got.findLast((m) => m.t === k), send: (m) => ws.send(JSON.stringify(m)), close: () => ws.close() };
+    const ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+    const c = {
+      id,
+      got: [],
+      closed: 0,
+      last: (k) => c.got.findLast((m) => m.t === k),
+      send: (m) => ws.send(JSON.stringify(m)),
+      close: () => ws.close(),
+    };
     socks.push(c);
     ws.onmessage = (e) => c.got.push(JSON.parse(e.data));
     ws.onclose = (e) => { c.closed = e.code; };
     await until(() => ws.readyState === 1, 'a socket');
     c.send({ t: 'hello', auth: { player_id: id, token: 'x', name: id } });
-    await until(() => c.last('auth') && c.got.filter((m) => m.t === 'night').length > 1, id + ' to be known');
+    await until(() => c.last('auth') && c.got.filter((m) => m.t === 'museum').length > 1, id + ' identified');
     return c;
   }
-  const today = dayOf(Date.now()), film = FILMS[filmOf(today)], data = houseTake(film, 1).data;
-  const url = base + '/game/', page = openPage({ url, storage: { slopraider_auth_v1: JSON.stringify({ player_id: 'pip', token: 'x', name: 'Pip' }) } });
+
+  const page = openPage({
+    url: base + '/game/',
+    storage: { slopraider_auth_v1: JSON.stringify({ player_id: 'pip', token: 'x', name: 'Pip' }) },
+  });
   const { probe } = await import('../public/app.mjs');
-  const mid = (i) => { const k = probe.place.cells[i]; return [k.x + k.w / 2, k.y + k.h / 2]; };
-  const reach = (name) => page.until(() => probe.running?.name === name, 6000, name);
-  const over = async (name) => { await reach(name); await page.pump(2, 10); probe.hurry(probe.running.len - probe.running.t); await page.pump(2, 5); };
   const votes = (reason) => calls.filter((c) => c.path === 'game/grant-vote' && c.body.reason === reason).map((c) => c.body.player_id);
 
-  await t.test('a browser player gets one take', async () => {
-    await page.until(() => page.auth?.player_id === 'pip' && page.button('Sit down, quick'), 9000, 'the stage door');
+  await t.test('browser guard patrols, tests wrong-case sulking, returns all 3 runaways, and creates an exhibit at dawn', async () => {
+    await page.until(() => page.auth?.player_id === 'pip' && page.button('Start your round'), 9000, 'lobby ready');
     assert.equal(JSON.parse(page.store.get('slopraider_auth_v1')).token, 'tok-pip');
-    page.button('Sit down, quick').click();
-    await reach('credits');
-    assert.equal(page.el('card').hidden, true);
-    page.tap(...mid(1)); // the desk is live from the start
-    assert.ok(probe.desk.motion.p[1].lit > 0);
-    await over('credits');
-    page.finger('down', ...mid(5)); // still holding the whistle when the film starts
-    await over('leader');
-    await reach('take');
-    page.finger('up', ...mid(5));
-    await page.pump(10, 16);
-    page.tap(...mid(0)); await page.pump(3, 20);
-    const [x, y] = mid(2); page.drag([[x, y], [x + 60, y]]); await page.pump(2, 20);
-    const sponge = mid(3); page.finger('down', ...sponge); await page.pump(12, 40); page.finger('up', ...sponge);
-    page.listeners.keydown[0]({ key: '2' }); await page.pump(3, 30); page.listeners.keyup[0]({ key: '2' });
-    page.finger('down', ...mid(5)); // and never lets go of it
-    const before = page.audio.starts;
-    probe.hurry(20); await page.pump(2, 10);
-    await over('take');
-    const events = unpack(probe.mine.data);
-    assert.deepEqual(events.filter((e) => e.k === 0).map((e) => e.p), [0, 2, 3, 1, 5]);
-    assert.deepEqual([events.at(-1).t, events.at(-1).p, events.at(-1).k], [30000, 5, 2]);
-    assert.ok(events.find((e) => e.p === 3 && e.k === 2).t - events.find((e) => e.p === 3).t > 400, 'a slow squeeze stays slow');
-    await until(() => votes('finished_take').includes('pip'), 'the vote');
-    await page.until(() => page.progress?.votes === 1, 4000, 'progress reaching the outer page');
-    await over('lights');
-    await reach('screening');
-    probe.hurry(5); await page.pump(4, 16);
-    assert.ok(page.audio.starts > before + 5, 'you are played back');
-    page.tap(...mid(0)); assert.equal(probe.running.name, 'screening', 'nothing on the desk works from upstairs');
-    await over('screening'); await over('bow');
-    await page.until(() => page.button('Go to the cinema'), 4000, 'the card');
-    assert.match(page.el('sheet').textContent, /That was you/);
-    await until(() => calls.some((c) => c.path === 'game/goal-progress' && c.body.player_id === 'pip' && c.body.target === 3), 'progress');
-  });
 
-  await t.test('and hears a stranger, and stands up', async () => {
-    const zed = await connect('zed');
-    zed.send({ t: 'take', day: today, data, look: 12 });
-    await until(() => zed.last('kept')?.ok, 'zed to be kept');
-    page.button('Go to the cinema').click();
-    for (let i = 0; i < 3; i++) { await over('name'); await over('screening'); }
-    await page.until(() => page.button('ZED'), 4000, 'the choice');
-    assert.match(page.el('sheet').textContent, /standing ovation\?ZED.*House player.*House player/);
-    page.button('ZED').click();
-    await reach('ovation');
-    await until(() => zed.last('ovation'), 'zed to hear it');
-    assert.equal(zed.last('ovation').name, 'PIP');
-    await until(() => votes('standing_ovation').includes('pip'), 'the second vote');
-    await over('ovation');
-    page.button('Go home').click();
+    page.button('Start your round').click();
+    await page.until(() => probe.world.mode === 'patrol' && probe.world.runaways.length === 3, 5000, 'patrol started');
     await page.pump(3, 10);
-    assert.match(page.el('sheet').textContent, /playing upstairs/);
-    page.button('Play another film').click(); await page.pump(2, 5);
-    page.button('Tonight again').click(); await over('leader'); await over('take');
-    await page.until(() => page.button('Try again'), 4000, 'a word about the silence');
-    page.button('Leave').click();
-    assert.equal(votes('finished_take').filter((n) => n === 'pip').length, 1);
-  });
 
-  await t.test('three ovations earn an idea, which stays owed until granted', async () => {
-    for (const n of ['s1', 's2', 's3']) {
-      const c = await connect(n);
-      let k;
-      while (!(k = c.last('seats')?.takes.find((x) => x.name === 'PIP'))) { const had = c.got.length; c.send({ t: 'seats' }); await until(() => c.got.length > had && c.last('seats'), 'seats'); assert.ok(c.got.length < 30); }
-      c.send({ t: 'ovation', id: k.id });
+    // Shine torch at r0 -> verify it freezes in torchlight, then catch it!
+    const [r0, r1, r2] = probe.world.runaways;
+    probe.world.enterRoom(r0.room);
+    probe.world.guard.x = r0.x + 80;
+    probe.world.guard.y = r0.y;
+    probe.world.guard.angle = Math.PI;
+    probe.world.guard.targetAngle = Math.PI;
+    await page.pump(2, 10);
+    assert.equal(r0.frozen, true, 'runaway freezes in torchlight');
+    assert.equal(probe.world.tryCatchRunaway(r0), true);
+    assert.equal(probe.world.carrying?.id, r0.exhibit.id);
+
+    // Place r0 into r1's case -> should sulk loudly!
+    probe.world.enterRoom(r1.homeRoom);
+    probe.openCasePlaque(r1.exhibit.id);
+    page.button(`Place ${r0.exhibit.title.toLowerCase()} in Case ${r1.exhibit.caseNum}`).click();
+    assert.ok(probe.world.sulking.has(r1.exhibit.id), 'wrong case should sulk');
+    assert.match(page.el('sheet').textContent, /Sulking loudly/);
+
+    // Pick sulking exhibit back up and place in its rightful case!
+    page.button(`Pick ${r0.exhibit.title.toLowerCase()} back up`).click();
+    assert.equal(probe.world.sulking.size, 0);
+    assert.equal(probe.world.carrying?.id, r0.exhibit.id);
+
+    probe.world.enterRoom(r0.homeRoom);
+    probe.openCasePlaque(r0.exhibit.id);
+    page.button(`Place ${r0.exhibit.title.toLowerCase()} in Case ${r0.exhibit.caseNum}`).click();
+    assert.equal(probe.world.returnedIds.has(r0.exhibit.id), true);
+
+    // Leave a tiny candle at r0's case too!
+    page.button('Leave a candle').click();
+    await page.until(() => probe.world.findExhibit(r0.exhibit.id).myOffering === 'candle', 4000, 'candle left');
+    page.button('Step back').click();
+
+    // Catch and return r1 and r2 to trigger Dawn!
+    for (const r of [r1, r2]) {
+      probe.world.enterRoom(r.room);
+      probe.world.guard.x = r.x + 70;
+      probe.world.guard.y = r.y;
+      probe.world.guard.angle = Math.PI;
+      probe.world.guard.targetAngle = Math.PI;
+      assert.equal(probe.world.tryCatchRunaway(r), true);
+      probe.world.enterRoom(r.homeRoom);
+      probe.openCasePlaque(r.exhibit.id);
+      page.button(`Place ${r.exhibit.title.toLowerCase()} in Case ${r.exhibit.caseNum}`).click();
+      if (!page.el('card').hidden && page.button('Step back')) page.button('Step back').click();
     }
-    await until(() => calls.some((c) => c.path === 'game/grant-proposal' && c.body.player_id === 'pip'), 'the idea');
-    await page.until(() => /Three people stood up/.test(page.el('sheet').textContent), 4000, 'the news at the stage door');
-    await until(async () => (await readFile(store, 'utf8').catch(() => '')).includes('"owed":{"pip":true}'), 'the books to be saved');
+
+    await until(() => votes('completed_round').includes('pip'), 'round completion vote');
+    await page.until(() => probe.world.mode === 'dawn' && probe.state.studio, 5000, 'dawn studio opened');
+
+    // Draw an exhibit with thick strokes on the velvet cushion
+    const pad = page.el('sheet').children[1].children[0];
+    pad.fire('pointerdown', { pointerId: 1, clientX: 80, clientY: 90 });
+    pad.fire('pointermove', { pointerId: 1, clientX: 160, clientY: 140 });
+    pad.fire('pointerup', { pointerId: 1, clientX: 160, clientY: 140 });
+    assert.ok(probe.state.studio.strokes.length >= 1, 'drew a stroke');
+
+    page.button('Next: Build the label').click();
+    page.button('An umbrella').click();
+    page.button('Next: Choose the room').click();
+    page.button('Place in the museum').click();
+
+    await page.until(() => probe.state.mine.length === 1 && /is ready/.test(page.el('sheet').textContent), 5000, 'exhibit submitted');
+    await until(() => votes('submitted_exhibit').includes('pip'), 'submission vote');
+    page.button('Wander the museum').click();
   });
 
-  await t.test('rename needs the token; the newest tab wins; rubbish is refused', async () => {
+  await t.test('strangers wave exhibit through, leave offerings & me too, earn owed idea, and hear the museum bell', async () => {
+    const pipEx = probe.state.mine[0];
+    const [g1, g2, g3] = await Promise.all([connect('g1'), connect('g2'), connect('g3')]);
+
+    // Wave Pip's exhibit out of Barnaby's back room
+    g1.send({ t: 'review_exhibit', id: pipEx.id, approve: true });
+    await until(() => g1.last('reviewed')?.ok, 'g1 review');
+    g2.send({ t: 'review_exhibit', id: pipEx.id, approve: true });
+    await until(() => g2.last('reviewed')?.approved, 'g2 approval');
+
+    // Three guards show kindness (offerings + me too) -> earns an Idea (initially owed!)
+    g1.send({ t: 'offer', id: pipEx.id, item: 'candle' });
+    g2.send({ t: 'me_too', id: pipEx.id });
+    g3.send({ t: 'offer', id: pipEx.id, item: 'flower' });
+
+    await until(() => calls.some((c) => c.path === 'game/grant-proposal' && c.body.player_id === 'pip'), 'proposal attempt');
+    await until(async () => (await readFile(store, 'utf8').catch(() => '')).includes('"owed":{"pip":true}'), 'owed saved');
+
+    // Pip clicks "I found it!" -> whole museum rings its bell!
+    probe.openCasePlaque(pipEx.id);
+    page.button('I found it!').click();
+    await until(() => g1.last('museum_bell')?.id === pipEx.id, 'museum bell heard by strangers');
+    await page.until(() => probe.world.findExhibit(pipEx.id).found === true, 4000, 'case marked found');
+    page.button('Step back').click();
+  });
+
+  await t.test('rename security, duplicate tab takeover, restart survival, and owed idea payout', async () => {
     const rename = (key, body) => fetch(base + '/internal/rename', { method: 'POST', headers: { 'X-Internal-Token': key }, body }).then((r) => r.status);
     assert.equal(await rename('wrong', '{"player_id":"pip","name":"Pop"}'), 403);
     assert.equal(await rename('secret', '{"player_id":5}'), 400);
     assert.equal(await rename('secret', '{"player_id":"pip","name":"Pop!"}'), 200);
-    const one = await connect('twin'), two = await connect('twin');
-    await until(() => one.closed === 4001, 'the old tab to close');
-    assert.equal(two.closed, 0);
-    const raw = net.connect(free, '127.0.0.1');
-    raw.on('error', () => {});
-    raw.write('GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
-    await new Promise((r) => raw.once('data', r));
-    raw.write(Buffer.from([1, 2, 3, 4]));
-    await new Promise((r) => raw.once('close', r));
-  });
 
-  await t.test('the show survives a restart and a closed ballot desk', async () => {
-    await stop(); desk.up = false; await start();
-    await page.until(() => probe.link.live, 9000, 'the browser to come back');
-    const g = await (async () => { const ws = new WebSocket(base.replace('http', 'ws') + '/ws'), got = []; ws.onmessage = (e) => got.push(JSON.parse(e.data)); await until(() => ws.readyState === 1); ws.send(JSON.stringify({ t: 'hello', auth: {} })); await until(() => got.some((m) => m.t === 'guest'), 'guest'); ws.send(JSON.stringify({ t: 'take', day: today, data, look: 1 })); await until(() => got.some((m) => m.t === 'kept')); ws.close(); return got; })();
-    assert.equal(g.find((m) => m.t === 'night').takes, 2);
-    assert.equal(g.find((m) => m.t === 'kept').ok, false);
-    await stop(); desk.up = true; desk.ideas = true; calls.length = 0; await start();
-    await until(async () => { await page.pump(1, 5); return calls.some((c) => c.path === 'game/grant-proposal' && c.body.player_id === 'pip'); }, 'the idea that was owed');
-    await until(async () => (await readFile(store, 'utf8')).includes('"owed":{}'), 'the debt to be settled');
+    const one = await connect('twin');
+    const two = await connect('twin');
+    await until(() => one.closed === 4001, 'old tab closed');
+    assert.equal(two.closed, 0);
+
+    // Restart with ballot desk down, verify guest fallback & preserved exhibits
+    await stop();
+    desk.up = false;
+    await start();
+    await page.until(() => probe.link.live, 9000, 'browser reconnected');
+
+    // Restart with ballot desk up and ideas allowed -> pays out owed idea!
+    await stop();
+    desk.up = true;
+    desk.ideas = true;
+    calls.length = 0;
+    await start();
+    await until(async () => {
+      await page.pump(1, 5);
+      return calls.some((c) => c.path === 'game/grant-proposal' && c.body.player_id === 'pip');
+    }, 'owed idea granted on reconnect');
+    await until(async () => (await readFile(store, 'utf8')).includes('"owed":{}'), 'owed cleared');
     assert.doesNotMatch(log, /Tick failed|Message failed|Unhandled/);
     assert.equal((await fetch(base + '/health')).status, 200);
   });

@@ -6,9 +6,10 @@ import { recorder } from './recorder.mjs';
 export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8092/game/', keep = false, storage = {} } = {}) {
   const page = { color: [128, 128, 128], errors: [], frames: [], ids: new Map(), listeners: {} };
   class El {
-    constructor(tag) { Object.assign(this, { tagName: tag, width: 300, height: 150, children: [], dataset: {}, attrs: {}, listeners: {}, className: '', hidden: false, words: '', parent: null }); this.style = {}; }
+    constructor(tag) { Object.assign(this, { tagName: tag, width: 300, height: 150, children: [], dataset: {}, attrs: {}, listeners: {}, className: '', hidden: false, disabled: false, words: '', parent: null }); this.style = {}; }
     set id(v) { this._id = v; page.ids.set(v, this); }
     get id() { return this._id; }
+    getBoundingClientRect() { return { left: 0, top: 0, width: this.id === 'c' ? window.innerWidth : this.width, height: this.id === 'c' ? window.innerHeight : this.height }; }
     set textContent(v) { this.words = String(v); this.children = []; }
     get textContent() { return this.words + this.children.map((c) => (typeof c === 'string' ? c : c.textContent)).join(''); }
     append(...kids) { for (const k of kids) { if (k && typeof k === 'object') k.parent = this; this.children.push(k); } }
@@ -20,7 +21,7 @@ export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8
     fire(k, e = {}) { const ev = { type: k, preventDefault() {}, ...e }; for (const fn of this.listeners[k] || []) fn(ev); }
     setPointerCapture() {}
     focus() {}
-    click() { if (!this.onclick || this.hidden) throw Error('nothing happens on clicking ' + (this.id || this.textContent)); this.onclick({}); }
+    click() { if (!this.onclick || this.hidden || this.disabled) throw Error('nothing happens on clicking ' + (this.id || this.textContent)); this.onclick({}); }
     getContext() {
       if (!this.ctx) { this.ctx = recorder({ keep }); this.ctx.getImageData = () => ({ data: new Uint8ClampedArray([...page.color, 255]) }); }
       return this.ctx;

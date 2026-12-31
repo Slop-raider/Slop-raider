@@ -1,18 +1,18 @@
-// HTTP and WebSocket front door of the theatre. See PLATFORM.md for the contract.
+// HTTP and WebSocket front door of the Museum of Lost Things. See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { LOVED, Theatre } from './night.mjs';
+import { LOVED, Museum } from './museum.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL = `Do tonight’s sound effects, or give a stranger a standing ovation → Vote · Get ${LOVED} standing ovations → Idea`;
-const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 16384;
+const GOAL = `Return 3 runaway exhibits → Vote · Leave an exhibit loved by ${LOVED} guards → Idea`;
+const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 24576;
 
 const TYPES = { html: 'text/html', mjs: 'text/javascript', css: 'text/css' };
 const assets = new Map(), publicDir = new URL('./public/', import.meta.url);
@@ -20,12 +20,17 @@ for (const file of await readdir(publicDir)) {
   const type = TYPES[/^[\w-]+\.(\w+)$/.exec(file)?.[1]];
   if (!type) continue;
   const body = await readFile(new URL(file, publicDir));
-  assets.set('/' + file, { body, zip: gzipSync(body), type: type + '; charset=utf-8', tag: '"' + createHash('sha1').update(body).digest('base64url') + '"' });
+  assets.set('/' + file, {
+    body,
+    zip: gzipSync(body),
+    type: type + '; charset=utf-8',
+    tag: '"' + createHash('sha1').update(body).digest('base64url') + '"',
+  });
 }
 assets.set('/', assets.get('/index.html'));
 
 export function plainName(raw) {
-  return String(raw || '').replace(/[^\p{L}\p{N}_ -]/gu, '').trim().slice(0, 16).toUpperCase() || 'GUEST';
+  return String(raw || '').replace(/[^\p{L}\p{N}_ -]/gu, '').trim().slice(0, 16).toUpperCase() || 'NIGHT GUARD';
 }
 
 // ---------- the ballot desk ----------
@@ -45,41 +50,50 @@ async function platform(path, body) {
   return JSON.parse((await res.text()) || '{}');
 }
 
-const queues = new Map(); // one errand at a time per player
+const queues = new Map();
 function errand(id, job) {
-  const run = (queues.get(id) || Promise.resolve()).then(job).catch((err) => console.warn('Ballot desk:', err.message)).finally(() => { if (queues.get(id) === run) queues.delete(id); });
+  const run = (queues.get(id) || Promise.resolve())
+    .then(job)
+    .catch((err) => console.warn('Ballot desk:', err.message))
+    .finally(() => { if (queues.get(id) === run) queues.delete(id); });
   queues.set(id, run);
   return run;
 }
-const VOTES = { played: 'finished_take', stood: 'standing_ovation' };
+
+const VOTES = { round: 'completed_round', curate: 'submitted_exhibit' };
 function report(kind, { id, current, target }) {
-  const tell = (m) => theatre.online(id)?.send({ t: 'reward', ...m });
+  const tell = (m) => museum.online(id)?.send({ t: 'reward', ...m });
   if (kind === 'progress') {
-    errand(id, async () => { const r = await platform('game/goal-progress', { player_id: id, label: 'Standing ovations', current, target }); if (r.progress) tell({ kind, progress: r.progress }); });
+    errand(id, async () => {
+      const r = await platform('game/goal-progress', { player_id: id, label: 'Exhibit visitors', current, target });
+      if (r.progress) tell({ kind, progress: r.progress });
+    });
   } else if (VOTES[kind]) {
-    errand(id, async () => { const r = await platform('game/grant-vote', { player_id: id, reason: VOTES[kind] }); tell({ kind, granted: r.granted === true, progress: r.progress }); });
+    errand(id, async () => {
+      const r = await platform('game/grant-vote', { player_id: id, reason: VOTES[kind] });
+      tell({ kind, granted: r.granted === true, progress: r.progress });
+    });
   } else if (kind === 'loved') {
-    theatre.owed[id] = true;
+    museum.owed[id] = true;
     changed();
     errand(id, () => payIdea(id));
   }
 }
-// Ideas have an hour's cooldown and artists go home, so an idea stays owed until the
-// desk really hands it over.
+
 async function payIdea(id) {
-  if (!theatre.owed[id]) return;
-  const r = await platform('game/grant-proposal', { player_id: id, reason: 'three_ovations' });
-  if (r.granted === true) { delete theatre.owed[id]; changed(); }
-  theatre.online(id)?.send({ t: 'reward', kind: 'loved', granted: r.granted === true, progress: r.progress });
+  if (!museum.owed[id]) return;
+  const r = await platform('game/grant-proposal', { player_id: id, reason: 'beloved_exhibit' });
+  if (r.granted === true) { delete museum.owed[id]; changed(); }
+  museum.online(id)?.send({ t: 'reward', kind: 'loved', granted: r.granted === true, progress: r.progress });
 }
 
-// ---------- the theatre ----------
+// ---------- the museum ----------
 let keep = null;
 const changed = () => keep?.changed();
 let file = storePath();
-const patience = process.env.SLOP_PATIENCE ? Number(process.env.SLOP_PATIENCE) : undefined;
-export const theatre = load(file, (saved) => new Theatre({ saved, report, onchange: changed, patience }));
-try { keep = keeper(file, () => theatre.pack()); } catch (err) { console.warn('Nothing will be kept:', err.message); file = null; }
+const approvalsNeeded = process.env.SLOP_APPROVALS ? Number(process.env.SLOP_APPROVALS) : 2;
+export const museum = load(file, (saved) => new Museum({ saved, report, onchange: changed, approvalsNeeded }));
+try { keep = keeper(file, () => museum.pack()); } catch (err) { console.warn('Nothing will be kept:', err.message); file = null; }
 
 const clients = new Set();
 async function authenticate(c) {
@@ -89,33 +103,32 @@ async function authenticate(c) {
     const { auth, progress } = await platform('auth/ensure', { player_id, token: secret, name });
     if (!auth?.player_id || !auth.token) throw Error('no identity in the answer');
     if (c.line.closed) return;
-    // The newest tab takes over.
     for (const o of clients) if (o !== c && o.id === auth.player_id) o.line.close(4001);
     c.claims = { player_id: auth.player_id, token: auth.token, name: auth.name || '' };
     c.send({ t: 'auth', auth: c.claims, progress });
-    theatre.identify(c, auth.player_id, plainName(auth.name));
-    if (theatre.owed[c.id]) errand(c.id, () => payIdea(c.id));
+    museum.identify(c, auth.player_id, plainName(auth.name));
+    if (museum.owed[c.id]) errand(c.id, () => payIdea(c.id));
   } catch (err) {
-    console.warn('Ballot desk closed, playing as a guest:', err.message);
+    console.warn('Ballot desk closed, patrolling as a guest:', err.message);
     c.send({ t: 'guest' });
     if (!c.line.closed) setTimeout(() => { if (!c.line.closed && !c.id) authenticate(c); }, 20_000).unref();
   }
 }
 
-const COST = { take: 1500, seats: 900, look: 200 };
+const COST = { submit_exhibit: 1200, start_round: 600, review_exhibit: 400, offer: 350, me_too: 350, found_it: 800 };
 function onMessage(c, m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return c.line.close(1008);
   const now = performance.now();
-  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (COST[m.t] || 400);
-  if (c.bucket > now + 1500) return c.line.close(1008);
+  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (COST[m.t] || 250);
+  if (c.bucket > now + 2000) return c.line.close(1008);
   if (m.t === 'hello') {
     if (c.greeted) return;
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
-    theatre.join(c); // the film doesn't wait for the paperwork
+    museum.join(c);
     authenticate(c);
-  } else if (c.greeted) theatre.hear(c, m);
+  } else if (c.greeted) museum.hear(c, m);
 }
 
 // ---------- http ----------
@@ -126,13 +139,16 @@ function json(res, status, body) {
 async function onRequest(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const path = (req.url || '/').split('?')[0];
-  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: theatre.people.size });
+  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: museum.people.size });
   if ((req.method === 'GET' || req.method === 'HEAD') && assets.has(path)) {
     const { body, zip, type, tag } = assets.get(path);
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('ETag', tag);
     res.setHeader('Vary', 'Accept-Encoding');
-    if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).some((t) => t.replace(/^W\//, '') === tag)) { res.writeHead(304); return res.end(); }
+    if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).some((t) => t.replace(/^W\//, '') === tag)) {
+      res.writeHead(304);
+      return res.end();
+    }
     const small = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
     res.writeHead(200, { 'Content-Type': type, ...(small ? { 'Content-Encoding': 'gzip' } : {}) });
     return res.end(req.method === 'HEAD' ? undefined : small ? zip : body);
@@ -145,7 +161,7 @@ async function onRequest(req, res) {
     for await (const chunk of req) if ((raw += chunk).length > 4096) return json(res, 413, { error: 'too large' });
     try { body = JSON.parse(raw); } catch { return json(res, 400, { error: 'bad json' }); }
     if (typeof body?.player_id !== 'string' || typeof body.name !== 'string') return json(res, 400, { error: 'player_id and name needed' });
-    theatre.rename(body.player_id, plainName(body.name));
+    museum.rename(body.player_id, plainName(body.name));
     return json(res, 200, { ok: true });
   }
   return json(res, 404, { error: 'not found' });
@@ -163,9 +179,21 @@ server.on('upgrade', (req, stream, head) => {
   stream.on('error', () => {});
   const ip = String(req.headers['x-real-ip'] || ''), same = ip ? [...clients].filter((c) => c.ip === ip).length : 0;
   const full = clients.size >= MAX_CONNECTIONS || same >= MAX_PER_IP;
-  if ((req.url || '').split('?')[0] !== '/ws' || full) return stream.end(`HTTP/1.1 ${full ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
-  const c = { ip, id: '', name: 'GUEST', claims: {}, send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); } };
-  const line = accept(req, stream, { most: LONGEST_MESSAGE, onmessage: (m) => onMessage(c, m), onclose: () => { clients.delete(c); theatre.leave(c); } });
+  if ((req.url || '').split('?')[0] !== '/ws' || full) {
+    return stream.end(`HTTP/1.1 ${full ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
+  }
+  const c = {
+    ip,
+    id: '',
+    name: 'NIGHT GUARD',
+    claims: {},
+    send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); },
+  };
+  const line = accept(req, stream, {
+    most: LONGEST_MESSAGE,
+    onmessage: (m) => onMessage(c, m),
+    onclose: () => { clients.delete(c); museum.leave(c); },
+  });
   if (!line) return;
   c.line = line;
   clients.add(c);
@@ -176,11 +204,11 @@ setInterval(() => {
   const now = Date.now();
   for (const c of clients) if (now - c.line.heard > 45_000) c.line.end(); else c.line.ping();
 }, 15_000).unref();
-setInterval(() => { try { theatre.tick(); } catch (err) { console.error('Tick failed:', err); } }, 1000).unref();
+setInterval(() => { try { museum.tick(); } catch (err) { console.error('Tick failed:', err); } }, 5000).unref();
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
 server.listen(port, host, () => {
-  console.log('The theatre is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  console.log('The Museum of Lost Things is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { keep?.flush(); process.exit(0); });
   const register = (tries = 0) => platform('game/goal', { goal: GOAL }).catch((err) => {
     console.warn('Goal not registered:', err.message);

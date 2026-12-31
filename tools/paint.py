@@ -146,7 +146,7 @@ def render(w, h, ops, layers=(), done=None):
             x, y, r, s, e = a[:5]
             call('arc', c, *nums(x, y, r, s, e))
         elif n == 'ellipse':
-            x, y, rx, ry, turn, s, e = a
+            x, y, rx, ry, turn, s, e = a[:7]
             m = (D * 6)()
             call('get_matrix', c, m)
             call('translate', c, *nums(x, y))

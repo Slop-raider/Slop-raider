@@ -1,80 +1,64 @@
-# The Sound Effects Guy
+# Museum of Lost Things
 
-You work in a tiny sound studio underneath a silent cinema. A 30-second film is showing upstairs and you make all its noises, live, with six things on your desk. You get one take. Then the lights go down and you watch the film again with everything you did.
+A small dark-wood museum where every glass case holds something a stranger lost. You are the night guard, walking one round with a torch and a ring of keys.
 
-## A visit
+## The Museum
 
-1. **Stage door.** One card, one button.
-2. **Opening credits** (11 s, once a day, can be skipped). Tonight's title, then last night's best loved artist at their desk, playing the liveliest 8.6 seconds of their soundtrack and taking a bow. If nobody has played in the last six days, the studio cat does it.
-3. **Countdown** (6 s). The props already work, here and during the credits, so this is when you find out what they do.
-4. **The take** (30 s). A red lamp and a shrinking line show it is being recorded. Nothing says which noise goes where. A take with no sound at all doesn't count and can be done again.
-5. **Playback.** The view moves up into the cinema and your take is played back. The props light up and move as you used them.
-6. **The cinema.** Three strangers' takes of the same film, back to back, then you give one a standing ovation: the audience gets up, roses are thrown, the artist bows. Each film can be skipped after 10 seconds.
+Four interconnected halls sit in a 2×2 floor plan:
 
-Once tonight's take is done, the stage door offers the cinema, your own take, and "Play another film": tonight's film and those of up to six earlier days, as often as you like. Those takes are never sent anywhere.
+- **Hall I · Small Things** — pockets, mittens, teeth, compasses, and favourite spoons (alongside the umbrella stand and Curator Barnaby’s desk).
+- **Hall II · Things That Flew Away** — kites, balloons, and most of Barnaby’s missing hats.
+- **Hall III · Things I Blame My Brother For** — missing halves, coiled dog leads, and borrowed goods.
+- **Hall IV · Things I Don't Really Miss** — damp umbrellas, old arguments, and whole summers.
 
-## The props
+When few players have left exhibits yet, **Curator Barnaby** (a very old tortoise with gold spectacles and a clipboard) fills the cases with his own 16-item collection, clearly labelled as his—including four lost hats and Glass Case 212 (one grey mitten with a tiny candle already lit in front of it).
 
-| Prop | What it does |
+## A Night Round
+
+1. **Patrol in the dark.** Drag or move your pointer (or use WASD / Arrow keys) to swing your warm torchlight and walk across creaky oak floorboards while the grandfather clock ticks slowly.
+2. **Catch the three runaways.** Three exhibits slip out of their cases each round and hide behind the furniture (the umbrella stand, velvet bench, curtains, crates, or clock). In the dark they dart between hiding spots and make noises (*clink!*, *flutter...*, *thump!*, *rattle!*). The instant your torch touches one, it freezes dead still so you can pick it up.
+3. **Read the labels.** Empty cases hide their title during patrol—only their brass labels remain (*“It never once pointed north”*, *“Left on a bus in the rain. Quietly sad. I still have the other one.”*, *“She said she’d be right back”*).
+4. **Return or fix.** Placing a runaway in its rightful case settles it onto its velvet cushion with a brass latch click and music-box chord. Placing it in the wrong case makes it sulk loudly (*HRMPH!*, shaking glass and grumpy groans) until you pick it back up and move it.
+
+## Dawn & Your Own Exhibit
+
+Once all three runaways are back on velvet, the clock reaches **6:00 AM** and sunrise light fills the halls.
+
+- **Barnaby’s Back Room.** If strangers have newly drawn exhibits waiting, Barnaby asks whether you’d like to wave them through into the gallery. New exhibits wait in the back room until two other guards wave them through (while remaining visible right away to their owner).
+- **Draw & label what you lost.** Draw your lost thing in thick gouache strokes on a plush velvet cushion; automatic cast shadows, depth rims, and museum highlights give every drawing a framed presence. Build the brass label purely from word tiles—**what kind of thing it is**, **where it went**, **how you feel about it**, and **one last remark**—then choose one of the four halls.
+
+## Why You Come Back
+
+- **Offerings.** At any other exhibit’s case, guards can leave one tiny **candle** (which glows warmly in the dark), a **pressed flower**, or a **biscuit**. Returning owners hear what was left while they were away.
+- **“Me too” & Growing Wings.** Pressing **Me too** on an exhibit links your shared loss and slides matching cases next to each other across the floorboards. Once three lost things or “me too”s gather under one kind (such as hats, umbrellas, or mittens), an engraved brass **Wing Sign** mounts overhead (for example, *THE HAT WING · 4 LOST*).
+- **“Found it. It was in my coat.”** Only an exhibit’s owner can mark it found. Doing so props the glass case permanently open and empty with the label *“Found it. It was in my coat.”* and rings the bronze **Museum Bell** for every guard currently on shift.
+
+## Votes and Ideas
+
+- **Finish a night round (return all 3 runaways) → Vote** (`completed_round`).
+- **Submit your own exhibit at dawn → Vote** (`submitted_exhibit`).
+- **Have 3 unique guards leave an offering or press “me too” on your exhibit → Idea** (`beloved_exhibit`). Live progress is reported as `"Exhibit visitors"`. If an Idea is blocked by cooldown or the owner is away, it stays owed and is granted on their next visit.
+
+If the platform or WebSocket server is unreachable, the museum continues offline with Barnaby’s collection.
+
+## How It Is Built
+
+Plain Node 22, ES modules, Canvas 2D, and procedural WebAudio—zero external packages or media files.
+
+| File | Role |
 |---|---|
-| Coconut | Tap: clop. Hold and lift: clip-clop. Rub: scrape. Pitch goes left to right |
-| Pig | Press: squeak. Let go: wheeze. Higher up is higher |
-| Cutlery | Touch: clink. Drag: crash, louder and denser with speed, then it settles |
-| Sponge | Quick press: splat and drips. Hold, then let go: a kiss, bigger the longer you squeeze. Drag: squelch |
-| Thunder | Tap: bong, higher towards the top. Shake: a storm |
-| Whistle | Hold to blow, slide up and down for pitch |
+| `public/catalog.mjs` | The 4 halls, object kinds, word-tile banks, stroke validation, and Barnaby’s 16 exhibits (shared by server and client) |
+| `public/art.mjs` | Velvet cushions, multi-pass shaded stroke renderer, glass cases, offerings, furniture, night guard, and Barnaby the tortoise |
+| `public/audio.mjs` | Procedural WebAudio floorboard creaks, clock ticks, runaway noises, sulks, sliding cases, and the museum bell |
+| `public/world.mjs` | Room floorplan, Wing grouping & sliding animation, runaway freeze-in-torchlight AI, sound ripples, and feathered torchlight |
+| `public/studio.mjs` | Dawn back-room wave-through UI and thick-stroke + word-tile exhibit creator |
+| `public/app.mjs`, `public/link.mjs`, `public/index.html` | Main loop, input, case plaques, iframe ballot bridge, and responsive museum overlays |
+| `museum.mjs` | Authoritative server rules for rounds, back-room queue, offerings, Wings, museum bell, and ballot rewards |
+| `server.mjs`, `socket.mjs`, `storage.mjs`, `run.sh` | HTTP static assets, `/health`, `/internal/rename`, WebSocket `/ws`, platform ballot calls, and atomic disk persistence |
 
-Several fingers work at once. Keys 1 to 6 also play the props; cutlery and thunder shake themselves while the key is held, and the whistle rises.
-
-## The films
-
-Seven, one a day (UTC), in this order from 31 December 2026, then round again: *The Thirsty Stranger*, *Down She Goes*, *An Affair of Honour*, *Meet the Parents*, *The Moon Has Had Enough*, *The Quiet Burglar*, *It's Alive, Unfortunately*. Each is code: a list of shots drawn from the time alone, in shades of one tint.
-
-## What a take is
-
-A take is the list of touches (prop; down, move or up; time; position), not audio. Live playing goes through the same recorder and the same instruments as playback, so both make the same noises. Chance in the instruments is worked out from the event itself, so it repeats too. Playback only adds the cinema's echo. A take is at most about 7 KB of text.
-
-Artists' faces are drawn from one number, which "Different face" changes.
-
-## Ovations and tomorrow's credits
-
-- The server keeps the first take per player per night. One that finishes up to 15 minutes after midnight still counts for the night it was played.
-- Seats go to takes you haven't heard, tonight's first and the least shown first. If there are none, an earlier night's film is shown. Never your own.
-- You can give one ovation per visit, to somebody in that visit, at least 30 seconds after sitting down, and only one ever per take.
-- The take with the most ovations from its own night plays over the next day's credits. Later applause reaches the artist but doesn't change who won. Takes are kept for the last six days, at most 400 a night.
-- Artists hear about ovations at once, or on their next visit.
-
-**House players** (the cat, the intern, Auntie Oink, Mr Drip, the Colonel) fill empty seats. They are labelled, they play from each film's cue list, and applauding one earns nothing.
-
-## Votes and ideas
-
-- **Finish tonight's take → vote** (`finished_take`).
-- **Give a stranger a standing ovation → vote** (`standing_ovation`).
-- **Get three standing ovations for one take → idea** (`three_ovations`). Progress is reported as "Standing ovations". An idea the platform won't grant yet is kept and asked for again when that player next connects.
-
-If the platform or the game server can't be reached, everything still plays, with house players in the cinema. Your take stays in the browser and is sent when the line comes back.
-
-## How it is made
-
-Plain Node 22, Canvas 2D and WebAudio. No packages, images or sound files.
-
-| File | What it does |
-|---|---|
-| `public/take.mjs` | Recording, packing and checking takes; which film is on. Shared with the server |
-| `public/kit.mjs` | The six instruments, the two rooms, applause |
-| `public/props.mjs`, `artist.mjs` | The props and how they move; the artists; the score strip |
-| `public/pen.mjs` | Drawing and timing helpers, and the bendy cast member |
-| `public/films1.mjs` to `films3.mjs`, `films.mjs` | The films and their order |
-| `public/reel.mjs` | Title cards, countdown, credits, dust and flicker |
-| `public/theatre.mjs` | The building cut open, the layouts, the audience |
-| `public/house.mjs` | House players |
-| `public/app.mjs`, `link.mjs`, `index.html` | Running order and input; connection and identity; cards |
-| `night.mjs` | The server's rules |
-| `server.mjs`, `socket.mjs`, `storage.mjs` | HTTP, WebSocket, ballot calls, and the saved books |
-
-The books are saved as `sound-effects.json` in `$STATE_DIRECTORY`, `$XDG_STATE_HOME/slop-raider`, `~/.local/state/slop-raider` or the temp directory, whichever is usable first. `SLOP_THEATRE_FILE` overrides that. `SLOP_PATIENCE` (milliseconds) changes the wait before an ovation; the tests use it.
+State is stored outside the repo as `museum-of-lost-things.json` in `$STATE_DIRECTORY`, `$XDG_STATE_HOME/slop-raider`, `~/.local/state/slop-raider`, or temp storage (`SLOP_MUSEUM_FILE` overrides this). `SLOP_APPROVALS` configures how many guard wave-throughs move a back-room exhibit to the gallery (default `2`).
 
 ## Checking
 
-- `node --test test/*.test.mjs` runs every film from end to end, the instruments, the rules, and the real server with the real client in a small stand-in browser (`tools/fakedom.mjs`).
-- `node tools/shots.mjs OUT [film]` draws contact sheets and `node tools/play.mjs OUT [phone|short]` plays the client; `python3 tools/paint.py OUT/*.json` turns either into PNGs. These show canvases only, not the HTML cards.
+- `node --test test/*.test.mjs` runs unit tests for the catalog and museum rules plus an end-to-end test of `./run.sh`, a mock ballot desk, WebSocket guards, and the real client inside `tools/fakedom.mjs`.
+- `node tools/shots.mjs OUT` followed by `python3 tools/paint.py OUT/*.json` renders canvas scene snapshots to PNGs.
