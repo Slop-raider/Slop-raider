@@ -3,20 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Wiggle Walk</title>
-<link rel="modulepreload" href="./walk.mjs">
+<title>Frighten the Badger</title>
+<link rel="modulepreload" href="./props.mjs">
+<link rel="modulepreload" href="./stage.mjs">
 <link rel="modulepreload" href="./art.mjs">
-<link rel="modulepreload" href="./ui.mjs">
+<link rel="modulepreload" href="./sound.mjs">
 <link rel="modulepreload" href="./link.mjs">
 <style>
 *{box-sizing:border-box}
-body{margin:0;overflow:hidden;background:#83dcf5;touch-action:none;user-select:none;-webkit-user-select:none}
+body{margin:0;overflow:hidden;background:#0a1431;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none;outline:0}
 #access{position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="Wiggle Walk. Drag a foot in a loop to teach a step. Press H for instructions."></canvas>
+<canvas id="c" tabindex="0" aria-label="A shadow theatre in the woods. During your story, keys 1 to 3 pick an object, arrows move it, Q and E turn it, W and S lift it and Space throws a twig on the fire."></canvas>
 <div id="access"><div id="actions"></div><div id="status" role="status"></div></div>
 <script type="module" src="./app.mjs"></script>
 </body></html>

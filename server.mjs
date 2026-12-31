@@ -1,18 +1,19 @@
-// HTTP and WebSocket front door of the Wiggle Walk. See PLATFORM.md for the contract.
+// HTTP and WebSocket front door of the shadow theatre. See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { daily, day, HZ, LIMIT, FINISH, runner, advance, valid } from './public/walk.mjs';
+import { dayOf, titleOf, valid, judge, held, validSpans, SECONDS } from './public/stage.mjs';
+import { randomUUID } from 'node:crypto';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL = `Reach 10 m → Vote · Finish the 20 m course → Idea`;
-const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 12288;
+const GASPS = 3, GOAL = `Get a gasp with your shadow story → Vote · Get ${GASPS} gasps in one story → Idea`;
+const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 65536;
 
 const TYPES = { html: 'text/html', mjs: 'text/javascript', css: 'text/css' };
 const assets = new Map(), publicDir = new URL('./public/', import.meta.url);
@@ -30,7 +31,7 @@ for (const file of await readdir(publicDir)) {
 assets.set('/', assets.get('/index.html'));
 
 export function plainName(raw) {
-  return String(raw || '').replace(/[^\p{L}\p{N}_ -]/gu, '').trim().slice(0, 16).toUpperCase() || 'SPROUT';
+  return String(raw || '').replace(/[^\p{L}\p{N}_ -]/gu, '').trim().slice(0, 16).trim() || 'A stranger';
 }
 
 // ---------- the ballot desk ----------
@@ -61,81 +62,116 @@ function errand(id, job) {
 }
 
 const clients = new Set();
+const NIGHTS = 3, PER_NIGHT = 120, PER_TELLER = 5, WATCHERS = 60;
 const file = storePath();
-let course=daily(), keep;
-const entries = load(file, saved=>new Map(saved?.date===course.date ? saved.entries : []));
-try {
-  keep=keeper(file,()=>({date:course.date, entries:[...entries]}));
-} catch(err){ console.warn('Race data in memory only:',err.message); }
+let keep, today = dayOf();
+// nights: { date: { opener, shows: [{ id, by, name, date, props, moves, twigs, marks, seen: [{ by, name, spans }], read }] } }
+const nights = load(file, (saved) => (saved?.nights && typeof saved.nights === 'object' ? saved.nights : {}));
+try { keep = keeper(file, () => ({ nights }), 4000); } catch (err) { console.warn('Shows in memory only:', err.message); }
 
-function field(c) {
-  const best = entries.get(c.id);
-  const rows=[...entries.values()].sort((a,b)=>a.tick-b.tick);
-  // Only release the actual motion data to finishers. No identity keys on the wire.
-  c.send({t:'field',date:course.date,count:rows.length,best,rank:best ? rows.indexOf(best)+1:null,
-    leaders:rows.slice(0,5).map(({name,tick})=>({name,tick})),
-    ghosts:best ? rows.filter(e=>e!==best).slice(0,5):[]});
+// Five seconds of wide eyes is a full heart; the average leans towards shows many have seen.
+export const love = (show) => show.seen.reduce((s, e) => s + Math.min(1, held(e.spans) / 75), 0);
+const loved = (show) => love(show) / (show.seen.length + 1.5);
+
+function night() {
+  const date = dayOf();
+  if (!nights[date] || date !== today) {
+    today = date;
+    const before = Object.keys(nights).filter((d) => d < date).sort().at(-1);
+    const best = (nights[before]?.shows || []).filter((s) => love(s) > 0).sort((a, b) => loved(b) - loved(a))[0];
+    nights[date] ||= { opener: best?.id || null, shows: [] };
+    for (const d of Object.keys(nights).sort().slice(0, -NIGHTS)) delete nights[d];
+    keep?.changed();
+    for (const c of clients) if (c.greeted) programme(c);
+  }
+  return nights[date];
 }
-function rollover() {
-  if(course.date===day()) return;
-  course=daily();
-  entries.clear();
+const everything = () => Object.values(nights).flatMap((n) => n.shows);
+const find = (id) => everything().find((s) => s.id === id);
+const seenBy = (c, show) => c.seen.has(show.id) || (c.id && show.seen.some((e) => e.by === c.id));
+
+const line = (c, s) => ({ id: s.id, name: s.name, date: s.date, props: s.props, marks: s.marks, eyes: s.seen.length, love: Math.round(love(s) * 10) / 10, mine: !!c.id && s.by === c.id, watched: seenBy(c, s) });
+function programme(c) {
+  const n = nights[today] || night(), opener = n.opener && find(n.opener);
+  const mine = c.id ? everything().filter((s) => s.by === c.id).reverse() : [];
+  c.send({
+    t: 'night', date: today, title: titleOf(today), count: n.shows.length,
+    opener: opener ? line(c, opener) : null,
+    shows: [...n.shows].sort((a, b) => loved(b) - loved(a)).filter((s) => s !== opener).slice(0, 40).map((s) => line(c, s)),
+    mine: mine.map((s) => ({ ...line(c, s), fresh: s.seen.length - s.read })),
+  });
+}
+function play(c, s) {
+  const own = !!c.id && s.by === c.id;
+  c.playing = { id: s.id, at: performance.now() };
+  c.seen.add(s.id);
+  c.send({ t: 'show', show: { ...line(c, s), moves: s.moves, twigs: s.twigs, title: titleOf(s.date), opener: s.id === nights[today]?.opener, watchers: s.seen.filter((e) => e.by !== c.id).slice(-40).map(({ name, spans }) => ({ name, spans })) } });
+  if (own && s.read !== s.seen.length) { s.read = s.seen.length; keep?.changed(); }
+}
+function next(c) {
+  const n = night(), opener = n.opener && find(n.opener), fits = (s) => s && !(c.id && s.by === c.id) && !seenBy(c, s);
+  if (fits(opener)) return play(c, opener);
+  // Everybody gets an audience: the least watched goes first.
+  const [s] = n.shows.filter(fits).sort((a, b) => a.seen.length - b.seen.length || a.order - b.order);
+  c.playing = null;
+  if (s) play(c, s); else c.send({ t: 'show', show: null });
+}
+function react(c, m) {
+  const show = find(m.id), p = c.playing;
+  if (!show || !c.id || show.by === c.id || p?.id !== show.id || !validSpans(m.spans) || performance.now() - p.at < (SECONDS - 3) * 1000) return;
+  c.playing = null;
+  const old = show.seen.findIndex((e) => e.by === c.id), entry = { by: c.id, name: c.name, spans: m.spans };
+  if (old >= 0) show.seen[old] = entry;
+  else {
+    if (show.seen.length >= WATCHERS) return;
+    show.seen.push(entry);
+    for (const o of clients) if (o.id === show.by) { o.send({ t: 'eyes', id: show.id, name: c.name, wide: held(m.spans) > 0 }); programme(o); }
+  }
   keep?.changed();
-  for(const c of clients) if(c.greeted){c.run=null; field(c);}
+  programme(c);
 }
-function report(c,current) {
-  const player_id=c.id;
-  if(!player_id || current===c.last) return;
-  c.last=current;
-  errand(player_id,async()=>{
-    const r=await platform('game/goal-progress',{player_id,label:'Distance (m)',current,target:FINISH});
-    if(r.progress)c.send({t:'progress',progress:r.progress});
+function goal(c, current) {
+  const player_id = c.id;
+  if (!player_id || current === c.goal) return;
+  c.goal = current;
+  errand(player_id, async () => {
+    const r = await platform('game/goal-progress', { player_id, label: 'Gasps in one story', current, target: GASPS });
+    if (r.progress) c.send({ t: 'progress', progress: r.progress });
   });
 }
-function grant(c,kind,reason) {
-  const player_id=c.id;
-  if(!player_id)return;
-  errand(player_id,async()=>{
-    const r=await platform('game/grant-'+kind,{player_id,reason});
-    c.send({t:'reward',kind,granted:r.granted===true,progress:r.progress});
+function grant(c, kind, reason) {
+  const player_id = c.id;
+  errand(player_id, async () => {
+    const r = await platform('game/grant-' + kind, { player_id, reason });
+    c.send({ t: 'reward', kind, granted: r.granted === true, progress: r.progress });
   });
 }
-function race(c,m) {
-  if(m.t==='field') return field(c);
-  if(m.t==='run'){
-    if(m.date!==course.date || ![1,-1].includes(m.face) || !valid(course,m.paths) || !m.paths.some(Boolean)) return;
-    c.run={state:runner(course,m.paths,m.face),face:m.face,start:performance.now(),turns:[],voted:false};
-    report(c,0);
-    return;
-  }
-  const run=c.run;
-  if(!run || !['turn','update'].includes(m.t))return;
-  const r=run.state;
-  if(!Number.isInteger(m.tick) || m.tick<r.tick || m.tick>LIMIT ||
-     m.tick>(performance.now()-run.start)*HZ/1000+HZ) return;
-  while(r.tick<m.tick && !r.done) advance(r);
-  if(m.t==='turn'&&!r.done) {
-    if(run.turns.length>=100){c.run=null;return;}
-    if(run.turns.at(-1)===r.tick)run.turns.pop();
-    else run.turns.push(r.tick);
-    r.face*=-1;
-  }
-  report(c,Math.floor(r.far));
-  if(!run.voted && r.far>=10 && c.id){
-    run.voted=true;
-    grant(c,'vote','halfway');
-  }
-  if(r.done) {
-    c.run=null;
-    if(!c.id) return;
-    grant(c,'proposal','crossed_finish');
-    const prev=entries.get(c.id);
-    if(!prev || r.tick<prev.tick) {
-      entries.set(c.id,{name:c.name,paths:r.paths,face:run.face,turns:run.turns,tick:r.tick});
-      keep?.changed();
-    }
-    field(c);
-  }
+function tell(c, m) {
+  const began = c.began;
+  c.began = 0;
+  const show = { props: m.props, moves: m.moves, twigs: m.twigs };
+  if (!valid(show) || !began || performance.now() - began < (SECONDS - 3) * 1000) return c.send({ t: 'pinned', id: null });
+  const tonight = night(), n = nights[m.date] || tonight, marks = judge(show);
+  if (!c.id) return c.send({ t: 'pinned', id: null });
+  goal(c, Math.min(GASPS, marks.gasp));
+  if (marks.gasp) grant(c, 'vote', 'first_gasp');
+  if (marks.gasp >= GASPS) grant(c, 'proposal', 'three_gasps');
+  if (!show.moves.length) return c.send({ t: 'pinned', id: null });
+  const own = n.shows.filter((s) => s.by === c.id);
+  const drop = own.length >= PER_TELLER ? own : n.shows.length >= PER_NIGHT ? n.shows : null;
+  if (drop) { const [worst] = [...drop].sort((a, b) => loved(a) - loved(b)); n.shows.splice(n.shows.indexOf(worst), 1); }
+  const id = randomUUID().slice(0, 13);
+  n.shows.push({ id, by: c.id, name: c.name, date: nights[m.date] ? m.date : today, ...show, marks, seen: [], read: 0, order: Date.now() });
+  keep?.changed();
+  c.send({ t: 'pinned', id });
+  for (const o of clients) if (o.greeted) programme(o);
+}
+function act(c, m) {
+  if (m.t === 'next') return next(c);
+  if (m.t === 'get') { const s = find(m.id); if (s) play(c, s); else c.send({ t: 'show', show: null }); return; }
+  if (m.t === 'react') return react(c, m);
+  if (m.t === 'begin') { c.began = performance.now(); return; }
+  if (m.t === 'tell') return tell(c, m);
 }
 async function authenticate(c) {
   const { player_id = '', token: secret = '', name = '' } = c.claims;
@@ -149,18 +185,18 @@ async function authenticate(c) {
     c.send({ t: 'auth', auth: c.claims, progress });
     c.id=auth.player_id;
     c.name=plainName(auth.name);
-    field(c);
+    programme(c);
   } catch (err) {
-    console.warn('Ballot desk closed, walking as a guest:', err.message);
+    console.warn('Ballot desk closed, carrying on as a guest:', err.message);
     c.send({ t: 'guest' });
     if (!c.line.closed) setTimeout(() => { if (!c.line.closed && !c.id) authenticate(c); }, 20_000).unref();
   }
 }
 
-const COST = new Map([['run',800],['field',900]]);
+const COST = new Map([['tell', 1500], ['get', 400], ['next', 400]]);
 function onMessage(c, m) {
   if (!m || typeof m !== 'object' || typeof m.t !== 'string' || Array.isArray(m)) return c.line.close(1008);
-  rollover();
+  night();
   const now = performance.now();
   c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (COST.get(m.t) || 250);
   if (c.bucket > now + 2000) return c.line.close(1008);
@@ -169,9 +205,9 @@ function onMessage(c, m) {
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
-    field(c);
+    programme(c);
     authenticate(c);
-  } else if (c.greeted) race(c,m);
+  } else if (c.greeted) act(c, m);
 }
 
 // ---------- http ----------
@@ -206,8 +242,11 @@ async function onRequest(req, res) {
     if (typeof body?.player_id !== 'string' || typeof body.name !== 'string') return json(res, 400, { error: 'player_id and name needed' });
     const name=plainName(body.name);
     for(const c of clients) if(c.id===body.player_id) c.name=name;
-    const entry=entries.get(body.player_id);
-    if(entry){entry.name=name; keep?.changed();}
+    for (const s of everything()) {
+      if (s.by === body.player_id) s.name = name;
+      for (const e of s.seen) if (e.by === body.player_id) e.name = name;
+    }
+    keep?.changed();
     return json(res, 200, { ok: true });
   }
   return json(res, 404, { error: 'not found' });
@@ -232,17 +271,18 @@ server.on('upgrade', (req, stream, head) => {
     const c = {
       ip,
       id: '',
-      name: 'SPROUT',
+      name: 'A stranger',
       claims: {},
+      seen: new Set(),
       send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); },
     };
-    const line = accept(req, stream, {
+    const ws = accept(req, stream, {
       most: LONGEST_MESSAGE,
       onmessage: (m) => onMessage(c, m),
       onclose: () => { clients.delete(c); },
     });
-    if (!line) return;
-    c.line = line;
+    if (!ws) return;
+    c.line = ws;
     clients.add(c);
     if (head?.length) stream.unshift(head);
   } catch(err){console.error('Upgrade failed:',err); stream.destroy();}
@@ -250,7 +290,7 @@ server.on('upgrade', (req, stream, head) => {
 
 setInterval(() => {
   try {
-    rollover();
+    night();
     const now = Date.now();
     for (const c of clients) if (now - c.line.heard > 45_000) c.line.end(); else c.line.ping();
   } catch(err){console.error("Tick failed:",err);}
@@ -258,8 +298,9 @@ setInterval(() => {
 
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
+night();
 server.listen(port, host, () => {
-  console.log('The Wiggle Walk is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  console.log('The shadow theatre is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { keep?.flush(); process.exit(0); });
   const register = (tries = 0) => platform('game/goal', { goal: GOAL }).catch((err) => {
     console.warn('Goal not registered:', err.message);

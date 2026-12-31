@@ -1,4 +1,4 @@
-// The line upstairs, and the player identity shared with the page around us. If nobody
+// The line to the camp, and the player identity shared with the page around us. If nobody
 // answers, the show goes on without them.
 const KEY = 'slopraider_auth_v1';
 export function whoAmI() {

@@ -20,7 +20,7 @@ export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8
     addEventListener(k, fn) { (this.listeners[k] ||= []).push(fn); }
     fire(k, e = {}) { const ev = { type: k, preventDefault() {}, ...e }; for (const fn of this.listeners[k] || []) fn(ev); }
     setPointerCapture() {}
-    focus() {}
+    focus() { globalThis.document.activeElement = this; }
     click() { if (!this.onclick || this.hidden || this.disabled) throw Error('nothing happens on clicking ' + (this.id || this.textContent)); this.onclick({}); }
     getContext() {
       if (!this.ctx) { this.ctx = recorder({ keep }); this.ctx.getImageData = () => ({ data: new Uint8ClampedArray([...page.color, 255]) }); }
