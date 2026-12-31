@@ -1,543 +1,437 @@
-// The evening: find a seat, watch a stranger, go behind the sheet, tell your own.
-import { RATE, SECONDS, TICKS, CAMP, Audience, Fire, Player, Recorder, between, cast, clamp, dayOf, ground, held, tally, titleOf } from './stage.mjs';
-import { PROPS, listed, props as shapes } from './props.mjs';
-import * as art from './art.mjs';
-import { Sound } from './sound.mjs';
+import { X,Y,MAX_POINTS,SECONDS,names,templates,route,ride,judge,valid } from './stage.mjs';
 import { Link } from './link.mjs';
+import { Sound } from './sound.mjs';
+import { ink,cream,gold,red,mint,pen,push,pop,grad,dot,box,line,path,label,spark,glow,cabin,table,arm,sailor,napkin,stencil,print,machine,supplies,cup,title,timer,soundIcon,galleryIcon,nib,loupe,station,conductor } from './art.mjs';
 
-const $ = (id) => document.getElementById(id), canvas = $('c'), g = canvas.getContext('2d'), TAU = Math.PI * 2;
-const read = (k) => { try { return JSON.parse(localStorage.getItem('badger-' + k)); } catch { return null; } };
-const save = (k, v) => { try { localStorage.setItem('badger-' + k, JSON.stringify(v)); } catch {} };
-const sound = new Sound();
-sound.mute(!!read('mute'));
-
-let l, dpr = 1, wood, woodKey = '', now = 0, before = 0, since = 0, lastFault = -9;
-let view = 'camp', night = { date: dayOf(), title: titleOf(dayOf()), count: 0, opener: null, shows: [], mine: [] };
-let player = null, spans = [], holding = false, wide = [], myWide = 0, waiting = 0, campTurn = 0, page = 0;
-let kit = [], hands = [], fire = new Fire(), listener = null, rec = null, twigAsked = false, twigTick = -9, tossed = [], tried = {}, picked = 0, beat = 0, clock = 0;
-let result = null, pinned = '', lastShow = null, toast = null, hits = [], pressed = null, access = '', graph = null, fade = 0;
-const pointers = new Map(), keys = new Set();
-const title = () => night.title, plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const pitted = (v = view) => ['pit', 'ready', 'show', 'end'].includes(v);
-const focused = () => document.activeElement?.dataset?.id;
-
-function go(to, words = '') {
-  if (pitted(to) !== pitted()) fade = 1;
-  view = to; since = now;
-  pointers.clear(); holding = false; keys.clear();
-  if (words) $('status').textContent = words;
-  size();
+const canvas=document.getElementById('c'), g=canvas.getContext('2d');
+const actions=document.getElementById('actions'),status=document.getElementById('status');
+const sound=new Sound();
+const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
+let W,H,A,scale,phone,cy,zoom,ratio;
+let mode='ready',overlay='',design=0,passenger=0,round,stats,rideNow,down=0,hand=[0,0],hover=false;
+let buttons=[],pointer=[-5000,0],chosen=-1,keys=new Set(),last=0,signature='';
+let rows=[],page=0,tab=0,local=[],puzzle=null,answer=null,example=0,online=false;
+let message='',until=0;
+const clock=()=>performance.now()/1000;
+const say=s=>{status.textContent=s};
+function toast(s){message=s;until=clock()+3.2;say(s)}
+function resize(){
+  const {width,height}=canvas.getBoundingClientRect();
+  const r=width/height;
+  phone=r<1.14;
+  H=phone?Math.max(930,612/r):800;W=H*r;
+  scale=width/W;A=W/2;
+  cy=phone?H*.55:426;
+  zoom=phone?Math.min(W/502,H/825,1.48):1;
+  ratio=Math.min(2,window.devicePixelRatio||1,2400/width,1800/height);
+  canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
 }
-function say(words, long = 3.6) { toast = { words, until: now + long }; $('status').textContent = words; }
+resize();
+window.addEventListener('resize',resize);
 
-// ---------- the line to the camp ----------
-const link = new Link((m) => {
-  if (m.t === 'night') night = m;
-  if (m.t === 'show' && waiting) { waiting = 0; watch(m.show); }
-  if (m.t === 'pinned') pinned = m.id ? 'Your story is up. Strangers will find it tonight.' : 'The camp couldn’t keep this one, but the animals saw it.';
-  if (m.t === 'eyes') say(m.wide ? `${m.name} watched your story, wide-eyed.` : `${m.name} just watched your story.`);
-  if (m.t === 'reward' && m.granted) say(m.kind === 'vote' ? 'You earned a vote.' : 'You earned an idea.', 4.5);
-  if (m.t === 'taken') say('The camp is open in another tab.', 9);
-});
-
-// ---------- in the audience ----------
-function ask(m) {
-  if (waiting) return;
-  waiting = now + 3;
-  if (!link.send(m)) { waiting = 0; watch(null); }
+function start(){
+  if(mode!=='ready'||overlay)return;
+  mode='run';sound.enable();sound.bell();
+  round={start:clock(),lines:[],points:0,distance:0,events:route(Math.random()*2**32),rail:-1,elapsed:0};
+  rideNow=ride(round.events,0);
+  hand=[0,0];hover=false;stats=judge(design,[]);
+  round.sent=link.send({t:'begin',design});
+  say('Trace the '+names[design]+'. Lift before jolts. 45 seconds.');
 }
-function watch(show) {
-  // No stranger has a story you haven't seen? Then somebody from the camp fills in.
-  show ||= { ...CAMP[campTurn++ % CAMP.length], title: title(), watchers: [], camp: true };
-  player = new Player(show); spans = []; myWide = 0; clock = 0; wide = show.watchers.map(() => 0);
-  graph = null;
-  if (show.mine) {
-    graph = Array(TICKS / 5).fill(0);
-    for (const e of show.watchers) for (let i = 0; i < e.spans.length; i += 2) for (let b = Math.floor(e.spans[i] / 5); b < Math.min(graph.length, e.spans[i + 1] / 5); b++) graph[b]++;
+const localKey='midnight_ink_guest_v1';
+const today=()=>new Date().toISOString().slice(0,10);
+try{
+  const log=JSON.parse(localStorage.getItem(localKey));
+  if(log?.day===today()&&Array.isArray(log.rows))local=log.rows.filter(r=>r?.mine&&valid(r.lines)).slice(0,6)
+}catch{}
+function saveLocal(){
+  try{localStorage.setItem(localKey,JSON.stringify({day:today(),rows:local}))}catch{}
+}
+function end(){
+  if(mode!=='run')return;
+  lift();mode='result';keys.clear();hover=false;
+  stats=judge(design,round.lines);sound.bell();
+  if(stats.length>=35){
+    const entry={id:'local-'+round.start,design,lines:round.lines,mine:true,name:'You',score:stats.score,guesses:0,correct:0};
+    local.unshift(entry);local=local.slice(0,6);
+    saveLocal();
+    if(online)link.send({t:'finish',lines:round.lines});
   }
-  go('card', `${show.title}, told by ${show.name}, with ${listed(show.props)}`);
+  say(review()+' '+stats.score+' percent match.');
 }
-function hold(on) {
-  if (!player || view !== 'watch' || player.show.mine || on === holding || (on && (player.done || spans.length >= 120))) return;
-  if (on) { spans.push(player.tick); try { navigator.vibrate?.(8); } catch {} } else spans.push(Math.max(spans.at(-1) + 1, player.tick));
-  holding = on;
-}
-function seek(u) {
-  player = new Player(player.show);
-  while (player.tick < Math.floor(u * (TICKS - 2))) player.step();
-  clock = player.tick / RATE;
-}
-function finishWatching() {
-  hold(false);
-  if (!player.show.mine && !player.show.camp) link.send({ t: 'react', id: player.show.id, spans });
-  sound.hit('claps');
-  go('after', 'The story is over.');
-}
-
-// ---------- behind the sheet ----------
-function backstage() {
-  const bag = [...PROPS];
-  kit = [0, 1, 2].map(() => bag.splice(Math.floor(Math.random() * bag.length), 1)[0]);
-  hands = kit.map(() => ({ ...ground(), lift: 0, k: 1, px: 0, py: 0 }));
-  fire = new Fire(); listener = null; rec = null; tossed = []; twigAsked = false; twigTick = -9; beat = 0; clock = 0; picked = 0;
-  tried = read('told') ? { all: 1 } : {};
-  go('pit', `Backstage. You have ${listed(kit)}.`);
-}
-// Whoever is already holding something keeps hold of it when the curtain goes up.
-function carryOn(to, words) { const kept = [...pointers]; go(to, words); for (const [k, p] of kept) pointers.set(k, p); }
-function raise() { listener = new Audience(); carryOn('ready', title()); }
-function begin() {
-  fire = new Fire(); listener = new Audience(); rec = new Recorder(kit); clock = 0; beat = 0; twigTick = -9; twigAsked = false; tossed = [];
-  link.send({ t: 'begin' });
-  carryOn('show', 'Thirty seconds. Go.');
-}
-function end() {
-  result = tally(listener);
-  lastShow = { ...rec.show, id: 'last', name: 'you', title: title(), watchers: [], mine: true };
-  pinned = '';
-  if (!link.send({ t: 'tell', date: night.date, ...rec.show })) pinned = 'The camp is out of reach, so only the animals saw this one.';
-  save('told', 1);
-  sound.hit('claps');
-  go('end');
-}
-// A prop fresh off the ground rises into the light instead of jumping there.
-const live = () => hands.map((h) => { const e = h.lift * h.lift * (3 - 2 * h.lift); return h.z < 0 ? ground() : { x: h.x, z: h.z * e, y: h.y - (1 - e) * .5, a: h.a }; });
-function toss() {
-  if (!['pit', 'show', 'ready'].includes(view) || twigAsked) return;
-  twigAsked = true; tried.twig = 1;
-  const { x, y } = twigPile();
-  tossed.push({ at: now, x, y });
-  if (tossed.length > 8) tossed.shift();
-  sound.hit('twig');
-}
-const twigPile = () => ({ x: l.w / 2 + Math.min(130 * l.size, l.w / 2 - 56 * l.size), y: l.h - 46 * l.size, r: 46 * l.size });
-const slot = (i) => { const gap = Math.min(66 * l.size, (l.w / 2 - 54 * l.size) / 3); return [l.w / 2 - 54 * l.size - gap * (2.5 - i), l.h - 40 * l.size]; };
-const place = (h, i) => (h.z < 0 ? (h.held ? [h.px, h.py] : slot(i)) : [clamp(l.sheet.cx + h.x * l.sheet.w / 2, 22, l.w - 22), l.top + h.z * (l.floor - l.top)]);
-const big = (h) => (h.z < 0 ? Math.min(l.prop, 24 * l.size) : l.prop * (.8 + .4 * h.z));
-function knob(h, i) { const [x, y] = place(h, i), d = big(h) + 27 * l.size; return [x - Math.sin(h.a) * d * h.k, y + Math.cos(h.a) * d * h.k]; }
-function put(h, x, y) {
-  h.px = x; h.py = y;
-  if (y > l.floor + 30 * l.size) { h.z = -1; h.lift = 0; return; }
-  h.x = clamp((x - l.sheet.cx) / (l.sheet.w / 2), -1.3, 1.3);
-  h.z = clamp((y - l.top) / (l.floor - l.top));
-}
-function grab(id, x, y) {
-  const pile = twigPile(), near = (a, b) => Math.hypot(x - a, y - b);
-  let best = null;
-  const offer = (kind, i, d) => { if (!best || d < best.d) best = { kind, i, d }; };
-  hands.forEach((h, i) => { const d = h.z < 0 ? Infinity : near(...knob(h, i)); if (d < 25 * l.size + 4) offer('rod', i, d); });
-  if (!best && near(pile.x, pile.y) < pile.r) { pointers.set(id, { kind: 'twig' }); return toss(); }
-  if (!best) hands.forEach((h, i) => { const d = near(...place(h, i)); if (d < Math.max(26, big(h) * 1.25)) offer('prop', i, d); });
-  if (!best && y < l.sheet.bottom && y > l.sheet.y) live().forEach((p, i) => {
-    const c = cast(p);
-    if (c && near(l.sheet.cx + c.x * l.sheet.h, l.sheet.y + c.y * l.sheet.h) < c.r * l.sheet.h * 1.1) offer('shade', i, c.r);
-  });
-  if (!best) return;
-  const { kind, i } = best, h = hands[i], [px, py] = place(h, i), other = [...pointers.values()].find((p) => p.i === i && p.kind === 'prop');
-  picked = i;
-  sound.hit('pick');
-  if (kind === 'prop' && other) return pointers.set(id, { kind: 'twist', i, other, a: Math.atan2(y - other.y, x - other.x) - h.a, x, y });
-  pointers.set(id, { kind, i, dx: px - x, dy: py - y, x, y });
-  if (kind === 'prop') { h.held = true; h.px = px; h.py = py; }
-}
-function drag(p, x, y) {
-  const h = hands[p.i];
-  if (!h) return;
-  if (p.kind === 'prop') { put(h, x + p.dx, y + p.dy); if (h.z >= 0 && h.z < .8) tried.drag = 1; if (tried.drag && h.z > .62) tried.near = 1; }
-  if (p.kind === 'rod') { const [cx, cy] = place(h, p.i); h.a = Math.atan2(y - cy, x - cx) - Math.PI / 2 + (h.k < 0 ? Math.PI : 0); tried.turn = 1; }
-  if (p.kind === 'twist') { h.a = Math.atan2(y - p.other.y, x - p.other.x) - p.a; tried.turn = 1; }
-  if (p.kind === 'shade' && h.z >= 0) {
-    h.x = clamp(h.x + (x - p.x) / (l.sheet.w / 2) / (1 + .9 * h.z), -1.3, 1.3);
-    h.y = clamp(h.y - (y - p.y) / l.sheet.h, -1, 1);
-    tried.lift = 1;
+function next(){
+  passenger++;
+  if(!bag.length) {
+    bag=[0,1,2,3,4].filter(i=>i!==design);
+    for(let i=bag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]]}
   }
-  p.x = x; p.y = y;
+  design=bag.pop();
+  mode='ready';overlay='';hover=false;
+  say('Requested tattoo, '+names[design]);
 }
-function drop(id) {
-  const p = pointers.get(id);
-  pointers.delete(id);
-  if (p?.kind === 'prop' && hands[p.i]) hands[p.i].held = false;
+let bag=[];
+function review(){
+  if(!stats.length)return 'Invisible ink?';
+  if(stats.score>=90)return 'I’ll roll up both sleeves!';
+  if(stats.score>=72)return 'Just like the sketch!';
+  if(stats.score>=50)return 'It’s got character.';
+  if(stats.coverage<30)return 'That’s it?';
+  return 'Did we hit a cow?';
 }
-
-// ---------- fingers and keys ----------
-const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-const over = (b, x, y, m = 0) => x >= b.x - m && x <= b.x + b.w + m && y >= b.y - m && y <= b.y + b.h + m;
-canvas.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); canvas.focus?.({ preventScroll: true });
-  try { canvas.setPointerCapture(e.pointerId); } catch {}
-  sound.start();
-  const [x, y] = at(e), b = hits.findLast((h) => over(h, x, y));
-  if (b?.id === 'graph') { pointers.set(e.pointerId, { kind: 'graph' }); return seek(clamp((x - b.x) / b.w)); }
-  if (b) { pressed = { id: b.id, pointer: e.pointerId }; return; }
-  if (view === 'watch') { pointers.set(e.pointerId, { kind: 'hold' }); hold(true); } else if (pitted() && view !== 'end') grab(e.pointerId, x, y);
-});
-canvas.addEventListener('pointermove', (e) => {
-  const p = pointers.get(e.pointerId), [x, y] = at(e);
-  if (p?.kind === 'graph') { const b = hits.find((h) => h.id === 'graph'); if (b) seek(clamp((x - b.x) / b.w)); } else if (p) drag(p, x, y);
-});
-function up(e, cancelled) {
-  if (pressed?.pointer === e.pointerId) {
-    const b = hits.find((h) => h.id === pressed.id);
-    pressed = null;
-    if (!cancelled && b && over(b, ...at(e), 12)) { sound.hit('tap'); b.fn(); }
+function tip(){
+  return [Math.round(clamp(hand[0]+rideNow.dx,-X,X)),Math.round(clamp(hand[1]+rideNow.dy,-Y,Y))];
+}
+function mark(){
+  if(!down||mode!=='run')return;
+  const [x,y]=tip(),l=round.lines.at(-1);
+  if(l.at(-2)===x&&l.at(-1)===y)return;
+  if(l.length)round.distance+=Math.abs(x-l.at(-2))+Math.abs(y-l.at(-1));
+  if(round.points>=MAX_POINTS||round.distance>36000){lift();toast('Out of ink!');return}
+  l.push(x,y);round.points++;round.dirty=true;
+}
+function lower(id){
+  if(down||round.lines.length>=400||round.points>=MAX_POINTS||round.distance>36000)return;
+  down=id;round.lines.push([]);sound.buzz(true);mark()
+}
+function lift(){down=0;sound.buzz(false)}
+function tick(t){
+  const dt=clamp(t-last,0,.05);last=t;
+  if(mode!=='run')return;
+  const elapsed=t-round.start;
+  if(elapsed>=SECONDS){end();return}
+  round.elapsed=elapsed;
+  rideNow=ride(round.events,elapsed);rideNow.time=elapsed;
+  const {event,warn}=rideNow;
+  if(event&&warn&&event!==round.warning){
+    round.warning=event;sound.warn();say(warnings[event.type]);
   }
-  drop(e.pointerId);
-  if (view === 'watch' && ![...pointers.values()].some((p) => p.kind === 'hold')) hold(false);
-}
-canvas.addEventListener('pointerup', (e) => up(e));
-canvas.addEventListener('pointercancel', (e) => up(e, true));
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('wheel', (e) => {
-  const h = pitted() && view !== 'end' && hands[picked];
-  if (!h) return;
-  e.preventDefault();
-  h.a += clamp(e.deltaY, -60, 60) * .004; tried.turn = 1;
-}, { passive: false });
-window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = String(e.key).toLowerCase();
-  sound.start();
-  if (focused() && (k === ' ' || k === 'enter')) return; // the button answers for itself
-  if (k.startsWith('arrow') || k === ' ') e.preventDefault();
-  if (e.repeat) return;
-  if (k === 'm') return mute();
-  if (k === 'escape') return hits.find((h) => h.id === 'back')?.fn();
-  if (k === 'enter') return hits.find((h) => h.primary)?.fn();
-  if (view === 'watch' && k === ' ') return hold(true);
-  if (!pitted() || view === 'end') return;
-  if (['1', '2', '3'].includes(k)) { picked = k - 1; const h = hands[picked]; if (h.z < 0) Object.assign(h, { x: 0, z: .15, lift: 0 }); return sound.hit('pick'); }
-  if (k === ' ') return toss();
-  keys.add(k);
-});
-window.addEventListener('keyup', (e) => { const k = String(e.key).toLowerCase(); keys.delete(k); if (k === ' ') hold(false); });
-window.addEventListener('blur', () => { keys.clear(); pointers.clear(); for (const h of hands) h.held = false; hold(false); pressed = null; });
-function steer(dt) {
-  const h = hands[picked], is = (k) => (keys.has(k) ? 1 : 0);
-  if (!keys.size || !h || h.z < 0) return;
-  h.x = clamp(h.x + (is('arrowright') - is('arrowleft')) * dt * .9, -1.3, 1.3);
-  h.z = clamp(h.z + (is('arrowdown') - is('arrowup')) * dt * .7);
-  h.y = clamp(h.y + (is('w') - is('s')) * dt * .7, -1, 1);
-  h.a += (is('e') - is('q')) * dt * 2.4;
-  tried.drag = 1;
-  if (h.z > .62) tried.near = 1;
-  if (is('e') || is('q')) tried.turn = 1;
-  if (is('w') || is('s')) tried.lift = 1;
-}
-function mute() { sound.mute(!sound.muted); save('mute', sound.muted); }
-
-// ---------- time ----------
-const heard = (a, from) => { for (const [, what] of a.events.slice(from)) sound.hit(what); };
-function advance(dt) {
-  if (waiting && now > waiting) { waiting = 0; watch(null); }
-  if (view === 'card' && now - since > 3.2) go('watch');
-  if (view === 'ready' && now - since > 2.8) begin();
-  if (view === 'end' && now - since > 1.7) go('bow', 'The end.');
-  const ease = (from, to, speed) => from + (to - from) * Math.min(1, dt * speed);
-  if (view === 'watch') {
-    clock += dt;
-    while (player.tick < clock * RATE && !player.done) { const n = player.audience.events.length; player.step(); heard(player.audience, n); if (player.twig) sound.hit('twig'); }
-    player.show.watchers.forEach((w, i) => { const s = w.spans, on = s.some((v, k) => !(k % 2) && player.tick >= v && player.tick < s[k + 1]); wide[i] = ease(wide[i], on ? 1 : 0, 11); });
-    if (player.done && clock > SECONDS + .4) finishWatching();
-  } else wide = wide.map((v) => ease(v, 0, 3));
-  myWide = ease(myWide, holding ? 1 : 0, 12);
-  if (!pitted()) return;
-  steer(dt);
-  const turning = new Set([...pointers.values()].filter((p) => p.kind === 'rod').map((p) => p.i));
-  hands.forEach((h, i) => {
-    if (h.z >= 0) h.lift = Math.min(1, h.lift + dt / .5);
-    if (turning.has(i)) return;
-    // Keep the knob on the screen, on whichever side fits.
-    const fits = (k) => { h.k = k; const [x, y] = knob(h, i); return x > 14 && x < l.w - 14 && y < l.h - 8; };
-    if (!fits(1) && !fits(-1)) h.k = 1;
-  });
-  clock += dt;
-  while (beat < clock * RATE && (view !== 'show' || beat < TICKS)) {
-    const twig = twigAsked && beat - twigTick >= 3;
-    if (twig) { twigAsked = false; twigTick = beat; }
-    const states = view === 'show' ? rec.step(live(), twig) : live();
-    fire.step(twig);
-    if (view === 'show') { const n = listener.events.length; listener.step(states, fire, twig); heard(listener, n); } else fire.heat = Math.max(.58, fire.heat);
-    beat++;
+  if(event&&!warn&&event!==round.active){round.active=event;sound.bump(event.type)}
+  const beat=Math.floor(elapsed/.68);
+  if(round.rail!==beat){sound.rail();round.rail=beat}
+  if(keys.size){
+    const speed=(keys.has('Shift')?48:123)*dt;
+    hand[0]=clamp(hand[0]+(keys.has('ArrowRight')-keys.has('ArrowLeft'))*speed,-X,X);
+    hand[1]=clamp(hand[1]+(keys.has('ArrowDown')-keys.has('ArrowUp'))*speed,-Y,Y);
+    hover=true;
   }
-  if (view === 'show' && beat >= TICKS) end();
-}
-
-// ---------- buttons ----------
-function tag(id, label, x, y, w, h, fn, { primary = false, size = 17 } = {}) {
-  const down = pressed?.id === id ? 3 : 0, c = 9;
-  const shape = (dx, dy) => art.poly(g, [[x + c, y], [x + w - 3, y + 2], [x + w, y + h - 3], [x + c, y + h], [x, y + h - c], [x + 1, y + c]].map(([a, b]) => [a + dx, b + dy]));
-  hits.push({ id, x, y, w, h, label, fn, primary });
-  shape(1.5, 4); g.fillStyle = 'rgba(3,6,14,.55)'; g.fill();
-  shape(0, down); g.fillStyle = primary ? art.ember : art.cream; g.fill();
-  if (focused() === id) { g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.stroke(); }
-  g.beginPath(); g.arc(x + 11, y + h / 2 + down, 3, 0, TAU); g.fillStyle = '#2b1a1e'; g.fill();
-  g.font = `700 ${size}px ${art.SERIF}`;
-  const fit = Math.min(size, size * (w - 34) / g.measureText(label).width);
-  art.text(g, label, x + w / 2 + 6, y + h / 2 + down, fit, { color: art.ink, weight: '700' });
-}
-function choices(list, y) {
-  const many = list.filter(Boolean), row = l.w > 620, h = Math.max(46, 48 * Math.min(1.1, l.size)), gap = 12;
-  const w = row ? Math.min(250, (l.w - 40) / many.length - gap) : Math.min(300, l.w - 60);
-  if (row) y = Math.min(y, l.h - h - 10);
-  else if (many.length > 2 && y + many.length * (h + gap) > l.h) {
-    // A short phone: the first choice on its own, the others side by side.
-    y = Math.min(y, l.h - 2 * h - 18);
-    const half = (l.w - 40) / 2;
-    return many.forEach(([id, label, fn], i) => tag(id, label, i ? 15 + (i - 1) * (half + 10) : (l.w - w) / 2, i ? y + h + 9 : y, i ? half : w, h, fn, { primary: !i, size: i ? 16 : 17 }));
-  }
-  many.forEach(([id, label, fn], i) => tag(id, label, row ? l.w / 2 - (many.length * (w + gap) - gap) / 2 + i * (w + gap) : (l.w - w) / 2, row ? y : y + i * (h + gap), w, h, fn, { primary: !i }));
-}
-function corner(back, words = 'Back') {
-  if (back) {
-    hits.push({ id: 'back', x: 6, y: 6, w: 76, h: 46, label: words, fn: back });
-    art.text(g, '‹ ' + words, 18, 29, 17, { align: 'left', weight: '700' });
-  }
-  const x = l.w - 32, y = 29;
-  hits.push({ id: 'mute', x: l.w - 56, y: 6, w: 50, h: 46, label: sound.muted ? 'Sound on' : 'Sound off', fn: mute });
-  art.poly(g, [[x - 10, y - 4], [x - 5, y - 4], [x + 1, y - 9], [x + 1, y + 9], [x - 5, y + 4], [x - 10, y + 4]]); g.fillStyle = art.cream; g.fill();
-  g.strokeStyle = art.cream; g.lineWidth = 2;
-  if (sound.muted) { art.poly(g, [[x + 6, y - 5], [x + 14, y + 5]], false); g.stroke(); art.poly(g, [[x + 14, y - 5], [x + 6, y + 5]], false); g.stroke(); } else for (const r of [6, 11]) { g.beginPath(); g.arc(x + 3, y, r, -.8, .8); g.stroke(); }
-  for (const b of hits) if (['back', 'mute'].includes(b.id) && focused() === b.id) g.strokeRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
-}
-
-// ---------- drawing ----------
-function size() {
-  const w = Math.max(280, window.innerWidth), h = Math.max(240, window.innerHeight);
-  dpr = Math.min(2, window.devicePixelRatio || 1);
-  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-  l = art.layout(w, h, pitted());
-  const key = [w, h, dpr, l.pit].join();
-  if (key === woodKey) return;
-  woodKey = key;
-  wood ||= document.createElement('canvas');
-  wood.width = canvas.width; wood.height = canvas.height;
-  const c = wood.getContext('2d');
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  art.woods(c, l);
-}
-// Words cast on the sheet.
-function onSheet(lines, alpha) {
-  const s = l.sheet;
-  const rows = lines.filter(Boolean).flatMap((v) => {
-    const px = Math.max(v.min || 13, s.h * v.size), all = art.wrap(g, v.words, s.w * .84, px, v.weight);
-    return all.map((words, i) => ({ ...v, px, words, high: px * (1.16 + (i === all.length - 1 ? v.after || 0 : 0)) }));
-  });
-  let y = s.y + s.h * .5 - rows.reduce((n, r) => n + r.high, 0) / 2;
-  for (const r of rows) { art.text(g, r.words, s.cx + Math.sin(now * 5) * .5, y + r.px * .6, r.px, { color: art.ink, weight: r.weight, italic: r.italic, alpha }); y += r.high; }
-}
-const calm = { heat: .72, leap: 0, dark: 1 };
-function stage(ids, states, f, a, { part = 0, asleep = false, words = null, seen = 1, ghost = 1 } = {}) {
-  const m = art.mood(asleep ? null : a, part), s = l.sheet;
-  let thrown = null;
-  g.drawImage(wood, 0, 0, l.w, l.h);
-  art.floor(g, l.pit ? l : { ...l, fire: { x: l.w / 2, y: s.bottom - s.h * .2, size: l.fire.size } }, f, now);
-  const moths = art.audience(g, l, m, now, f.heat, asleep);
-  art.posts(g, l, f.heat, now);
-  art.sheet(g, s, f, now, () => {
-    if (ghost > .02) {
-      thrown = art.shadows(g, s, ids, states, { leap: f.leap, dark: f.dark * ghost }, now);
-      if (a?.creature && ghost > .9) art.creature(g, s, a.creature, a.pair, f, now);
+  mark();
+  if(round.dirty&&(!round.measured||t-round.measured>.12)){
+    stats=judge(design,round.lines);round.dirty=false;round.measured=t;
+    if(online&&elapsed-(round.reported||0)>5){
+      link.send({t:'preview',lines:round.lines});
+      round.reported=elapsed;
     }
-    if (words) onSheet(words, seen);
-  });
-  if (m.jolt > 0) { g.fillStyle = `rgba(255,214,140,${.1 * m.jolt})`; g.fillRect(0, 0, l.w, l.h); }
-  moths();
-  return thrown;
+  }
 }
-const cardWords = (small, main, under) => [{ words: small, size: .068, italic: true, after: .6, min: 14 }, { words: main, size: .135, weight: '700', after: .35 }, under && { words: under, size: .066, italic: true, min: 14 }];
-const appear = () => clamp((now - since) * 2);
 
-const scenes = {
-  camp(body, u, s) {
-    const sway = [{ x: -.68, z: .2, y: -.02 }, { x: .68, z: .2, y: -.02 }].map((p, i) => ({ ...p, a: Math.sin(now * (.7 + i * .2) + i) * .16 }));
-    stage(['fork', 'glove'], sway, calm, null, { words: [{ words: 'Frighten', size: .19, weight: '700' }, { words: 'the Badger', size: .19, weight: '700' }] });
-    crowd(null);
-    corner(null);
-    const fresh = night.mine.filter((v) => v.fresh > 0), count = fresh.reduce((n, v) => n + v.fresh, 0);
-    let y = s.bottom + (l.low ? 26 : 34) * u;
-    if (!l.low) { art.text(g, 'Tonight everyone is telling', l.w / 2, y, body, { italic: true, color: '#c9d2e6' }); y += 28 * u; }
-    y += art.block(g, title(), l.w / 2, y, l.w - 40, clamp(25 * u, 20, 32), { weight: '700', top: true }) + (l.low ? 0 : 12);
-    choices([
-      ['watch', waiting ? 'Finding a seat…' : night.opener && !night.opener.watched && !night.opener.mine ? 'Watch the opening act' : 'Watch a story', () => ask({ t: 'next' })],
-      ['tell', 'Tell it yourself', backstage],
-      count ? ['fresh', plural(count, 'pair', 'pairs') + ' of eyes', () => ask({ t: 'get', id: fresh[0].id })] : ['list', 'All stories' + (night.count ? ` (${night.count})` : ''), () => { page = 0; go('list', 'Tonight’s stories'); }],
-    ], y);
-  },
-  card(body, u, s) {
-    const w = player.show, n = w.watchers.length;
-    stage([], [], calm, null, { seen: appear() * clamp((3.2 - now + since) * 3), words: cardWords(w.opener ? 'Last night’s favourite' : w.camp ? 'The camp fills in with' : w.mine ? 'Your story' : 'A stranger tells', w.title, `told by ${w.mine ? 'you' : w.name}, with ${listed(w.props)}`) });
-    crowd(w);
-    corner(() => go('camp'));
-    art.block(g, !w.mine ? 'Hold your finger down whenever you’re scared or delighted.' : w.id === 'last' ? 'This is what they saw.' : n ? `${plural(n, 'pair', 'pairs')} of eyes in the grass. Watch when they widen.` : 'Nobody has watched this one yet. Here it is anyway.', l.w / 2, s.bottom + (l.low ? 18 : 40) * u, Math.min(l.w - 50, 420), body, { top: true });
-  },
-  watch(body, u, s) {
-    const part = player.done ? 1 : clamp(1 - (player.tick - clock * RATE)), states = player.states.map((q, i) => between(player.before[i], q, part));
-    stage(player.show.props, states, player.fire, player.audience, { part: part - 1, ghost: clamp((SECONDS + .3 - clock) * 3) });
-    crowd(player.show);
-    if (graph) timeline(); else art.fuse(g, s, clamp(1 - clock / SECONDS), now, u);
-    corner(() => { hold(false); go('camp'); }, 'Leave');
-    if (!player.show.mine && !spans.length && clock > 1.5) art.text(g, 'Hold anywhere to widen your eyes', l.w / 2, l.h - 24, body);
-  },
-  after(body, u, s) {
-    const w = player.show, mine = Math.max(1, Math.round(held(spans) / RATE)), n = w.watchers.length;
-    stage([], [], calm, null, { words: [{ words: 'The end', size: .17, weight: '700' }], seen: appear() });
-    crowd(null);
-    corner(() => go('camp'));
-    const line = w.id === 'last' ? 'That’s how it looked from the grass.' : w.mine ? (n ? `Their eyes were wide for ${plural(Math.round(w.watchers.reduce((t, e) => t + held(e.spans), 0) / RATE), 'second')} in all.` : 'Strangers will find it in the dark.') : !spans.length ? 'You didn’t blink once. Or move.' : w.camp ? `Your eyes were wide for ${plural(mine, 'second')}.` : `${w.name} will see exactly when your eyes widened.`;
-    const y = s.bottom + (l.low ? 26 : 40) * u, high = art.block(g, line, l.w / 2, y, Math.min(l.w - 44, 520), clamp(19 * u, 17, 23), { top: true });
-    choices([['tell', w.mine ? 'Tell another' : 'Your turn', backstage], ['watch', waiting ? 'Finding a seat…' : 'Another story', () => ask({ t: 'next' })], w.mine && ['again', 'Watch again', () => watch(w)]], y + high + (l.low ? 0 : 16));
-  },
-  bow(body, u, s) {
-    const r = result, words = r.flinch ? 'Something at the back flinched.' : r.gasp >= 3 ? 'Nobody will sleep tonight.' : r.gasp ? 'That got them.' : r.yawn ? 'The badger nearly nodded off.' : r.squint ? 'That was mostly fire.' : 'They’re still waiting for the scary bit.';
-    const notes = [r.gasp && plural(r.gasp, 'gasp'), r.huddle && plural(r.huddle, 'huddle'), r.creature && 'a creature with eyes', r.yawn && plural(r.yawn, 'yawn'), r.squint && 'too much light'].filter(Boolean).join(', ');
-    stage([], [], calm, null, { seen: appear(), words: [{ words, size: .125, weight: '700', after: .5 }, notes && { words: notes, size: .075, italic: true, min: 15 }] });
-    crowd(null);
-    corner(() => go('camp'));
-    const tip = r.flinch ? 'Nobody will mention it.' : !r.gasp ? 'A shadow that gets huge all at once makes them gasp.' : r.gasp < 3 ? 'Creep slowly until they huddle, then leap at them with a fresh twig.' : 'The one at the back only minds a very long creep and a very bright fright.';
-    const y = s.bottom + (l.low ? 24 : 34) * u, wideness = Math.min(l.w - 44, 540);
-    let high = art.block(g, tip, l.w / 2, y, wideness, body + 1, { top: true });
-    if (!l.low) high += art.block(g, pinned || ' ', l.w / 2, y + high + 5, wideness, 15, { top: true, color: '#c9d2e6', italic: true });
-    choices([['watch', waiting ? 'Finding a seat…' : 'Watch a stranger', () => ask({ t: 'next' })], ['tell', 'Tell another', backstage], ['front', 'Watch it back', () => watch(lastShow)]], y + high + (l.low ? 0 : 8));
-  },
-  list, pit, ready: pit, show: pit, end: pit,
-};
-function draw() {
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  hits = [];
-  scenes[view](clamp(16 * l.size, 15, 19), l.size, l.sheet);
-  if (toast && now < toast.until) {
-    const px = 16, lines = art.wrap(g, toast.words, Math.min(l.w - 150, 420), px, '700'), w = Math.max(...lines.map((v) => g.measureText(v).width)) / 2 + 16, h = lines.length * 20 + 16, x = l.w / 2, y = view === 'pit' && !l.low ? 58 : 8;
-    g.globalAlpha = clamp((toast.until - now) * 3);
-    art.poly(g, [[x - w, y + 1], [x + w, y - 1], [x + w - 2, y + h], [x - w + 3, y + h - 1]]); g.fillStyle = art.cream; g.fill();
-    lines.forEach((v, i) => art.text(g, v, x, y + 18 + i * 20, px, { color: art.ink, weight: '700' }));
-    g.globalAlpha = 1;
+function inside(x,y,w,h){return Math.abs(pointer[0]-x)<=w/2&&Math.abs(pointer[1]-y)<=h/2}
+function button(txt,x,y,w,h,fn,style='dark',icon){
+  const hot=inside(x,y,w,h)||buttons.length===chosen,primary=style==='red';
+  buttons.push({txt,x,y,w,h,fn});
+  push(x,y-(hot?3:0));
+  const r=Math.min(18,h*.29);
+  box(-w/2,-h/2+6,w,h,r,ink,ink,5);
+  box(-w/2,-h/2+3,w,h,r,primary?'#912333':'#40314a',ink,4);
+  box(-w/2,-h/2-2,w,h,r,primary?grad(-h/2,h,hot?'#ff8b42':'#ff623a','#cf2931'):hot?'#48445f':'#232338',ink,5);
+  box(-w/2+5,-h/2+3,w-10,h-10,r-4,null,hot?cream:primary?'#ffb25a':'#c48854',2);
+  if(icon){
+    push(txt==='Wall'?-w*.25:0,-2,h/60);icon();pop()
   }
-  if (fade > 0) { g.fillStyle = `rgba(4,7,16,${fade})`; g.fillRect(0, 0, l.w, l.h); }
-  mirror();
-}
-// Everybody in the grass, with you in the middle.
-function crowd(show) {
-  const s = l.sheet, n = show?.watchers.length || 0, names = show?.mine && n <= 10 && view === 'watch';
-  for (let i = 0; i < n; i++) {
-    const [x, y, r] = art.seat(l, i, !show.mine), v = wide[i] || 0;
-    if (view === 'card' && y < s.bottom + 96 * l.size) continue; // leave room for the words
-    art.eyes(g, x, y, r, v, now, i + 2);
-    if (names) art.text(g, show.watchers[i].name, x, y + r * 2.6 + 5, 13, { color: v > .3 ? '#ffe3a0' : '#aeb9d2' });
+  if(txt==='Wall')label(txt,18,-1,22,cream,'b',w*.45);
+  else if(!icon){
+    if(primary&&w>340)for(let d of [-1,1])spark(d*(w/2-35),-2,11,cream);
+    const size=h*(primary?.48:.4);
+    label(txt,0,primary?1:-1,size,primary?'#781e2e':cream,primary?'isb':'b',w*(primary&&w>340?.72:.81));
+    if(primary)label(txt,0,-2,size,cream,'isb',w*(w>340?.72:.81));
   }
-  art.grass(g, l, now);
-  if (show && !show.mine) art.eyes(g, l.w / 2, Math.min(l.h - 74 * l.size, s.bottom + (l.h - s.bottom) * .62), 19 * l.size, myWide, now, 1, '#ffe9a8');
+  pop()
 }
-// How many eyes were wide, second by second. Drag along it to look again.
-function timeline() {
-  const s = l.sheet, x = s.x + s.w * .04, w = s.w * .92, h = 26 * l.size, y = s.bottom + 14 * l.size + h, most = Math.max(1, ...graph), X = x + w * clamp(clock / SECONDS);
-  hits.push({ id: 'graph', x, y: y - h - 6, w, h: h + 22, label: 'Back to the start', fn: () => seek(0) });
-  graph.forEach((v, i) => { const k = Math.max(2, h * v / most); g.fillStyle = i / graph.length < clock / SECONDS ? art.ember : 'rgba(200,210,235,.5)'; g.fillRect(x + w * i / graph.length, y - k, Math.max(1, w / graph.length - 1), k); });
-  g.fillStyle = '#fff6d0'; g.fillRect(X - 1.5, y - h - 4, 3, h + 8);
+function controlBar(){
+  const x=Math.min(A-48,835),y=phone?51:48;
+  const stack=phone||W<1150;
+  if(mode!=='run')button('Wall',x-(stack?9:111),stack?y+80:y,stack?101:134,56,wall,'dark',galleryIcon);
+  button(sound.muted?'Sound on':'Mute',x,y,64,60,()=>sound.toggle(),'dark',()=>soundIcon(sound.muted))
 }
-const lesson = () => (tried.all ? '' : !tried.drag ? 'Drag something off the ground, up into the light.' : !tried.near ? 'Now pull it back towards the fire. Closer is bigger.' : !tried.turn ? 'Swing the orange knob to turn it.' : !tried.lift ? 'Grab the shadow itself to lift it higher.' : !tried.twig ? 'Tap the twigs to feed the fire.' : 'Overlap two shadows to make somebody. Begin when you’re ready.');
-function pit(body, u, s) {
-  const dt = now - since, card = view === 'ready' ? clamp(dt * 3) * clamp((2.8 - dt) * 3) : 0;
-  const thrown = stage(kit, live(), fire, listener, { asleep: view === 'pit', ghost: view === 'end' ? clamp(1 - dt * 2) : 1 - card * .9, words: card ? cardWords('Tonight’s story', title()) : null, seen: card });
-  hands.forEach((h, i) => { if (h.z >= 0 && thrown?.[i]) art.beam(g, l, ...place(h, i), big(h), thrown[i]); });
-  if (view === 'show') art.fuse(g, s, clamp(1 - clock / SECONDS), now, u);
-  const pile = twigPile(), warm = clamp(fire.heat * .8 + fire.leap * .4), holds = (i, kind) => [...pointers.values()].some((p) => p.i === i && (!kind || p.kind === kind));
-  art.twigs(g, pile.x, pile.y, 32 * u);
-  art.flames(g, l.fire, fire, now);
-  for (const t of tossed) { const k = (now - t.at) / .22; if (k < 1) art.twig(g, t.x + (l.fire.x - t.x) * k, t.y + (l.fire.y - 20 - t.y) * k - Math.sin(k * Math.PI) * 60, 15 * u, k * 9); }
-  for (const i of [0, 1, 2].sort((a, b) => hands[a].z - hands[b].z)) {
-    const h = hands[i], [x, y] = place(h, i);
-    if (h.z >= 0) art.rod(g, x, y, ...knob(h, i), holds(i, 'rod'), u);
-    art.prop(g, kit[i], x, y, big(h), h.a, h.z < 0 ? .55 : .35 + warm * (.3 + .4 * h.z), holds(i) || (keys.size > 0 && picked === i));
+const warnings={joint:'Rail joint!',curve:'Sharp bend!',tunnel:'Tunnel!',coffee:'Hot coffee!',conductor:'Conductor!',brake:'Brakes!'};
+function warning(active){
+  const {event,warn}=active;
+  if(!event)return;
+  const danger=warn||event.type==='joint'||event.type==='brake';
+  const text=warn?'Lift!  '+warnings[event.type]:warnings[event.type];
+  push(0,cy-zoom*181,phone?1.1:1);
+  box(-147,-26,294,52,13,danger?red:'#292239',ink,5);
+  label(text,0,0,24,cream,'b',255);
+  pop()
+}
+function carriage(t,s,wide){
+  const playing=mode==='run',event=s.event?.type;
+  push(0,cy+s.shake,1,s.tilt);g.translate(0,-cy);
+  cabin(W,t,s,phone);
+  table(W,H,phone?391:269);
+  const bob=Math.sin(t*5)*1.5;
+  push(phone?Math.min(A*.58,259):Math.min(302,A*.46),phone?Math.max(164,cy-zoom*182-145):128+bob,phone?Math.min(1.13,H/1160):.925);
+  sailor(passenger,t,s.warn?'wow':playing&&down&&Math.abs(s.dx)>20?'hurt':'wait');pop();
+  push(0,cy,zoom,-.047);arm(W/zoom,passenger);pop();
+  if(!phone){
+    push(-wide+145,H-47,Math.min(1,W/1220),-.08);supplies();pop();
   }
-  if (view !== 'pit') return corner(view === 'end' ? null : () => go('camp'), 'Stop');
-  corner(() => go('camp'));
-  const w = Math.min(190, l.w - 200), words = lesson() || (dt < 6 && hands.every((h) => h.z < 0) ? `Tonight you have ${listed(kit)}.` : '');
-  if (l.low) tag('begin', 'Begin', l.w - 128, s.bottom - 20, 114, 46, raise, { primary: true });
-  else tag('begin', 'Begin', (l.w - w) / 2, 7, w, 46, raise, { primary: true, size: 19 });
-  if (!words) return;
-  const wide = Math.min(l.w - 40, 480), rows = art.wrap(g, words, wide - 28, body + 1), W = Math.max(...rows.map((v) => g.measureText(v).width)) + 32, y = s.bottom + (l.low ? 6 : 12);
-  g.fillStyle = 'rgba(8,13,28,.86)'; g.fillRect((l.w - W) / 2, y, W, rows.length * 23 + 14);
-  rows.forEach((v, i) => art.text(g, v, l.w / 2, y + 19 + i * 23, body + 1));
-}
-function list(body) {
-  g.drawImage(wood, 0, 0, l.w, l.h);
-  g.fillStyle = 'rgba(6,11,25,.72)'; g.fillRect(0, 0, l.w, l.h);
-  corner(() => go('camp'));
-  const low = l.low, w = Math.min(620, l.w - 24), x = (l.w - w) / 2, high = low ? 48 : 62, icon = low ? 14 : 17;
-  let y = low ? 28 : 74;
-  art.text(g, low ? title() : 'Tonight’s stories', l.w / 2, y, low ? 19 : 26, { weight: '700' });
-  if (!low) art.text(g, title(), l.w / 2, y += 30, body, { italic: true, color: '#c9d2e6' });
-  y += 28;
-  const opener = night.opener, ours = new Set(night.mine.map((v) => v.id)), isOpener = (v) => v.id === opener?.id;
-  const rows = [opener && !ours.has(opener.id) && opener, ...night.mine, ...night.shows.filter((v) => !ours.has(v.id))].filter(Boolean);
-  if (!rows.length) { art.block(g, 'Nobody has told it yet tonight. The badger is looking at you.', l.w / 2, y + 60, w - 40, 19); return choices([['tell', 'Tell it yourself', backstage]], y + 110); }
-  const fit = Math.max(1, Math.floor((l.h - y - 62) / (high + 8))), pages = Math.ceil(rows.length / fit), left = x + 26 + 3 * (icon * 2 + 3), room = w - (left - x) - 74;
-  page = clamp(page, 0, pages - 1);
-  const cut = (t, px, o) => {
-    g.font = `${o.weight || '400'} ${px}px ${art.SERIF}`;
-    let s = t;
-    while (s && g.measureText(s === t ? s : s + '…').width > room) s = s.slice(0, -1);
-    return [s === t ? s : s + '…', px, o];
-  };
-  for (const r of rows.slice(page * fit, page * fit + fit)) {
-    const id = 'row-' + r.id, middle = y + high / 2;
-    hits.push({ id, x, y, w, h: high, label: `${r.mine ? 'Your story' : r.name}, with ${listed(r.props)}`, fn: () => ask({ t: 'get', id: r.id }) });
-    art.poly(g, [[x + 2, y], [x + w, y + 2], [x + w - 2, y + high], [x, y + high - 2]]); g.fillStyle = r.mine ? '#432c33' : '#1a2b4d'; g.fill();
-    if (focused() === id || pressed?.id === id) { g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.stroke(); }
-    r.props.forEach((p, i) => {
-      g.save(); g.translate(x + 26 + i * (icon * 2 + 3), middle); g.scale(icon, icon); g.beginPath();
-      for (const o of shapes[p].outline) { o.forEach(([a, b], n) => (n ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath(); }
-      g.fillStyle = '#f0c98c'; g.fill(); g.restore();
-    });
-    const small = isOpener(r) ? 'Opening act' : r.fresh ? plural(r.fresh, 'new pair', 'new pairs') + ' of eyes' : r.mine ? (r.date === night.date ? 'Told tonight' : titleOf(r.date)) : r.watched ? 'You watched this' : r.marks.flinch ? 'A flinch' : r.marks.gasp ? plural(r.marks.gasp, 'gasp') : 'A quiet one';
-    for (const [[t, px, o], dy] of [[cut(r.mine ? 'You' : r.name, 18, { weight: '700' }), .33], [cut(small, 15, { italic: true, color: r.fresh ? art.ember : '#c3cde4' }), .7]]) art.text(g, t, left, y + high * dy, px, { align: 'left', ...o });
-    art.eyes(g, x + w - 50, middle, 6.5, clamp(r.love / Math.max(1, r.eyes)), 1, 0);
-    art.text(g, String(r.eyes), x + w - 18, middle, 16, { weight: '700' });
-    y += high + 8;
+  push(0,cy,zoom);stencil(design,passenger);
+  if(playing)print(round.lines);
+  pop();
+  if(playing&&down&&round.touch){
+    push(-Math.min(A*.62,402),phone?cy-zoom*204-18:cy-33,phone?.83:1);
+    loupe(...tip(),design,round.lines);pop()
+  }else if(phone){
+    push(-Math.min(A*.62,313),cy-zoom*204-18,.74,-.155);napkin(design);pop();
+  }else{
+    push(-Math.min(wide*.694,495),cy-33,Math.min(1.05,W/1190),-.155);napkin(design);pop();
   }
-  if (pages < 2) return;
-  const turn = (d) => () => { page = (page + pages + d) % pages; };
-  tag('prev', 'Previous', l.w / 2 - 160, l.h - 54, 122, 44, turn(-1));
-  art.text(g, `${page + 1} of ${pages}`, l.w / 2, l.h - 32, 15);
-  tag('following', 'More', l.w / 2 + 38, l.h - 54, 122, 44, turn(1));
-}
-// The same buttons as real ones, for keyboards and screen readers.
-function mirror() {
-  const key = hits.map((h) => h.id + h.label).join('|');
-  if (key === access) return;
-  access = key;
-  const active = focused(), box = $('actions');
-  const made = hits.map((h) => {
-    const b = document.createElement('button');
-    b.textContent = h.label; b.dataset.id = h.id;
-    b.onclick = () => { sound.start(); hits.find((v) => v.id === h.id)?.fn(); };
-    return b;
-  });
-  box.replaceChildren(...made);
-  if (active) made.find((b) => b.dataset.id === active)?.focus();
-}
-function frame(ms) {
-  requestAnimationFrame(frame);
-  try {
-    const dt = clamp(ms / 1000 - before, 0, .1);
-    before = ms / 1000; now += dt; fade = Math.max(0, fade - dt * 3.2);
-    advance(dt);
-    draw();
-    const w = view === 'watch' ? player : view === 'show' ? { fire, audience: listener } : null, f = w?.fire || (pitted() ? fire : calm);
-    sound.frame({ heat: f.heat, loom: w ? w.audience.loom : 0, tension: w ? w.audience.tension : 0, playing: !!w });
-  } catch (err) {
-    if (globalThis.TESTING) throw err;
-    if (now - lastFault > 5) { lastFault = now; console.error(err); }
+  if(event==='coffee'){
+    push(s.warn?-A+50:(A+100)*(s.phase*2-1),cy+70-50*Math.sin(s.phase*5),1.3,Math.sin(t*20)*.15);cup();pop()
+  }
+  if(mode==='ready'){
+    push(phone?Math.max(175,A-217):Math.min(215,wide*.4),cy+(phone?98:26),phone?.91:Math.min(1.27,W/1020));machine(t);pop()
+  }
+  pop();
+  push(phone?-A+117:-wide+Math.min(221,W*.183),phone?82:108,phone?.54:Math.min(1,W/1210));title();pop();
+  if(event==='conductor'&&!s.warn){
+    const size=phone?.66:Math.min(1,W/1070);
+    push(0,0,size);conductor(W/size,s.phase);pop()
   }
 }
-window.addEventListener('resize', size);
-document.addEventListener('visibilitychange', () => { if (document.hidden) sound.ctx?.suspend?.(); else sound.ctx?.resume?.(); });
-size();
-requestAnimationFrame(frame);
+function scene(t){
+  const playing=mode==='run', s=playing?rideNow:{tilt:0,shake:0};
+  if(s.dark)box(-A,-1,W,H+2,0,'#090815');
+  else carriage(t,s,Math.min(A,840));
+  push(phone?44:0,0,phone?.9:1);timer(playing?Math.ceil(SECONDS-round.elapsed):45);pop();
+  if(!overlay)controlBar();
+  if(mode==='ready'){
+    const y=phone?H-101:723;
+    label('Hold & drag to trace. Lift before jolts!',0,y-(phone?85:73),phone?25:22,cream,'b',Math.min(W-40,501),ink,6);
+    if(!overlay)button('Start Inking',0,y,phone?424:386,phone?91:80,start,'red');
+  }else if(playing){
+    warning(s);
+    const bottom=phone?H-135:704;
+    const finish=round.elapsed>=4&&round.points;
+    push(finish?-84:0,bottom);
+    box(-152,-36,304,76,15,'#201e31',ink,4);
+    box(-147,-31,294,66,12,null,'#b67e51',2);
+    label('STENCIL   '+stats.coverage+'%',0,-10,19,cream,'b',185);
+    box(-122,9,244,10,5,'#4e4256');
+    if(stats.coverage)box(-122,9,244*stats.coverage/100,10,4,mint);
+    pop();
+    if(finish)button('Finish',162,bottom,144,63,end);
+    label(!round.points?'Hold and drag on the dotted lines':s.warn?'Lift the needle!':'Clean ink   '+stats.clean+'%',0,bottom+65,22,s.warn?gold:cream,'b',440,ink,5);
+    if(hover||down||s.dark){
+      const [x,y]=tip();
+      push(0,cy+s.shake,zoom,s.tilt);
+      if(s.dark){glow(x,y,32,'rgba(250,132,34,.5)');spark(x,y,down?12:6,cream)}
+      else if(!down||!round.touch)nib(x,y,!!down,x>142?-1:1);
+      pop()
+    }
+  }
+}
 
-// For the tests and the picture tool.
-export const probe = {
-  link, seek, watch, place, knob, slot, twigPile,
-  get state() { return { view, night, player, spans, hands, kit, hits, l, fire, listener, rec, result, pinned, wide, clock, toast, waiting, lastShow }; },
-  deal(ids) { kit = ids; },
-};
+function wall(){
+  overlay='wall';page=0;tab=0;chosen=-1;requestWall()
+}
+function requestWall(){if(online)link.send({t:'wall'})}
+function close(){overlay='';chosen=-1;puzzle=null}
+function examplePuzzle(id=[2,3,0,4,1][example++%5]){
+  let i=0;
+  const lines=templates[id].map(l=>l.map(v=>v+Math.sin(++i*9)*3+(i%67===0?39:0)));
+  return {id:'sample',name:'House sample',lines,design:id,score:judge(id,lines).score};
+}
+const examples=[0,1,2,3].map(id=>examplePuzzle(id));
+function guess(row){
+  overlay='guess';answer=null;puzzle=null;
+  if(row){puzzle=row;return}
+  if(!online||!link.send({t:'next'}))puzzle=examplePuzzle()
+}
+function choose(choice){
+  if(!puzzle||answer)return;
+  if(puzzle.id==='sample')answer={choice,design:puzzle.design};
+  else if(online)link.send({t:'guess',id:puzzle.id,choice});
+  else toast('Connection lost')
+}
+function panel(heading,height){
+  box(-A,0,W,H,0,'rgba(10,9,25,.81)');
+  const y=H/2-height/2;
+  box(-294,y,588,height,27,'#281f30',ink,8);
+  box(-288,y+6,576,height-12,24,null,'#de9456',3);
+  label(heading,0,y+54,40,cream,'isb',421);
+  button('Close',237,y+51,63,59,close,'dark',()=>path('M-9 -9 L9 9 M-9 9 L9 -9',null,cream,4));
+  return y
+}
+function frame(x,y,w,lines,tint='#ffd399'){
+  push(x,y,w/300);
+  box(-152,-152,304,311,9,ink,ink,5);
+  box(-152,-152,304,304,9,'#b5673d',ink,6);
+  box(-143,-143,286,286,6,null,gold,4);
+  box(-135,-135,270,270,4,tint,ink,5);
+  let extent=150;
+  for(const l of lines)for(const v of l)extent=Math.max(extent,Math.abs(v)+4);
+  push(0,0,128/extent);print(lines,ink,7);pop();pop()
+}
+function result(t){
+  const s=stats.score;
+  station(W,H,t);
+  const mid=H/2;
+  push(0,mid-264,.85);sailor(passenger,t,s>=72?'happy':s>=50?'wait':s<25?'wow':'hurt');pop();
+  box(-283,mid-119,566,325,20,'#332335',ink,6);
+  box(-276,mid-112,552,311,16,null,'#ce8647',3);
+  frame(-131,mid+43,257,round.lines);
+  label(names[design],136,mid-61,34,cream,'isb',227);
+  label(s+'%',136,mid+4,65,gold,'b',223);
+  label('MATCH',136,mid+50,16,gold);
+  label(stats.coverage+'% traced',136,mid+102,20,cream);
+  label(stats.clean+'% clean',136,mid+140,20,cream);
+  label('“'+review()+'”',0,mid-144,28,cream,'isb',552,ink,7);
+  if(!overlay){
+    button('Next Passenger',0,mid+266,435,75,next,'red');
+    button('Guess tattoos',-99,mid+351,282,58,()=>guess());
+    button('Wall',154,mid+351,157,58,wall,'dark',galleryIcon)
+  }
+}
+function gallery(){
+  const y=panel('Parlor Wall',758);
+  const list=[...local,...rows].filter(r=>tab!==2||r.mine);
+  if(!list.length&&tab!==2)list.push(...examples);
+  // Give real guesses a say as well as line quality.
+  const rank=r=>((r.correct||0)*100+2*r.score)/((r.guesses||0)+2);
+  if(tab<2)list.sort((a,b)=>(rank(b)-rank(a))*(tab===0?1:-1));
+  const pages=Math.max(1,Math.ceil(list.length/4));
+  page=clamp(page,0,pages-1);
+  ['Finest','Disasters','My ink'].forEach((txt,i)=>button(txt,(i-1)*177,y+121,166,54,()=>{tab=i;page=0},i===tab?'red':'dark'));
+  if(!list.length){
+    label('No tattoos yet',0,y+349,30,cream,'isb',477);
+    label('Finish a tattoo to hang it here.',0,y+410,22,gold,'b',490);
+  }
+  list.slice(page*4,page*4+4).forEach((r,i)=>{
+    const x=i%2?128:-128,v=y+247+212*Math.floor(i/2);
+    const active=inside(x,v,202,182)||buttons.length===chosen;
+    frame(x,v,active?168:159,r.lines);
+    label((r.mine?'You':r.name)+' · '+r.score+'%',x,v+99,18,active?gold:cream,'b',217);
+    buttons.push({txt:'View tattoo '+(i+1),x,y:v,w:202,h:187,fn:()=>guess(r)});
+  });
+  if(pages>1){
+    if(page>0)button('Prev',-169,y+614,117,49,()=>page--);
+    if(page+1<pages)button('More',169,y+614,117,49,()=>page++);
+    label((page+1)+' / '+pages,0,y+615,19,cream);
+  }
+  button('Guess tattoos',0,y+695,360,70,()=>guess(),'red')
+}
+function guessing(){
+  const known=puzzle?.design!==undefined&&puzzle?.id!=='sample';
+  const y=panel(known?'On the wall':'What was it?',748);
+  if(!puzzle){label('Waiting for a passenger…',0,H/2,24);return}
+  frame(0,y+272,340,puzzle.lines);
+  label(puzzle.id==='sample'?'House sample':puzzle.mine?'Your ink':'Ink by '+puzzle.name,0,y+477,21,gold,'b',467);
+  if(answer||known){
+    const id=answer?.design??puzzle.design;
+    label((answer?answer.choice===id?'Yes!  ':'Oops!  ':'')+names[id],0,y+530,34,cream,'isb',467);
+    if(puzzle.guesses)label(puzzle.correct+' of '+puzzle.guesses+' recognized it',0,y+574,20,mint);
+    button('Guess another',0,y+630,359,65,()=>guess(),'red');
+    button('Back to wall',0,y+700,247,48,wall);
+  }else names.forEach((name,i)=>button(name,i<3?(i-1)*179:(i-3.5)*179,y+(i<3?556:640),167,67,()=>choose(i)));
+}
+function receive(m){
+  if(m.t==='auth'){online=true;if(overlay==='wall')requestWall();if(mode==='run'&&!round.sent)round.sent=link.send({t:'begin',design})}
+  if(m.t==='lost'||m.t==='taken'||m.t==='guest'){
+    online=false;
+    if(mode==='run'&&m.t==='lost')round.sent=false;
+    if(overlay==='guess'&&!puzzle)puzzle=examplePuzzle()
+  }
+  if(m.t==='saved'&&m.id){
+    local.shift();saveLocal();
+    if(overlay==='wall')requestWall()
+  }
+  if(m.t==='wall')rows=m.rows;
+  if(m.t==='puzzle'&&overlay==='guess')puzzle=m.row||examplePuzzle();
+  if(m.t==='answer'&&puzzle?.id===m.id){
+    answer=m;Object.assign(puzzle,{guesses:m.guesses,correct:m.correct})
+  }
+  if(m.t==='gone'){toast('That frame has changed.');wall()}
+  if(m.t==='reaction'){toast(m.name+(m.correct?' recognized it!':' guessed '+names[m.choice]+'!'));if(overlay==='wall')requestWall()}
+  if(m.t==='reward'&&m.granted)toast(m.kind==='vote'?'+1 Vote':message==='+1 Vote'&&clock()<until?'+1 Vote   ·   +1 Idea':'+1 Idea')
+}
+const link=new Link(receive);
+function draw(t){
+  buttons=[];
+  g.setTransform(ratio*scale,0,0,ratio*scale,canvas.width/2,0);
+  pen(g);box(-A,0,W,H,0,ink);
+  if(mode==='result')result(t);
+  else scene(t);
+  if(overlay==='wall')gallery();
+  if(overlay==='guess')guessing();
+  if(until>t){
+    box(-236,12,472,47,14,ink,gold,2);label(message,0,36,22,cream,'b',441)
+  }
+  canvas.style.cursor=findButton()?'pointer':mode==='run'&&hover?'none':'default';
+  const nextSig=buttons.map(b=>b.txt).join('/');
+  if(signature!==nextSig){
+    signature=nextSig;actions.replaceChildren();
+    buttons.forEach((b,i)=>{
+      const el=document.createElement('button');el.textContent=b.txt;
+      el.onclick=()=>activate(buttons[i]);el.addEventListener('focus',()=>chosen=i);
+      el.addEventListener('blur',()=>chosen=-1);actions.append(el)
+    })
+  }
+}
+function findButton(){return buttons.find(b=>inside(b.x,b.y,b.w,b.h))}
+function activate(b){
+  if(!b)return;
+  sound.enable();chosen=-1;lift();b.fn();draw(clock());
+}
+function move(e){
+  if(down&&down!=='pointer'+e.pointerId)return;
+  pointer=[e.clientX/scale-A,e.clientY/scale];chosen=-1;
+  if(mode!=='run')return;
+  const x=pointer[0]/zoom,y=(pointer[1]-cy)/zoom;
+  hover=Math.abs(x)<=X+20&&Math.abs(y)<=Y+10;
+  hand=[clamp(x,-X,X),clamp(y,-Y,Y)];
+  if(down)mark()
+}
+canvas.addEventListener('pointerdown',e=>{
+  if(down||e.button>0)return;
+  e.preventDefault();canvas.focus();move(e);
+  const b=findButton();
+  if(b){activate(b);return}
+  if(mode==='ready'&&!overlay&&Math.abs(pointer[0])<155*zoom&&Math.abs(pointer[1]-cy)<140*zoom){
+    start();move(e)
+  }
+  if(mode==='run'&&hover){
+    round.touch=e.pointerType==='touch';canvas.setPointerCapture(e.pointerId);lower('pointer'+e.pointerId)
+  }
+});
+canvas.addEventListener('pointermove',move);
+canvas.addEventListener('pointerup',e=>{if(down==='pointer'+e.pointerId){move(e);lift();if(e.pointerType==='touch')hover=false}});
+for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{if(down==='pointer'+e.pointerId)lift()});
+canvas.addEventListener('pointerleave',()=>{hover=false;pointer=[-5000,0]});
+window.addEventListener('blur',()=>{keys.clear();lift()});
+window.addEventListener('keydown',e=>{
+  if(e.target?.tagName==='BUTTON')return;
+  if([' ','Enter','Escape','Shift'].includes(e.key)||e.key.startsWith('Arrow'))e.preventDefault();
+  if(e.repeat)return;
+  if(e.key.toLowerCase()==='m')sound.toggle();
+  if(overlay){if(e.key==='Escape')close();return}
+  if(e.key==='Enter'){
+    if(mode==='result')next();
+    else if(mode==='ready')start();
+    else if(round.elapsed>=4&&round.points)end()
+  }else if(mode==='run'){
+    if(e.key===' '){round.touch=false;lower('space')}
+    if(e.key.startsWith('Arrow')||e.key==='Shift')keys.add(e.key)
+  }
+});
+window.addEventListener('keyup',e=>{
+  keys.delete(e.key);if(e.key===' '&&down==='space')lift()
+});
+function animate(){
+  try{
+    const t=clock();
+    tick(t);draw(t);
+  }catch(e){console.error('Frame failed',e)}
+  requestAnimationFrame(animate)
+}
+animate()
