@@ -1,23 +1,27 @@
-# Midnight Ink
+# Every Blink
 
-The back carriage of the midnight express is a tattoo parlor. A passenger presents a napkin sketch and a bare forearm. The first request is an anchor. A rose, a dolphin, a skull and a MOM heart follow in shuffled order.
+You sit up in bed at midnight in a perfectly ordinary bedroom. Every time you blink, exactly one thing in the room changes and stays that way for the rest of the night.
 
-## A ride
+## Eyelids and spotting
 
-Choose **Start Inking** or press directly on the stencil. The next stop is 45 seconds away. Hold and drag to lay down permanent ink. Release to lift the needle and move to another line. On a touchscreen, a magnifier replaces the napkin while the needle is down. The clock keeps running with the needle up.
+Between blinks, your eyelids droop softly. **Hold anywhere on the screen** (or hold **Space**) to pry your eyes wide open and study every corner of the room. You can hold out for about eight seconds; past five seconds your eyes begin to water with a hazy rim and quivering lids before forcing an involuntary blink. **Let go** at any time to blink immediately.
 
-The wheels clatter and a sign appears three quarters of a second before trouble. Bad rail joints flick the needle sideways. On bends the carriage rolls and the needle drifts downhill. Twice per ride the lights go out for three seconds. The spark still shows the tip and every mark still counts. A cup slides by or the conductor checks tickets. Braking pitches the needle forward.
+When your eyes reopen, **tap the one thing that changed**. A correct tap highlights the change with a short observation note and locks it in permanently as the clock advances half an hour. A wrong tap closes one of your three awake-eye pips. After three wrong guesses, the room briefly reveals what you missed and you drift off to sleep. Surviving all 12 blinks carries you to **6:00 AM**.
 
-The gauge tracks how much of the stencil has ink on it. Clean ink measures the share of the stroke length that follows the sketch. The final match is the product of those two fractions, rounded to a percentage. Repeated passes over the same line give no extra coverage. **Finish** becomes available after four seconds and the first mark. At zero the train stops automatically. On the platform the passenger reacts and shows the finished piece without its guide.
+**Keyboard** — Enter or Space sits up in bed. Hold Space to keep your eyes open and release to blink. In spotting mode, Arrow keys or WASD move a gaze reticle and Enter or Space taps the chosen spot. Left/Right arrows scrub the Morning Flipbook, Space plays or pauses it, Escape backs out of the sleepers gallery, and M toggles sound.
 
-**Keyboard** — Enter starts a ride, finishes early when available, or welcomes the next passenger. Arrows move the needle. Hold Shift to slow down and Space to ink. M toggles sound. Tab selects buttons and Escape closes the wall or guessing screen.
+## The room and its changes
 
-## Strangers and the wall
+The bedroom holds 24 illustrated mutations spanning the walls, doors, sea painting, family photo, window, bookshelf, ceiling, rug, slippers, mirror, nightstand, and bed duvet. Several mutations chain together across multiple blinks: a second door appears and its brass knob later becomes a human nose; the sea in the painting drains away to strand a shopping cart and later drips seawater onto the dresser; the mustachioed man climbs out of the sepia family photo, perches on the windowsill, and eventually steps inside the drained sea painting to push the shopping cart.
 
-A finished drawing with at least 35 units of ink goes on the wall. **Guess tattoos** offers the least-guessed eligible drawing from another player. Pick one of the five requests to see the answer and how many people recognized it. The artist gets a live reaction. The server withholds the request until the first guess and counts one guess per player per drawing. The artist can inspect their own work under **My ink**.
+The first night highlights those signature sequences early while mixing in fresh surprises. Subsequent nights shuffle freely across all 24 changes while keeping prerequisite chains coherent.
 
-**Finest** and **Disasters** sort the same frames in opposite directions. Each correct guess counts as 100 and each miss as zero, with the original match score counting twice in the average. Tonight's wall holds the latest 80 pieces, up to six per artist with up to 100 guesses each, and resets at midnight UTC. The server saves frames and guesses in `midnight-ink.json` in its state directory when available. Guests have a local wall. Labeled house samples fill an empty wall or guessing queue.
+## Morning Flipbook and sleepers
 
-## Ballot
+Whether you reach 6:00 AM or fall asleep early, morning arrives with a physical paper **Flipbook** of your night starting from Blink 0 (the ordinary bedroom). Drag the scrub bar, step with **Prev / Next**, or press **Play Night** to watch the room transform frame by frame—and pinpoint the exact blink the man left the family photo and where he ended up. Toggle the highlight ring on or off to inspect the room cleanly.
 
-The game uses the platform identity and sends progress to the surrounding page. During drawing the server periodically scores the submitted strokes for the progress bar. On completion it checks the round time and stroke bounds and calculates the final match again. A match of at least 50% requests a vote. A match of at least 85% also requests an idea. The platform handles cooldowns.
+Completed nights and failed attempts with at least one spotted change are saved to **Tonight's Sleepers** (up to 60 nights, four per sleeper, resetting at midnight UTC and persisted to `every-blink.json` when writable). Seeded house flipbooks appear when the ledger is empty so anyone can browse **Other Sleepers**.
+
+## Platform and Ballot
+
+The server serves the client over HTTP with relative asset paths, exposes `GET /health` and `POST /internal/rename`, and connects clients over `/ws` using the shared platform identity (`slopraider_auth_v1`) synced via `window.parent.SlopBallot`. During play the server validates the night's deck, sequential blink steps, hitbox coordinates, and minimum human timing, updates Ballot goal progress on each spotted change, requests a **Vote** at 5 spotted blinks (2:30 AM), and requests an **Idea** upon reaching Dawn (12 blinks / 6:00 AM). Guests play locally if the Ballot service is unreachable.

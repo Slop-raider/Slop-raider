@@ -1,23 +1,30 @@
-// HTTP and WebSocket front door of the midnight express. See PLATFORM.md for the contract.
+// HTTP and WebSocket server for Every Blink. See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { names, valid, judge, SECONDS } from './public/stage.mjs';
-import { randomUUID } from 'node:crypto';
+import {
+  NIGHT_LENGTH, MAX_MISTAKES, VOTE_BLINKS, IDEA_BLINKS,
+  validDeck, hitMutation,
+} from './public/room.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const VOTE = 50, IDEA = 85;
-const GOAL = 'Match 50% of a tattoo → Vote · Match 85% → Idea';
-const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 65536;
+
+const GOAL = 'Spot 5 changes → Vote · Reach 6:00 AM (12 blinks) → Idea';
+const MAX_CONNECTIONS = 400;
+const MAX_PER_IP = 32;
+const LONGEST_MESSAGE = 16384;
+const LIMIT = 60;
+const PER_SLEEPER = 4;
 
 const TYPES = { html: 'text/html', mjs: 'text/javascript', css: 'text/css' };
-const assets = new Map(), publicDir = new URL('./public/', import.meta.url);
+const assets = new Map();
+const publicDir = new URL('./public/', import.meta.url);
 for (const file of await readdir(publicDir)) {
   const type = TYPES[/^[\w-]+\.(\w+)$/.exec(file)?.[1]];
   if (!type) continue;
@@ -32,15 +39,16 @@ for (const file of await readdir(publicDir)) {
 assets.set('/', assets.get('/index.html'));
 
 export function plainName(raw) {
-  return String(raw || '').replace(/[^\p{L}\p{N}_ -]/gu, '').trim().slice(0, 16).trim() || 'A stranger';
+  return String(raw || '').replace(/[^\p{L}\p{N}_ -]/gu, '').trim().slice(0, 16).trim() || 'A sleeper';
 }
 
-// ---------- the ballot desk ----------
+// ---------- Platform Ballot desk ----------
 async function token() {
   const t = (await readFile(tokenFile, 'utf8')).trim();
   if (!t) throw Error('empty internal token');
   return t;
 }
+
 async function platform(path, body) {
   const res = await fetch(platformUrl + '/internal/' + path, {
     method: 'POST',
@@ -62,151 +70,220 @@ function errand(id, job) {
   return run;
 }
 
+// ---------- Tonight's Sleepers (Morning Flipbook ledger) ----------
 const clients = new Set();
-const LIMIT = 80, PER_ARTIST = 6, MAX_GUESSES = 100;
 const file = storePath();
-const date = () => new Date(Date.now()).toISOString().slice(0,10);
-let tonight = date(), keep;
-let frames = load(file, saved => saved?.date === tonight && Array.isArray(saved.frames)
-  ? saved.frames.filter(f => f && names[f.design] && valid(f.lines) && Array.isArray(f.votes)) : []);
-try { keep = keeper(file, () => ({ date:tonight, frames }), 4000); }
-catch (err) { console.warn('Frames in memory only:', err.message); }
-function night(){
-  if(tonight === date()) return;
-  tonight = date();
-  frames = [];
+const dateStr = () => new Date(Date.now()).toISOString().slice(0, 10);
+let tonight = dateStr();
+let keep;
+
+function validSleeper(r) {
+  return Boolean(
+    r && typeof r.id === 'string' && typeof r.name === 'string'
+    && validDeck(r.deck)
+    && Number.isInteger(r.spotted) && r.spotted >= 0 && r.spotted <= NIGHT_LENGTH
+    && Number.isInteger(r.mistakes) && r.mistakes >= 0 && r.mistakes <= MAX_MISTAKES,
+  );
+}
+
+let nights = load(file, (saved) => (
+  saved?.date === tonight && Array.isArray(saved.nights)
+    ? saved.nights.filter(validSleeper)
+    : []
+));
+
+try {
+  keep = keeper(file, () => ({ date: tonight, nights }), 4000);
+} catch (err) {
+  console.warn('Sleep log in memory only:', err.message);
+}
+
+function rollMidnight() {
+  if (tonight === dateStr()) return;
+  tonight = dateStr();
+  nights = [];
   keep?.changed();
 }
-function row(c, frame) {
-  const {id, by, name, lines, score, votes, design} = frame;
-  const mine = by === c.id;
-  const seen = mine || votes.some(v => v.by === c.id);
-  return {id, name, lines, score, mine, guesses:votes.length,
-    correct:votes.filter(v => v.choice === design).length,
-    ...(seen ? {design} : {})};
+
+function publicRow(r) {
+  return {
+    id: r.id,
+    name: r.name,
+    survived: r.survived,
+    spotted: r.spotted,
+    mistakes: r.mistakes,
+    missed: r.missed || null,
+    deck: r.deck,
+  };
 }
-function wall(c) {
-  c.send({t:'wall', rows:frames.map(f=>row(c,f)).reverse()});
+
+function saveNight(c, { survived, missed }) {
+  if (!c.id || !c.night) return;
+  const r = c.night;
+  if (!survived && r.step < 1) return;
+  const own = nights.filter((n) => n.by === c.id);
+  if (own.length >= PER_SLEEPER) nights.splice(nights.indexOf(own[0]), 1);
+  if (nights.length >= LIMIT) nights.shift();
+  nights.push({
+    id: randomUUID(),
+    by: c.id,
+    name: c.name,
+    survived: Boolean(survived),
+    spotted: r.step,
+    mistakes: r.mistakes,
+    missed: missed || null,
+    deck: r.deck,
+  });
+  keep?.changed();
 }
-function next(c) {
-  const [f] = frames.filter(f => f.by !== c.id && f.votes.length < MAX_GUESSES &&
-    !f.votes.some(v => v.by === c.id)).sort((a,b) => a.votes.length - b.votes.length);
-  c.send({t:'puzzle', row:f ? row(c,f) : null});
-}
-function guess(c,m) {
-  const f = frames.find(f=>f.id===m.id);
-  if(!f || f.by===c.id || !Number.isInteger(m.choice) || !names[m.choice]) return c.send({t:'gone'});
-  let vote = f.votes.find(v=>v.by===c.id);
-  if(!vote) {
-    if(f.votes.length >= MAX_GUESSES) return c.send({t:'gone'});
-    vote = {by:c.id, choice:m.choice};
-    f.votes.push(vote);
-    keep?.changed();
-    for(const o of clients) if(o.id===f.by) o.send({t:'reaction', id:f.id, name:c.name,
-      choice:m.choice, correct:m.choice===f.design});
-  }
-  const {id, design, guesses, correct} = row(c,f);
-  c.send({t:'answer',id, design, choice:vote.choice, guesses, correct});
-}
-function goal(c, current) {
+
+function reportGoal(c, current) {
   const player_id = c.id;
   if (!player_id || current === c.goal) return;
   c.goal = current;
   errand(player_id, async () => {
-    const r = await platform('game/goal-progress', { player_id, label: 'Tattoo match (%)', current, target: IDEA });
+    const r = await platform('game/goal-progress', {
+      player_id,
+      label: 'Blinks spotted',
+      current,
+      target: IDEA_BLINKS,
+    });
     if (r.progress) c.send({ t: 'progress', progress: r.progress });
   });
 }
+
 function grant(c, kind, reason) {
   const player_id = c.id;
+  if (!player_id) return;
   errand(player_id, async () => {
     const r = await platform('game/grant-' + kind, { player_id, reason });
     c.send({ t: 'reward', kind, granted: r.granted === true, progress: r.progress });
   });
 }
-function finish(c, m) {
-  const r = c.round;
-  c.round = null;
-  const elapsed = r && performance.now()-r.at;
-  if(!c.id || !r || elapsed < 3500 || elapsed > (SECONDS+10)*1000 || !valid(m.lines))
-    return c.send({t:'saved',id:null});
-  const {score,length} = judge(r.design,m.lines);
-  if(length < 35) return c.send({t:'saved',id:null});
-  goal(c,Math.min(IDEA,score));
-  if(score>=VOTE) grant(c,'vote','tattoo_match');
-  if(score>=IDEA) grant(c,'proposal','steady_hand');
-  const id=randomUUID();
-  const own=frames.filter(f=>f.by===c.id);
-  if(own.length >= PER_ARTIST) frames.splice(frames.indexOf(own[0]),1);
-  if(frames.length>=LIMIT) frames.shift();
-  frames.push({id,by:c.id,name:c.name,design:r.design,lines:m.lines,score,votes:[]});
-  keep?.changed();
-  c.send({t:'saved',id,score});
-}
-function act(c,m){
-  if(m.t==='begin' && Number.isInteger(m.design) && names[m.design]){
-    c.round={at:performance.now(),design:m.design};
+
+function act(c, m) {
+  const now = performance.now();
+
+  if (m.t === 'begin') {
+    if (!validDeck(m.deck)) return;
+    c.night = {
+      deck: m.deck.slice(),
+      at: now,
+      lastAt: now,
+      step: 0,
+      mistakes: 0,
+      done: false,
+      voteGiven: false,
+      ideaGiven: false,
+    };
     return;
   }
-  if(m.t==='finish')return finish(c,m);
-  if(m.t==='preview' && c.id && c.round){
-    const now=performance.now();
-    const r=c.round;
-    if(now-r.at<=SECONDS*1000 && now-(r.preview||r.at)>3500 && valid(m.lines)){
-      r.preview=now;
-      goal(c,Math.min(IDEA,judge(r.design,m.lines).score));
+
+  if (m.t === 'spot') {
+    const r = c.night;
+    if (!r || r.done) return;
+    if (m.step !== r.step || r.step >= NIGHT_LENGTH) return;
+    if (now - r.lastAt < 250) return; // guard against scripted instant replay
+    const id = r.deck[r.step];
+    if (!hitMutation(id, m.x, m.y)) return;
+
+    r.step++;
+    r.lastAt = now;
+    reportGoal(c, r.step);
+
+    if (r.step >= VOTE_BLINKS && !r.voteGiven) {
+      r.voteGiven = true;
+      grant(c, 'vote', 'five_blinks');
+    }
+    if (r.step >= IDEA_BLINKS && !r.ideaGiven) {
+      r.ideaGiven = true;
+      r.done = true;
+      grant(c, 'proposal', 'reached_dawn');
+      saveNight(c, { survived: true, missed: null });
+      c.send({ t: 'saved', survived: true, spotted: r.step });
     }
     return;
   }
-  if(!c.id)return;
-  if(m.t==='wall')return wall(c);
-  if(m.t==='next')return next(c);
-  if(m.t==='guess')return guess(c,m);
+
+  if (m.t === 'wrong') {
+    const r = c.night;
+    if (!r || r.done) return;
+    r.mistakes = Math.min(MAX_MISTAKES, r.mistakes + 1);
+    if (r.mistakes >= MAX_MISTAKES) {
+      r.done = true;
+      const missed = r.deck[r.step] || null;
+      saveNight(c, { survived: false, missed });
+      c.send({ t: 'saved', survived: false, spotted: r.step });
+    }
+    return;
+  }
+
+  if (m.t === 'sleepers') {
+    c.send({ t: 'sleepers', rows: nights.map(publicRow).reverse() });
+  }
 }
+
 async function authenticate(c) {
   const { player_id = '', token: secret = '', name = '' } = c.claims;
-  if ([player_id, secret, name].some((v) => typeof v !== 'string' || v.length > 512)) return c.line.close(1008);
+  if ([player_id, secret, name].some((v) => typeof v !== 'string' || v.length > 512)) {
+    return c.line.close(1008);
+  }
   try {
     const { auth, progress } = await platform('auth/ensure', { player_id, token: secret, name });
     if (!auth?.player_id || !auth.token) throw Error('no identity in the answer');
     if (c.line.closed) return;
     for (const o of clients) if (o !== c && o.id === auth.player_id) o.line.close(4001);
     c.claims = { player_id: auth.player_id, token: auth.token, name: auth.name || '' };
+    c.id = auth.player_id;
+    c.name = plainName(auth.name);
     c.send({ t: 'auth', auth: c.claims, progress });
-    c.id=auth.player_id;
-    c.name=plainName(auth.name);
   } catch (err) {
     console.warn('Ballot desk closed, carrying on as a guest:', err.message);
     c.send({ t: 'guest' });
-    if (!c.line.closed) setTimeout(() => { if (!c.line.closed && !c.id) authenticate(c); }, 20_000).unref();
+    if (!c.line.closed) {
+      setTimeout(() => { if (!c.line.closed && !c.id) authenticate(c); }, 20_000).unref();
+    }
   }
 }
 
-const COST = new Map([['finish', 1500], ['wall', 1000], ['next', 400]]);
+const COST = new Map([['begin', 600], ['sleepers', 800], ['spot', 180], ['wrong', 180]]);
 function onMessage(c, m) {
-  if (!m || typeof m !== 'object' || typeof m.t !== 'string' || Array.isArray(m)) return c.line.close(1008);
-  night();
+  if (!m || typeof m !== 'object' || typeof m.t !== 'string' || Array.isArray(m)) {
+    return c.line.close(1008);
+  }
+  rollMidnight();
   const now = performance.now();
   c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (COST.get(m.t) || 250);
-  if (c.bucket > now + 2000) return c.line.close(1008);
+  if (c.bucket > now + 2400) return c.line.close(1008);
+
   if (m.t === 'hello') {
     if (c.greeted) return;
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
     authenticate(c);
-  } else if (c.greeted) act(c, m);
+  } else if (c.greeted) {
+    act(c, m);
+  }
 }
 
-// ---------- http ----------
+// ---------- HTTP ----------
 function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
+
 async function onRequest(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const path = (req.url || '/').split('?')[0];
-  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: [...clients].filter(c=>c.greeted).length });
+
+  if (req.method === 'GET' && path === '/health') {
+    return json(res, 200, {
+      status: 'ok',
+      online_players: [...clients].filter((c) => c.greeted).length,
+    });
+  }
+
   if ((req.method === 'GET' || req.method === 'HEAD') && assets.has(path)) {
     const { body, zip, type, tag } = assets.get(path);
     res.setHeader('Cache-Control', 'no-cache');
@@ -220,20 +297,29 @@ async function onRequest(req, res) {
     res.writeHead(200, { 'Content-Type': type, ...(small ? { 'Content-Encoding': 'gzip' } : {}) });
     return res.end(req.method === 'HEAD' ? undefined : small ? zip : body);
   }
+
   if (req.method === 'POST' && path === '/internal/rename') {
-    const want = Buffer.from(await token()), got = Buffer.from(String(req.headers['x-internal-token'] || ''));
-    if (want.length !== got.length || !timingSafeEqual(want, got)) return json(res, 403, { error: 'forbidden' });
+    const want = Buffer.from(await token());
+    const got = Buffer.from(String(req.headers['x-internal-token'] || ''));
+    if (want.length !== got.length || !timingSafeEqual(want, got)) {
+      return json(res, 403, { error: 'forbidden' });
+    }
     let raw = '', body;
     req.setEncoding('utf8');
-    for await (const chunk of req) if ((raw += chunk).length > 4096) return json(res, 413, { error: 'too large' });
+    for await (const chunk of req) {
+      if ((raw += chunk).length > 4096) return json(res, 413, { error: 'too large' });
+    }
     try { body = JSON.parse(raw); } catch { return json(res, 400, { error: 'bad json' }); }
-    if (typeof body?.player_id !== 'string' || typeof body.name !== 'string') return json(res, 400, { error: 'player_id and name needed' });
-    const name=plainName(body.name);
-    for(const c of clients) if(c.id===body.player_id) c.name=name;
-    for (const f of frames) if (f.by === body.player_id) f.name = name;
+    if (typeof body?.player_id !== 'string' || typeof body.name !== 'string') {
+      return json(res, 400, { error: 'player_id and name needed' });
+    }
+    const name = plainName(body.name);
+    for (const c of clients) if (c.id === body.player_id) c.name = name;
+    for (const n of nights) if (n.by === body.player_id) n.name = name;
     keep?.changed();
     return json(res, 200, { ok: true });
   }
+
   return json(res, 404, { error: 'not found' });
 }
 
@@ -248,7 +334,8 @@ const server = http.createServer((req, res) => {
 server.on('upgrade', (req, stream, head) => {
   stream.on('error', () => {});
   try {
-    const ip = String(req.headers['x-real-ip'] || ''), same = ip ? [...clients].filter((c) => c.ip === ip).length : 0;
+    const ip = String(req.headers['x-real-ip'] || '');
+    const same = ip ? [...clients].filter((c) => c.ip === ip).length : 0;
     const full = clients.size >= MAX_CONNECTIONS || same >= MAX_PER_IP;
     if ((req.url || '').split('?')[0] !== '/ws' || full) {
       return stream.end(`HTTP/1.1 ${full ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
@@ -256,8 +343,9 @@ server.on('upgrade', (req, stream, head) => {
     const c = {
       ip,
       id: '',
-      name: 'A stranger',
+      name: 'A sleeper',
       claims: {},
+      goal: -1,
       send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); },
     };
     const ws = accept(req, stream, {
@@ -269,23 +357,33 @@ server.on('upgrade', (req, stream, head) => {
     c.line = ws;
     clients.add(c);
     if (head?.length) stream.unshift(head);
-  } catch(err){console.error('Upgrade failed:',err); stream.destroy();}
+  } catch (err) {
+    console.error('Upgrade failed:', err);
+    stream.destroy();
+  }
 });
 
 setInterval(() => {
   try {
-    night();
+    rollMidnight();
     const now = Date.now();
-    for (const c of clients) if (now - c.line.heard > 45_000) c.line.end(); else c.line.ping();
-  } catch(err){console.error("Tick failed:",err);}
+    for (const c of clients) {
+      if (now - c.line.heard > 45_000) c.line.end();
+      else c.line.ping();
+    }
+  } catch (err) {
+    console.error('Tick failed:', err);
+  }
 }, 15_000).unref();
 
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
-night();
+rollMidnight();
 server.listen(port, host, () => {
-  console.log('The midnight express is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
-  for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { keep?.flush(); process.exit(0); });
+  console.log('Every Blink is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    process.once(sig, () => { keep?.flush(); process.exit(0); });
+  }
   const register = (tries = 0) => platform('game/goal', { goal: GOAL }).catch((err) => {
     console.warn('Goal not registered:', err.message);
     if (tries < 10) setTimeout(register, 30_000, tries + 1).unref();
