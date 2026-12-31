@@ -1,58 +1,71 @@
-# The Sound Effects Guy
+# There is one dog
 
-You work in a tiny sound studio underneath a silent cinema. A 30-second film is showing upstairs and you make all its noises, live, with six things on your desk. You get one take. Then the lights go down and you watch the film again with everything you did.
+Everybody on the internet shares one dog. His name is Gerald. You walk him for up to 90 seconds, then hand him to the next stranger. He remembers all of it.
 
-## A visit
+## A turn
 
-1. **Stage door.** One card, one button.
-2. **Opening credits** (11 s, once a day, can be skipped). Tonight's title, then last night's best loved artist at their desk, playing the liveliest 8.6 seconds of their soundtrack and taking a bow. If nobody has played in the last six days, the studio cat does it.
-3. **Countdown** (6 s). The props already work, here and during the credits, so this is when you find out what they do.
-4. **The take** (30 s). A red lamp and a shrinking line show it is being recorded. Nothing says which noise goes where. A take with no sound at all doesn't count and can be done again.
-5. **Playback.** The view moves up into the cinema and your take is played back. The props light up and move as you used them.
-6. **The cinema.** Three strangers' takes of the same film, back to back, then you give one a standing ovation: the audience gets up, roses are thrown, the artist bows. Each film can be skipped after 10 seconds.
+1. **The card.** Who walked him last and what happened, what he's still wearing or towing, and his habits. Habits that grew since you last looked are marked "new".
+2. **Hello.** You take the leash and he runs the last few metres to you, faster the more often you've walked him. From the third walk he knocks you over.
+3. **The present.** He arrives carrying what the last walker gave him. Keep it (it goes on your shelf) or let him carry it.
+4. **The walk.** 98 metres of street, 90 seconds.
+5. **The photo.** The most ridiculous moment, with a caption, and a one-line report.
+6. **Your present.** Choose what he takes on: something he picked up, or a stick. He trots off with the next stranger, still wearing everything.
 
-Once tonight's take is done, the stage door offers the cinema, your own take, and "Play another film": tonight's film and those of up to six earlier days, as often as you like. Those takes are never sent anywhere.
+If time runs out, the next stranger comes to fetch him. That walk still counts for everything except the vote.
 
-## The props
+## Controls
 
-| Prop | What it does |
-|---|---|
-| Coconut | Tap: clop. Hold and lift: clip-clop. Rub: scrape. Pitch goes left to right |
-| Pig | Press: squeak. Let go: wheeze. Higher up is higher |
-| Cutlery | Touch: clink. Drag: crash, louder and denser with speed, then it settles |
-| Sponge | Quick press: splat and drips. Hold, then let go: a kiss, bigger the longer you squeeze. Drag: squelch |
-| Thunder | Tap: bong, higher towards the top. Shake: a storm |
-| Whistle | Hold to blow, slide up and down for pitch |
+| | Touch | Mouse | Keys |
+|---|---|---|---|
+| Pull | Drag from anywhere | Hold and point | Arrows or WASD |
+| Slack | Lift your finger | Release | Release |
+| Good boy | Tap, or the button | Click, or the button | Space |
+| Let go of the leash | Button | Button | X |
 
-Several fingers work at once. Keys 1 to 6 also play the props; cutlery and thunder shake themselves while the key is held, and the whistle rises.
+## Gerald
 
-## The films
+- He trots towards the gate by himself. The bubble over his head shows what he wants.
+- Each thing he wants has some will behind it. Pulling against him wears that down until he gives up.
+- Pulling hard for too long, or towing him along at speed, fills a stone in his bubble. When it's full he sits. Give him slack and he gets up. Sometimes he falls asleep; "good boy" wakes him.
+- Your grip gives way if you keep hauling on him. Then he's loose, runs ahead, and waits for you now and then. Touch the end of the leash or him to catch him.
+- If the leash is wound round a lamppost and nobody can move, he walks back along it after a moment.
 
-Seven, one a day (UTC), in this order from 31 December 2026, then round again: *The Thirsty Stranger*, *Down She Goes*, *An Affair of Honour*, *Meet the Parents*, *The Moon Has Had Enough*, *The Quiet Burglar*, *It's Alive, Unfortunately*. Each is code: a list of shots drawn from the time alone, in shades of one tint.
+## The leash
 
-## What a take is
+A chain of 24 points with a real length (3.4 m, then it stretches). It collides with everything on the street, and leans on it with the actual pull:
 
-A take is the list of touches (prop; down, move or up; time; position), not audio. Live playing goes through the same recorder and the same instruments as playback, so both make the same noises. Chance in the instruments is worked out from the event itself, so it repeats too. Playback only adds the cinema's echo. A take is at most about 7 KB of text.
+- **Lampposts, benches, stalls**: it wraps round.
+- **People**: only when taut. Most fall over; old ladies, the bride, the vicar and the ladder man spin.
+- **Tables**: off comes the cloth, onto Gerald. About one time in five nothing falls over. Pull harder and the table goes.
+- **Chairs, cones, bins, menu boards**: hooked and dragged, up to four.
+- **Bride and groom together**: tied the knot.
 
-Artists' faces are drawn from one number, which "Different face" changes.
+## Habits
 
-## Ovations and tomorrow's credits
+Sixteen: pigeons, sausages, old ladies, puddles, umbrellas, lampposts, café tables, hats, flowerbeds, doors, weddings, ladders, singing, walking nicely, sitting down, running off.
 
-- The server keeps the first take per player per night. One that finishes up to 15 minutes after midnight still counts for the night it was played.
-- Seats go to takes you haven't heard, tonight's first and the least shown first. If there are none, an earlier night's film is shown. Never your own.
-- You can give one ovation per visit, to somebody in that visit, at least 30 seconds after sitting down, and only one ever per take.
-- The take with the most ovations from its own night plays over the next day's credits. Later applause reaches the artist but doesn't change who won. Takes are kept for the last six days, at most 400 a night.
-- Artists hear about ovations at once, or on their next visit.
+- "Good boy" adds one point to whatever he is doing, or did in the last 1.3 seconds. It applies at once to your walk and to everybody's Gerald. Three count per habit per walk, twelve per walk.
+- 2, 5, 10 and 18 points make levels 1 to 4. A higher level means he notices from further away, wants it more, and does more damage: at level 1 he sniffs a door or takes one sausage; at level 2 he opens doors; at level 3 he takes the whole string.
+- All habits together hold at most 90 points. When full, each new point shrinks the rest a little, so old habits fade.
+- The weekday with the most praise (five or more) is the one he "loves". He is a little faster that day.
 
-**House players** (the cat, the intern, Auntie Oink, Mr Drip, the Colonel) fill empty seats. They are labelled, they play from each film's cue list, and applauding one earns nothing.
+## What he carries and wears
+
+One thing in his mouth, and one each on head, back and neck. Clothes stay on for three more walkers, then fall off. The first thing hooked on the leash is still attached for the next walker.
+
+## Who hands him over
+
+The latest stranger whose present nobody has seen yet (within a day), otherwise whoever walked him last, even if that was you. People playing at the same time each get their own walk. All praise and reports go into the one memory. The very first Gerald comes from the dogs' home with a slipper.
 
 ## Votes and ideas
 
-- **Finish tonight's take → vote** (`finished_take`).
-- **Give a stranger a standing ovation → vote** (`standing_ovation`).
-- **Get three standing ovations for one take → idea** (`three_ovations`). Progress is reported as "Standing ovations". An idea the platform won't grant yet is kept and asked for again when that player next connects.
+- **Deliver him in time → vote** (`gerald_delivered`). The server needs at least 15 seconds between start and finish.
+- **The next walker keeps your present → vote** (`present_kept`). Once per present, and only between two different signed-in players.
+- **Say the "good boy" that takes a habit to level 3 or 4 → idea** (`taught_gerald`). Once a day per habit.
 
-If the platform or the game server can't be reached, everything still plays, with house players in the cinema. Your take stays in the browser and is sent when the line comes back.
+Progress is reported as "Metres to the next gate". Anything the platform won't grant yet stays owed (up to three votes and one idea each) and is asked for again about every two minutes, even if the player has left.
+
+Without the server there is still a dog; nothing about that walk is remembered.
 
 ## How it is made
 
@@ -60,21 +73,20 @@ Plain Node 22, Canvas 2D and WebAudio. No packages, images or sound files.
 
 | File | What it does |
 |---|---|
-| `public/take.mjs` | Recording, packing and checking takes; which film is on. Shared with the server |
-| `public/kit.mjs` | The six instruments, the two rooms, applause |
-| `public/props.mjs`, `artist.mjs` | The props and how they move; the artists; the score strip |
-| `public/pen.mjs` | Drawing and timing helpers, and the bendy cast member |
-| `public/films1.mjs` to `films3.mjs`, `films.mjs` | The films and their order |
-| `public/reel.mjs` | Title cards, countdown, credits, dust and flicker |
-| `public/theatre.mjs` | The building cut open, the layouts, the audience |
-| `public/house.mjs` | House players |
-| `public/app.mjs`, `link.mjs`, `index.html` | Running order and input; connection and identity; cards |
-| `night.mjs` | The server's rules |
-| `server.mjs`, `socket.mjs`, `storage.mjs` | HTTP, WebSocket, ballot calls, and the saved books |
+| `public/habits.mjs` | Habits, items, clothes, the report. Shared with the server |
+| `public/street.mjs` | Lays out a street from a seed. The first 17 metres are always the same |
+| `public/sim.mjs` | The leash, Gerald, the people, collisions, choosing the photo. No drawing. 120 steps a second |
+| `public/dog.mjs` | Draws Gerald: hairy balls in 3D, so he can face any way |
+| `public/things.mjs`, `folk.mjs`, `scene.mjs`, `pen.mjs` | Items and furniture; people; the street, camera and particles; brush strokes |
+| `public/sound.mjs` | Noises. The tune advances with Gerald's steps |
+| `public/app.mjs`, `link.mjs`, `index.html` | Running order, input, cards; connection and identity |
+| `gerald.mjs` | The server's rules: memory, diary, who earns what |
+| `server.mjs`, `socket.mjs`, `storage.mjs` | HTTP, WebSocket, ballot calls, saving |
 
-The books are saved as `sound-effects.json` in `$STATE_DIRECTORY`, `$XDG_STATE_HOME/slop-raider`, `~/.local/state/slop-raider` or the temp directory, whichever is usable first. `SLOP_THEATRE_FILE` overrides that. `SLOP_PATIENCE` (milliseconds) changes the wait before an ovation; the tests use it.
+The memory is saved as `gerald.json` in `$STATE_DIRECTORY`, `$XDG_STATE_HOME/slop-raider`, `~/.local/state/slop-raider` or the temp directory, whichever is usable first. `SLOP_GERALD_FILE` overrides that. `SLOP_SOONEST_MS` and `SLOP_CHASE_MS` shorten the two waits for the tests.
 
 ## Checking
 
-- `node --test test/*.test.mjs` runs every film from end to end, the instruments, the rules, and the real server with the real client in a small stand-in browser (`tools/fakedom.mjs`).
-- `node tools/shots.mjs OUT [film]` draws contact sheets and `node tools/play.mjs OUT [phone|short]` plays the client; `python3 tools/paint.py OUT/*.json` turns either into PNGs. These show canvases only, not the HTML cards.
+- `node --test test/*.test.mjs` covers the street and leash, whole walks by bots, the rules, and the real server with the real client in a small stand-in browser (`tools/fakedom.mjs`).
+- `node tools/bots.mjs [walks] [asleep|hauler|sensible]` measures how hard the walk is. The sensible bot usually gets home with about 20 seconds left; the other two usually don't.
+- `node tools/stills.mjs OUT [poses|items|street]` and `node tools/play.mjs OUT [phone|short]` record pictures; `python3 tools/paint.py OUT/*.json` turns them into PNGs. These show canvases only, not the HTML cards.
