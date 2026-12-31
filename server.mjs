@@ -1,18 +1,18 @@
-// HTTP and WebSocket front door of the museum. See PLATFORM.md for the contract.
+// HTTP and WebSocket front door of the theatre. See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { Gallery, PATIENCE } from './public/gallery.mjs';
+import { LOVED, Theatre } from './night.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL = `Find a real person hiding in the picture → Vote · Stay hidden while ${PATIENCE} people search it → Idea`;
-const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 65536;
+const GOAL = `Do tonight’s sound effects, or give a stranger a standing ovation → Vote · Get ${LOVED} standing ovations → Idea`;
+const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 16384;
 
 const TYPES = { html: 'text/html', mjs: 'text/javascript', css: 'text/css' };
 const assets = new Map(), publicDir = new URL('./public/', import.meta.url);
@@ -51,33 +51,35 @@ function errand(id, job) {
   queues.set(id, run);
   return run;
 }
+const VOTES = { played: 'finished_take', stood: 'standing_ovation' };
 function report(kind, { id, current, target }) {
-  const tell = (m) => gallery.online(id)?.send({ t: 'reward', ...m });
+  const tell = (m) => theatre.online(id)?.send({ t: 'reward', ...m });
   if (kind === 'progress') {
-    errand(id, async () => { const r = await platform('game/goal-progress', { player_id: id, label: 'Searchers fooled', current, target }); if (r.progress) tell({ kind, progress: r.progress }); });
-  } else if (kind === 'found') {
-    errand(id, async () => { const r = await platform('game/grant-vote', { player_id: id, reason: 'found_person' }); tell({ kind, granted: r.granted === true, progress: r.progress }); });
-  } else if (kind === 'patient') {
-    gallery.owed[id] = true;
+    errand(id, async () => { const r = await platform('game/goal-progress', { player_id: id, label: 'Standing ovations', current, target }); if (r.progress) tell({ kind, progress: r.progress }); });
+  } else if (VOTES[kind]) {
+    errand(id, async () => { const r = await platform('game/grant-vote', { player_id: id, reason: VOTES[kind] }); tell({ kind, granted: r.granted === true, progress: r.progress }); });
+  } else if (kind === 'loved') {
+    theatre.owed[id] = true;
     changed();
     errand(id, () => payIdea(id));
   }
 }
-// Ideas have an hour's cooldown and hiders are often asleep, so an idea stays owed
-// until the desk really hands it over.
+// Ideas have an hour's cooldown and artists go home, so an idea stays owed until the
+// desk really hands it over.
 async function payIdea(id) {
-  if (!gallery.owed[id]) return;
-  const r = await platform('game/grant-proposal', { player_id: id, reason: 'stayed_hidden' });
-  if (r.granted === true) { delete gallery.owed[id]; changed(); }
-  gallery.online(id)?.send({ t: 'reward', kind: 'patient', granted: r.granted === true, progress: r.progress });
+  if (!theatre.owed[id]) return;
+  const r = await platform('game/grant-proposal', { player_id: id, reason: 'three_ovations' });
+  if (r.granted === true) { delete theatre.owed[id]; changed(); }
+  theatre.online(id)?.send({ t: 'reward', kind: 'loved', granted: r.granted === true, progress: r.progress });
 }
 
-// ---------- the gallery ----------
+// ---------- the theatre ----------
 let keep = null;
 const changed = () => keep?.changed();
 let file = storePath();
-export const gallery = load(file, (saved) => new Gallery({ saved, report, onchange: changed }));
-try { keep = keeper(file, () => gallery.pack()); } catch (err) { console.warn('Gallery will not be kept:', err.message); file = null; }
+const patience = process.env.SLOP_PATIENCE ? Number(process.env.SLOP_PATIENCE) : undefined;
+export const theatre = load(file, (saved) => new Theatre({ saved, report, onchange: changed, patience }));
+try { keep = keeper(file, () => theatre.pack()); } catch (err) { console.warn('Nothing will be kept:', err.message); file = null; }
 
 const clients = new Set();
 async function authenticate(c) {
@@ -91,8 +93,8 @@ async function authenticate(c) {
     for (const o of clients) if (o !== c && o.id === auth.player_id) o.line.close(4001);
     c.claims = { player_id: auth.player_id, token: auth.token, name: auth.name || '' };
     c.send({ t: 'auth', auth: c.claims, progress });
-    gallery.identify(c, auth.player_id, plainName(auth.name));
-    if (gallery.owed[c.id]) errand(c.id, () => payIdea(c.id));
+    theatre.identify(c, auth.player_id, plainName(auth.name));
+    if (theatre.owed[c.id]) errand(c.id, () => payIdea(c.id));
   } catch (err) {
     console.warn('Ballot desk closed, playing as a guest:', err.message);
     c.send({ t: 'guest' });
@@ -100,20 +102,20 @@ async function authenticate(c) {
   }
 }
 
-const COST = { look: 160, tap: 250, hide: 1500, museum: 500, visit: 500 };
+const COST = { take: 1500, seats: 900, look: 200 };
 function onMessage(c, m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return c.line.close(1008);
   const now = performance.now();
-  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (COST[m.t] || 300);
+  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (COST[m.t] || 400);
   if (c.bucket > now + 1500) return c.line.close(1008);
   if (m.t === 'hello') {
     if (c.greeted) return;
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
-    gallery.join(c); // the picture doesn't wait for the paperwork
+    theatre.join(c); // the film doesn't wait for the paperwork
     authenticate(c);
-  } else if (c.greeted) gallery.hear(c, m);
+  } else if (c.greeted) theatre.hear(c, m);
 }
 
 // ---------- http ----------
@@ -124,7 +126,7 @@ function json(res, status, body) {
 async function onRequest(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const path = (req.url || '/').split('?')[0];
-  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: gallery.people.size });
+  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: theatre.people.size });
   if ((req.method === 'GET' || req.method === 'HEAD') && assets.has(path)) {
     const { body, zip, type, tag } = assets.get(path);
     res.setHeader('Cache-Control', 'no-cache');
@@ -143,7 +145,7 @@ async function onRequest(req, res) {
     for await (const chunk of req) if ((raw += chunk).length > 4096) return json(res, 413, { error: 'too large' });
     try { body = JSON.parse(raw); } catch { return json(res, 400, { error: 'bad json' }); }
     if (typeof body?.player_id !== 'string' || typeof body.name !== 'string') return json(res, 400, { error: 'player_id and name needed' });
-    gallery.rename(body.player_id, plainName(body.name));
+    theatre.rename(body.player_id, plainName(body.name));
     return json(res, 200, { ok: true });
   }
   return json(res, 404, { error: 'not found' });
@@ -163,7 +165,7 @@ server.on('upgrade', (req, stream, head) => {
   const full = clients.size >= MAX_CONNECTIONS || same >= MAX_PER_IP;
   if ((req.url || '').split('?')[0] !== '/ws' || full) return stream.end(`HTTP/1.1 ${full ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
   const c = { ip, id: '', name: 'GUEST', claims: {}, send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); } };
-  const line = accept(req, stream, { most: LONGEST_MESSAGE, onmessage: (m) => onMessage(c, m), onclose: () => { clients.delete(c); gallery.leave(c); } });
+  const line = accept(req, stream, { most: LONGEST_MESSAGE, onmessage: (m) => onMessage(c, m), onclose: () => { clients.delete(c); theatre.leave(c); } });
   if (!line) return;
   c.line = line;
   clients.add(c);
@@ -174,11 +176,11 @@ setInterval(() => {
   const now = Date.now();
   for (const c of clients) if (now - c.line.heard > 45_000) c.line.end(); else c.line.ping();
 }, 15_000).unref();
-setInterval(() => { try { gallery.tick(); } catch (err) { console.error('Tick failed:', err); } }, 1000).unref();
+setInterval(() => { try { theatre.tick(); } catch (err) { console.error('Tick failed:', err); } }, 1000).unref();
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
 server.listen(port, host, () => {
-  console.log('The museum is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  console.log('The theatre is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { keep?.flush(); process.exit(0); });
   const register = (tries = 0) => platform('game/goal', { goal: GOAL }).catch((err) => {
     console.warn('Goal not registered:', err.message);

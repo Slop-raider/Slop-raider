@@ -6,7 +6,7 @@ import { recorder } from './recorder.mjs';
 export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8092/game/', keep = false, storage = {} } = {}) {
   const page = { color: [128, 128, 128], errors: [], frames: [], ids: new Map(), listeners: {} };
   class El {
-    constructor(tag) { Object.assign(this, { tagName: tag, children: [], dataset: {}, attrs: {}, listeners: {}, className: '', hidden: false, words: '', parent: null }); this.style = {}; }
+    constructor(tag) { Object.assign(this, { tagName: tag, width: 300, height: 150, children: [], dataset: {}, attrs: {}, listeners: {}, className: '', hidden: false, words: '', parent: null }); this.style = {}; }
     set id(v) { this._id = v; page.ids.set(v, this); }
     get id() { return this._id; }
     set textContent(v) { this.words = String(v); this.children = []; }
@@ -20,7 +20,7 @@ export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8
     fire(k, e = {}) { const ev = { type: k, preventDefault() {}, ...e }; for (const fn of this.listeners[k] || []) fn(ev); }
     setPointerCapture() {}
     focus() {}
-    click() { if (!this.onclick) throw Error('nothing happens on clicking ' + (this.id || this.textContent)); this.onclick({}); }
+    click() { if (!this.onclick || this.hidden) throw Error('nothing happens on clicking ' + (this.id || this.textContent)); this.onclick({}); }
     getContext() {
       if (!this.ctx) { this.ctx = recorder({ keep }); this.ctx.getImageData = () => ({ data: new Uint8ClampedArray([...page.color, 255]) }); }
       return this.ctx;
@@ -33,9 +33,23 @@ export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8
   const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
   const window = { innerWidth: width, innerHeight: height, devicePixelRatio: 1, localStorage, location: { href: url }, addEventListener: (k, fn) => (page.listeners[k] ||= []).push(fn), parent: null };
   window.parent = { SlopBallot: { syncAuth: (a) => { page.auth = a; }, syncProgress: (p) => { page.progress = p; } } };
+  // Sound that nobody hears but the tests can count.
+  page.audio = { starts: 0, voices: new Set() };
+  const dial = (value = 0) => { const d = { value }; for (const k of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime', 'cancelScheduledValues', 'cancelAndHoldAtTime']) d[k] = (...a) => { for (const v of a) if (!Number.isFinite(v)) throw Error(k + ' got ' + v); if (k.startsWith('exp') && a[0] <= 0) throw Error('exponential ramp to ' + a[0]); return d; }; return d; };
+  class AudioContext {
+    constructor() { this.state = 'suspended'; this.sampleRate = 8000; this.t0 = performance.now(); this.destination = {}; }
+    get currentTime() { return (performance.now() - this.t0) / 1000; }
+    resume() { this.state = 'running'; return Promise.resolve(); }
+    suspend() { this.state = 'suspended'; return Promise.resolve(); }
+    node(more = {}) { const n = { gain: dial(1), frequency: dial(440), Q: dial(1), playbackRate: dial(1), threshold: dial(), ratio: dial(), attack: dial(), release: dial(), connect: (o) => { if (!o) throw Error('connected to nothing'); return o; }, disconnect() {}, start(w = 0) { if (!(w >= 0)) throw Error('start at ' + w); if ('buffer' in n && !n.buffer) throw Error('started without a buffer'); page.audio.starts++; if (n.loop || n.osc) page.audio.voices.add(n); }, stop() { page.audio.voices.delete(n); }, ...more }; return n; }
+    createBuffer(ch, n) { const d = Array.from({ length: ch }, () => new Float32Array(n)); return { getChannelData: (i) => d[i] }; }
+  }
+  for (const k of ['Gain', 'BiquadFilter', 'DynamicsCompressor', 'Convolver']) AudioContext.prototype['create' + k] = function () { return this.node(); };
+  AudioContext.prototype.createBufferSource = function () { return this.node({ buffer: null }); };
+  AudioContext.prototype.createOscillator = function () { return this.node({ osc: true }); };
   Object.assign(globalThis, {
-    window, localStorage,
-    document: { getElementById: (id) => { const el = page.ids.get(id); if (!el) throw Error('no #' + id + ' in index.html'); return el; }, createElement: (t) => new El(t), body, hidden: false },
+    window, localStorage, AudioContext,
+    document: { addEventListener() {}, getElementById: (id) => { const el = page.ids.get(id); if (!el) throw Error('no #' + id + ' in index.html'); return el; }, createElement: (t) => new El(t), body, hidden: false },
     requestAnimationFrame: (fn) => { page.frames.push(fn); return page.frames.length; },
   });
   return Object.assign(page, {

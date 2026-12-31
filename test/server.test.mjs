@@ -9,12 +9,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openPage } from '../tools/fakedom.mjs';
+import { FILMS } from '../public/films.mjs';
+import { houseTake } from '../public/house.mjs';
+import { dayOf, filmOf, unpack } from '../public/take.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url)), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(check, what = String(check), ms = 9000) { const end = Date.now() + ms; let v; while (!(v = await check())) { if (Date.now() > end) throw Error('waited in vain for ' + what); await sleep(15); } return v; }
 
-test('museum, ballot desk and browser together', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'hidden-')), calls = [], desk = { up: true, ideas: false };
+test('theatre, ballot desk and browser together', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'foley-')), calls = [], desk = { up: true, ideas: false };
   const platform = http.createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
@@ -29,10 +32,10 @@ test('museum, ballot desk and browser together', async (t) => {
   await until(() => platform.address());
   await writeFile(join(dir, 'token'), ' secret \n');
   const free = await new Promise((done) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); }); });
-  const store = join(dir, 'state', 'gallery.json'), base = `http://127.0.0.1:${free}`;
+  const store = join(dir, 'state', 'theatre.json'), base = `http://127.0.0.1:${free}`;
   let child, log = '';
   const start = async () => {
-    child = spawn('./run.sh', { cwd: root, env: { ...process.env, HOST: '127.0.0.1', PORT: String(free), SLOP_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`, SLOP_INTERNAL_TOKEN_FILE: join(dir, 'token'), SLOP_GALLERY_FILE: store } });
+    child = spawn('./run.sh', { cwd: root, env: { ...process.env, HOST: '127.0.0.1', PORT: String(free), SLOP_PLATFORM_URL: `http://127.0.0.1:${platform.address().port}`, SLOP_INTERNAL_TOKEN_FILE: join(dir, 'token'), SLOP_THEATRE_FILE: store, SLOP_PATIENCE: '0' } });
     for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; });
     await until(() => fetch(base + '/health').then((r) => r.ok, () => false), 'the server');
   };
@@ -64,71 +67,90 @@ test('museum, ballot desk and browser together', async (t) => {
     ws.onclose = (e) => { c.closed = e.code; };
     await until(() => ws.readyState === 1, 'a socket');
     c.send({ t: 'hello', auth: { player_id: id, token: 'x', name: id } });
-    await until(() => c.last('auth') && c.got.filter((m) => m.t === 'you').length > 1, id + ' to be known');
+    await until(() => c.last('auth') && c.got.filter((m) => m.t === 'night').length > 1, id + ' to be known');
     return c;
   }
+  const today = dayOf(Date.now()), film = FILMS[filmOf(today)], data = houseTake(film, 1).data;
   const url = base + '/game/', page = openPage({ url, storage: { slopraider_auth_v1: JSON.stringify({ player_id: 'pip', token: 'x', name: 'Pip' }) } });
   const { probe } = await import('../public/app.mjs');
+  const mid = (i) => { const k = probe.place.cells[i]; return [k.x + k.w / 2, k.y + k.h / 2]; };
+  const reach = (name) => page.until(() => probe.running?.name === name, 6000, name);
+  const over = async (name) => { await reach(name); await page.pump(2, 10); probe.hurry(probe.running.len - probe.running.t); await page.pump(2, 5); };
+  const votes = (reason) => calls.filter((c) => c.path === 'game/grant-vote' && c.body.reason === reason).map((c) => c.body.player_id);
 
-  await t.test('a browser player hides', async () => {
-    await page.until(() => page.auth?.player_id === 'pip' && probe.world.hiders.size === 5 && page.button('Hide me in it'), 9000, 'the opening card');
-    assert.match(page.el('sheet').textContent, /5 museum bots/);
+  await t.test('a browser player gets one take', async () => {
+    await page.until(() => page.auth?.player_id === 'pip' && page.button('Sit down, quick'), 9000, 'the stage door');
     assert.equal(JSON.parse(page.store.get('slopraider_auth_v1')).token, 'tok-pip');
-    page.button('Hide me in it').click();
-    await page.pump(5);
-    assert.equal(probe.mode, 'place');
-    probe.draft.x = 2500; probe.draft.y = 2900;
-    page.el('poses').children[1].click();
-    const was = page.el('as').textContent;
-    page.el('as').click();
-    assert.notEqual(page.el('as').textContent, was);
-    page.button('Paint me').click();
-    await page.pump(50, 16);
-    page.color = [239, 232, 216];
-    page.tap(550, 70); // off the body: picks up a colour
-    page.el('kit').children[1].click(); // dunk
-    page.drag([[540, 330], [560, 340], [590, 345], [600, 350]]); // on the body: paints
-    page.el('kit').children[4].click(); // wool
-    page.tap(550, 340);
-    assert.deepEqual(probe.draft.paint.map((o) => o.k), ['fill', 'line', 'wool']);
-    assert.equal(probe.draft.paint[0].c, '#efe8d8');
-    page.button('Undo').click();
-    assert.equal(probe.draft.paint.length, 2);
-    page.button('Freeze').click();
-    await page.until(() => probe.me.mine.length === 1 && page.button('Now find the others'), 5000, 'being hidden');
-    page.button('Now find the others').click();
-    await page.pump(5);
-    assert.equal(probe.mode, 'seek');
-    await until(() => calls.some((c) => c.path === 'game/goal-progress' && c.body.player_id === 'pip' && c.body.target === 10), 'progress');
-  });
-
-  await t.test('a browser player pokes a sheep and then a person', async () => {
-    const zed = await connect('zed');
-    zed.send({ t: 'hide', x: 2300, y: 2700, pose: 'stand', flip: false, paint: [{ k: 'fill', c: '#334455' }], as: 'a cow' });
-    await page.until(() => [...probe.world.hiders.values()].some((h) => h.x === 2300), 5000, 'zed to appear');
-    await page.pump(60, 16);
-    Object.assign(probe.cam, { x: 2300, y: 2650, z: 1 });
-    await page.pump(2);
-    page.tap(550 + 330, 360 - 200);
-    await page.until(() => probe.me.taps.left === 4, 4000, 'a tap to be spent');
-    page.tap(550, 360 + 50);
-    await page.until(() => ![...probe.world.hiders.values()].some((h) => h.x === 2300), 4000, 'zed to be found');
-    await page.until(() => page.button('Keep looking'), 7000, 'the card');
-    assert.match(page.el('sheet').textContent, /ZED hid as a cow for \d+ second/);
-    await until(() => calls.some((c) => c.path === 'game/grant-vote' && c.body.player_id === 'pip' && c.token === 'secret'), 'the vote');
+    page.button('Sit down, quick').click();
+    await reach('credits');
+    assert.equal(page.el('card').hidden, true);
+    page.tap(...mid(1)); // the desk is live from the start
+    assert.ok(probe.desk.motion.p[1].lit > 0);
+    await over('credits');
+    page.finger('down', ...mid(5)); // still holding the whistle when the film starts
+    await over('leader');
+    await reach('take');
+    page.finger('up', ...mid(5));
+    await page.pump(10, 16);
+    page.tap(...mid(0)); await page.pump(3, 20);
+    const [x, y] = mid(2); page.drag([[x, y], [x + 60, y]]); await page.pump(2, 20);
+    const sponge = mid(3); page.finger('down', ...sponge); await page.pump(12, 40); page.finger('up', ...sponge);
+    page.listeners.keydown[0]({ key: '2' }); await page.pump(3, 30); page.listeners.keyup[0]({ key: '2' });
+    page.finger('down', ...mid(5)); // and never lets go of it
+    const before = page.audio.starts;
+    probe.hurry(20); await page.pump(2, 10);
+    await over('take');
+    const events = unpack(probe.mine.data);
+    assert.deepEqual(events.filter((e) => e.k === 0).map((e) => e.p), [0, 2, 3, 1, 5]);
+    assert.deepEqual([events.at(-1).t, events.at(-1).p, events.at(-1).k], [30000, 5, 2]);
+    assert.ok(events.find((e) => e.p === 3 && e.k === 2).t - events.find((e) => e.p === 3).t > 400, 'a slow squeeze stays slow');
+    await until(() => votes('finished_take').includes('pip'), 'the vote');
     await page.until(() => page.progress?.votes === 1, 4000, 'progress reaching the outer page');
-    assert.equal(zed.last('caught').letter.by, 'PIP');
-    page.button('Museum').click();
-    await page.until(() => !page.el('museum').hidden && page.el('frames').textContent.includes('ZED'), 4000, 'the museum');
-    await page.pump(8, 5);
-    page.button('Back').click();
+    await over('lights');
+    await reach('screening');
+    probe.hurry(5); await page.pump(4, 16);
+    assert.ok(page.audio.starts > before + 5, 'you are played back');
+    page.tap(...mid(0)); assert.equal(probe.running.name, 'screening', 'nothing on the desk works from upstairs');
+    await over('screening'); await over('bow');
+    await page.until(() => page.button('Go to the cinema'), 4000, 'the card');
+    assert.match(page.el('sheet').textContent, /That was you/);
+    await until(() => calls.some((c) => c.path === 'game/goal-progress' && c.body.player_id === 'pip' && c.body.target === 3), 'progress');
   });
 
-  await t.test('ten searchers earn an idea, which stays owed until granted', async () => {
-    for (let i = 0; i < 10; i++) (await connect('s' + i)).send({ t: 'tap', x: 40, y: 40 });
+  await t.test('and hears a stranger, and stands up', async () => {
+    const zed = await connect('zed');
+    zed.send({ t: 'take', day: today, data, look: 12 });
+    await until(() => zed.last('kept')?.ok, 'zed to be kept');
+    page.button('Go to the cinema').click();
+    for (let i = 0; i < 3; i++) { await over('name'); await over('screening'); }
+    await page.until(() => page.button('ZED'), 4000, 'the choice');
+    assert.match(page.el('sheet').textContent, /standing ovation\?ZED.*House player.*House player/);
+    page.button('ZED').click();
+    await reach('ovation');
+    await until(() => zed.last('ovation'), 'zed to hear it');
+    assert.equal(zed.last('ovation').name, 'PIP');
+    await until(() => votes('standing_ovation').includes('pip'), 'the second vote');
+    await over('ovation');
+    page.button('Go home').click();
+    await page.pump(3, 10);
+    assert.match(page.el('sheet').textContent, /playing upstairs/);
+    page.button('Play another film').click(); await page.pump(2, 5);
+    page.button('Tonight again').click(); await over('leader'); await over('take');
+    await page.until(() => page.button('Try again'), 4000, 'a word about the silence');
+    page.button('Leave').click();
+    assert.equal(votes('finished_take').filter((n) => n === 'pip').length, 1);
+  });
+
+  await t.test('three ovations earn an idea, which stays owed until granted', async () => {
+    for (const n of ['s1', 's2', 's3']) {
+      const c = await connect(n);
+      let k;
+      while (!(k = c.last('seats')?.takes.find((x) => x.name === 'PIP'))) { const had = c.got.length; c.send({ t: 'seats' }); await until(() => c.got.length > had && c.last('seats'), 'seats'); assert.ok(c.got.length < 30); }
+      c.send({ t: 'ovation', id: k.id });
+    }
     await until(() => calls.some((c) => c.path === 'game/grant-proposal' && c.body.player_id === 'pip'), 'the idea');
-    assert.equal(calls.filter((c) => c.path === 'game/grant-vote').length, 1);
-    await until(async () => (await readFile(store, 'utf8').catch(() => '')).includes('"pip"'), 'the gallery to be saved');
+    await page.until(() => /Three people stood up/.test(page.el('sheet').textContent), 4000, 'the news at the stage door');
+    await until(async () => (await readFile(store, 'utf8').catch(() => '')).includes('"owed":{"pip":true}'), 'the books to be saved');
   });
 
   await t.test('rename needs the token; the newest tab wins; rubbish is refused', async () => {
@@ -147,46 +169,16 @@ test('museum, ballot desk and browser together', async (t) => {
     await new Promise((r) => raw.once('close', r));
   });
 
-  await t.test('still hidden after a restart; found while away; the replay tells', async () => {
-    probe.link.taken = true; probe.link.ws.close(); // pip closes the game
-    await until(async () => (await (await fetch(base + '/health')).json()).online_players === socks.filter((s) => !s.closed).length, 'pip to go');
-    await stop();
-    desk.ideas = true;
-    await start();
-    const eve = await connect('eve'), pip = eve.last('world').hiders.find((h) => !h.bot && h.x === 2500);
-    assert.ok(pip, 'pip is still in the picture');
-    eve.send({ t: 'look', x: 2600, y: 2900, w: 1000, h: 700 });
-    await sleep(1100);
-    eve.send({ t: 'look', x: 500, y: 500, w: 1000, h: 700 });
-    eve.send({ t: 'tap', x: 2400, y: 2900 });
-    eve.send({ t: 'tap', x: 2500, y: 2900 });
-    await until(() => eve.last('found'), 'pip to be found');
-    assert.equal(eve.last('found').name, 'POP');
-    const ideas = calls.filter((c) => c.path === 'game/grant-proposal').length;
-    probe.me.heard = false; probe.link.takeBack();
-    await page.until(() => probe.me.letter, 6000, 'the news');
-    assert.ok(!page.button('Watch it happen'), 'one card at a time');
-    page.button('Keep looking').click();
-    await page.until(() => page.button('Watch it happen'), 4000, 'the letter');
-    await until(() => calls.filter((c) => c.path === 'game/grant-proposal').length > ideas, 'the owed idea to be asked for again');
-    assert.deepEqual(probe.me.letter.news.filter((e) => e.n === 'EVE').map((e) => e.k), ['pass', 'near', 'found']);
-    page.button('Watch it happen').click();
-    await page.pump(30, 10);
-    assert.equal(probe.mode, 'replay');
-    page.button('Skip').click();
-    assert.match(page.el('sheet').textContent, /EVE found you/);
-    await page.pump(3);
+  await t.test('the show survives a restart and a closed ballot desk', async () => {
+    await stop(); desk.up = false; await start();
+    await page.until(() => probe.link.live, 9000, 'the browser to come back');
+    const g = await (async () => { const ws = new WebSocket(base.replace('http', 'ws') + '/ws'), got = []; ws.onmessage = (e) => got.push(JSON.parse(e.data)); await until(() => ws.readyState === 1); ws.send(JSON.stringify({ t: 'hello', auth: {} })); await until(() => got.some((m) => m.t === 'guest'), 'guest'); ws.send(JSON.stringify({ t: 'take', day: today, data, look: 1 })); await until(() => got.some((m) => m.t === 'kept')); ws.close(); return got; })();
+    assert.equal(g.find((m) => m.t === 'night').takes, 2);
+    assert.equal(g.find((m) => m.t === 'kept').ok, false);
+    await stop(); desk.up = true; desk.ideas = true; calls.length = 0; await start();
+    await until(async () => { await page.pump(1, 5); return calls.some((c) => c.path === 'game/grant-proposal' && c.body.player_id === 'pip'); }, 'the idea that was owed');
+    await until(async () => (await readFile(store, 'utf8')).includes('"owed":{}'), 'the debt to be settled');
+    assert.doesNotMatch(log, /Tick failed|Message failed|Unhandled/);
+    assert.equal((await fetch(base + '/health')).status, 200);
   });
-
-  await t.test('with the desk closed you can still play as a guest', async () => {
-    desk.up = false;
-    const ws = new WebSocket(base.replace('http', 'ws') + '/ws'), got = [];
-    socks.push(ws);
-    ws.onmessage = (e) => got.push(JSON.parse(e.data));
-    await until(() => ws.readyState === 1);
-    ws.send(JSON.stringify({ t: 'hello', auth: 'nonsense' }));
-    await until(() => got.some((m) => m.t === 'guest') && got.some((m) => m.t === 'world'), 'guest play');
-  });
-  probe.link.taken = true;
-  assert.doesNotMatch(log, /failed:|Unhandled|TypeError|ReferenceError/i, log);
 });

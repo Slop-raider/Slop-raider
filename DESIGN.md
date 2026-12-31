@@ -1,64 +1,80 @@
-# Hidden in the Picture
+# The Sound Effects Guy
 
-One enormous, busy painting that everybody shares. You are a small, blank, white creature. You paint yourself until you disappear into it, and then you go looking for everyone else who did the same.
+You work in a tiny sound studio underneath a silent cinema. A 30-second film is showing upstairs and you make all its noises, live, with six things on your desk. You get one take. Then the lights go down and you watch the film again with everything you did.
 
-## Hiding
+## A visit
 
-- **Place.** Drag yourself anywhere, pick one of five poses (stand, curl up, stretch, hang, lie flat; tap a pose again to flip it), and tap "I am *a sheep*" to choose what you claim to be from the things around you.
-- **Paint, 60 seconds.** Touch the picture to pick up a colour; touch yourself to paint. There is a brush in three sizes, a dunk that covers all of you, and stamps: stripes, bricks, wool, half a teapot, leaf, dots. The stamps use the same drawing code as the scenery, so they match it. Undo steps back; holding Peek shows what is behind you.
-- **Freeze.** You stay there after you close the game, and through server restarts. One hiding place per person per painting. You can come out and hide again.
-- Someone who is looking at the spot when you freeze is only told about you once they look away (or after a minute), so nobody sees you pop into place.
+1. **Stage door.** One card, one button.
+2. **Opening credits** (11 s, once a day, can be skipped). Tonight's title, then last night's best loved artist at their desk, playing the liveliest 8.6 seconds of their soundtrack and taking a bow. If nobody has played in the last six days, the studio cat does it.
+3. **Countdown** (6 s). The props already work, here and during the credits, so this is when you find out what they do.
+4. **The take** (30 s). A red lamp and a shrinking line show it is being recorded. Nothing says which noise goes where. A take with no sound at all doesn't count and can be done again.
+5. **Playback.** The view moves up into the cinema and your take is played back. The props light up and move as you used them.
+6. **The cinema.** Three strangers' takes of the same film, back to back, then you give one a standing ovation: the audience gets up, roses are thrown, the artist bows. Each film can be skipped after 10 seconds.
 
-## Looking
+Once tonight's take is done, the stage door offers the cinema, your own take, and "Play another film": tonight's film and those of up to six earlier days, as often as you like. Those takes are never sent anywhere.
 
-- Drag, pinch, scroll or use the arrow keys. Tapping while far out zooms in instead of spending a tap.
-- **Five taps a round**, then 25 seconds of rest. The server counts them, so reloading doesn't refill them.
-- Find somebody and they laugh, shake off their paint and run away: "PIP hid as a baguette for 3 days." Everybody in the picture sees it.
-- Tap something with a face and it gives you a half-lidded, disappointed stare. Other things are simply named.
-- **The giveaway:** eyes are closed and nearly invisible, but they open for about half a second now and then. Every 32 seconds or so at first, every 6 after eight days. After three days hiders also get the giggles. Blinks are worked out from the clock, so everyone sees the same one.
+## The props
 
-## While you were away
+| Prop | What it does |
+|---|---|
+| Coconut | Tap: clop. Hold and lift: clip-clop. Rub: scrape. Pitch goes left to right |
+| Pig | Press: squeak. Let go: wheeze. Higher up is higher |
+| Cutlery | Touch: clink. Drag: crash, louder and denser with speed, then it settles |
+| Sponge | Quick press: splat and drips. Hold, then let go: a kiss, bigger the longer you squeeze. Drag: squelch |
+| Thunder | Tap: bong, higher towards the top. Shake: a storm |
+| Whistle | Hold to blow, slide up and down for pitch |
 
-The server notes who had you in view, who tapped within a few centimetres and who found you. If you are online you are told live ("ANN is staring right at you. Don't breathe."). If not, a replay plays when you return: magnifying glasses sliding past, fingers poking beside you while your eyes follow them, and the one that got you.
+Several fingers work at once. Keys 1 to 6 also play the props; cutlery and thunder shake themselves while the key is held, and the whistle rises.
 
-## Paintings and the museum
+## The films
 
-- Five themes take turns: market, harbour, messy kitchen, night trains, jungle. A fresh one, with a new layout, hangs every seven days.
-- Last week's painting stays up one more week. It can be searched but not hidden in, so the longest possible stay is 14 days. Whoever is still in it when it comes down is recorded as never found.
-- The museum shows the 18 longest hiders in golden frames, exactly as they were painted, with the piece of painting they hid in.
+Seven, one a day (UTC), in this order from 31 December 2026, then round again: *The Thirsty Stranger*, *Down She Goes*, *An Affair of Honour*, *Meet the Parents*, *The Moon Has Had Enough*, *The Quiet Burglar*, *It's Alive, Unfortunately*. Each is code: a list of shots drawn from the time alone, in shades of one tint.
 
-## Bots
+## What a take is
 
-When fewer than six people are hiding in the current painting, up to five museum bots join. They wear a paper BOT tag, paint themselves hastily, blink often and are counted separately on screen. Finding one never earns a vote.
+A take is the list of touches (prop; down, move or up; time; position), not audio. Live playing goes through the same recorder and the same instruments as playback, so both make the same noises. Chance in the instruments is worked out from the event itself, so it repeats too. Playback only adds the cinema's echo. A take is at most about 7 KB of text.
+
+Artists' faces are drawn from one number, which "Different face" changes.
+
+## Ovations and tomorrow's credits
+
+- The server keeps the first take per player per night. One that finishes up to 15 minutes after midnight still counts for the night it was played.
+- Seats go to takes you haven't heard, tonight's first and the least shown first. If there are none, an earlier night's film is shown. Never your own.
+- You can give one ovation per visit, to somebody in that visit, at least 30 seconds after sitting down, and only one ever per take.
+- The take with the most ovations from its own night plays over the next day's credits. Later applause reaches the artist but doesn't change who won. Takes are kept for the last six days, at most 400 a night.
+- Artists hear about ovations at once, or on their next visit.
+
+**House players** (the cat, the intern, Auntie Oink, Mr Drip, the Colonel) fill empty seats. They are labelled, they play from each film's cue list, and applauding one earns nothing.
 
 ## Votes and ideas
 
-- **Find a real person → vote** (`grant-vote`, reason `found_person`).
-- **Stay hidden while ten different people search the picture → idea** (`grant-proposal`, reason `stayed_hidden`). Somebody has searched once they spend a tap in your painting. Only players known to the platform count. Progress is reported as "Searchers fooled".
-- An idea the platform won't grant yet, because of its cooldown, is kept and asked for again the next time that player connects.
-- If the platform is unreachable you play as a guest and the server keeps retrying. If the game server is unreachable the browser runs a private practice picture; what you painted there is sent in when the server returns, if the same painting is still up.
+- **Finish tonight's take → vote** (`finished_take`).
+- **Give a stranger a standing ovation → vote** (`standing_ovation`).
+- **Get three standing ovations for one take → idea** (`three_ovations`). Progress is reported as "Standing ovations". An idea the platform won't grant yet is kept and asked for again when that player next connects.
+
+If the platform or the game server can't be reached, everything still plays, with house players in the cinema. Your take stays in the browser and is sent when the line comes back.
 
 ## How it is made
 
-Plain Node 22 and Canvas 2D, no packages and no image files.
+Plain Node 22, Canvas 2D and WebAudio. No packages, images or sound files.
 
 | File | What it does |
 |---|---|
-| `public/brush.mjs` | Wobbly shapes, brush dabs, and the patterns shared by scenery and body paint |
-| `public/props.mjs`, `props2.mjs` | Over 100 kinds of things and how each is painted |
-| `public/scenes.mjs` | The five layouts. A theme and a seed always give the same list of things, on server and client |
-| `public/easel.mjs` | Draws any rectangle of a painting; caches 512 px tiles at five zoom levels |
-| `public/body.mjs` | Poses, hit testing, checking and drawing paint, eyes, blink timing |
-| `public/gallery.mjs` | All the rules. The server runs one; the browser runs its own for practice |
-| `public/actors.mjs`, `replay.mjs`, `sound.mjs` | Runners, stares, labels; the replay; synthesised sound |
-| `public/link.mjs`, `app.mjs`, `index.html` | Connection and shared identity; camera, brush and buttons |
-| `server.mjs`, `socket.mjs`, `storage.mjs` | HTTP, WebSocket, ballot calls, and the saved gallery |
+| `public/take.mjs` | Recording, packing and checking takes; which film is on. Shared with the server |
+| `public/kit.mjs` | The six instruments, the two rooms, applause |
+| `public/props.mjs`, `artist.mjs` | The props and how they move; the artists; the score strip |
+| `public/pen.mjs` | Drawing and timing helpers, and the bendy cast member |
+| `public/films1.mjs` to `films3.mjs`, `films.mjs` | The films and their order |
+| `public/reel.mjs` | Title cards, countdown, credits, dust and flicker |
+| `public/theatre.mjs` | The building cut open, the layouts, the audience |
+| `public/house.mjs` | House players |
+| `public/app.mjs`, `link.mjs`, `index.html` | Running order and input; connection and identity; cards |
+| `night.mjs` | The server's rules |
+| `server.mjs`, `socket.mjs`, `storage.mjs` | HTTP, WebSocket, ballot calls, and the saved books |
 
-Paint travels and is stored as a short list of strokes and stamps (at most 220), not as an image. Browsers get a hider's position and paint, because they have to draw them, but not the name or what they claim to be until they are found.
-
-The gallery is saved as `hidden-in-the-picture.json` in `$STATE_DIRECTORY`, `$XDG_STATE_HOME/slop-raider`, `~/.local/state/slop-raider` or the temp directory, whichever is usable first. `SLOP_GALLERY_FILE` overrides that.
+The books are saved as `sound-effects.json` in `$STATE_DIRECTORY`, `$XDG_STATE_HOME/slop-raider`, `~/.local/state/slop-raider` or the temp directory, whichever is usable first. `SLOP_THEATRE_FILE` overrides that. `SLOP_PATIENCE` (milliseconds) changes the wait before an ovation; the tests use it.
 
 ## Checking
 
-- `node --test test/*.test.mjs` covers the paintings, the rules, and the real server with the real client running in a small stand-in browser (`tools/fakedom.mjs`).
-- `node tools/shots.mjs OUT` draws the paintings and `node tools/play.mjs OUT [phone] [replay]` plays the client; `python3 tools/paint.py OUT/*.json` turns either into PNGs. These show the canvas only, not the HTML buttons on top of it.
+- `node --test test/*.test.mjs` runs every film from end to end, the instruments, the rules, and the real server with the real client in a small stand-in browser (`tools/fakedom.mjs`).
+- `node tools/shots.mjs OUT [film]` draws contact sheets and `node tools/play.mjs OUT [phone|short]` plays the client; `python3 tools/paint.py OUT/*.json` turns either into PNGs. These show canvases only, not the HTML cards.
