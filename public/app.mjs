@@ -1,745 +1,453 @@
-// Main client loop for the Museum of Lost Things:
-// connects to the server (with graceful offline fallback), drives the night round,
-// handles case plaques, offerings, "me too" wings, "Found it!" bells, and Dawn studio.
-import {
-  BARNABY_EXHIBITS,
-  FOUND_LABEL,
-  KIND_BY_ID,
-  ROOMS,
-  ROOM_BY_ID,
-  WING_THRESHOLD,
-  formatLabel,
-} from './catalog.mjs';
-import { Link } from './link.mjs';
-import { Sound } from './audio.mjs';
-import { drawExhibitPortrait } from './art.mjs';
-import { MuseumWorld } from './world.mjs';
-import { barnabyBanner, openExhibitStudio, renderBackRoom } from './studio.mjs';
+import {daily,N,HZ,LIMIT,FINISH,runner,advance,clamp,bend,record,bound,shift,spread,step,valid,wet,elevation,replay} from './walk.mjs';
+import {g,local,back,pen,ink,cream,coral,line,rect,dot,oval,box,words,meadow,sky,track,roadside,critter,toe,hint,butterfly,tau} from './art.mjs';
+import {layout,top,deck,editBar,begin,find,hits,hit,btn,panel,icon,action} from './ui.mjs';
+import {Link} from './link.mjs';
 
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-const card = document.getElementById('card');
-const sheet = document.getElementById('sheet');
-const toasts = document.getElementById('toasts');
-const soundBtn = document.getElementById('sound');
-const backroomBtn = document.getElementById('backroom-btn');
-const mycaseBtn = document.getElementById('mycase-btn');
-const roombar = document.getElementById('roombar');
-
-const sound = new Sound();
-const state = {
-  auth: null,
-  guest: false,
-  rooms: defaultBarnabyRooms(),
-  wings: defaultBarnabyWings(),
-  backRoom: [],
-  mine: [],
-  news: null,
-  online: 1,
-  openCaseId: null,
-  studio: null,
-  bellNotice: null,
-};
-
-function defaultBarnabyRooms() {
-  const byRoom = { small: [], flew: [], brother: [], unmissed: [] };
-  const wings = defaultBarnabyWings();
-  for (const b of BARNABY_EXHIBITS) {
-    byRoom[b.room].push({
-      ...b,
-      label: formatLabel(b.tiles),
-      isMine: false,
-      status: 'approved',
-      approvals: 2,
-      approvalsNeeded: 2,
-      offerings: b.initialOfferings ? { ...b.initialOfferings } : { candle: 0, flower: 0, biscuit: 0 },
-      myOffering: '',
-      meToo: 0,
-      myMeToo: false,
-      found: false,
-    });
+const $=id=>document.getElementById(id);
+const canvas=$('c'),ctx=canvas.getContext('2d');
+const read=k=>{try{return JSON.parse(localStorage.getItem('wiggle-'+k));}catch{return null;}};
+const save=(k,v)=>{try{localStorage.setItem('wiggle-'+k,JSON.stringify(v));}catch{}};
+let l,dpr,background,hot,pressed,pointer,drag,scrubbing=false;
+let view='teach',modal=null,muted=!!read('mute'),notice='',until=0;
+let course,paths,face,selected,phase,playing,history,best,field={},audio;
+let signedIn=false;
+let now=0,previous=0,mouse=[0,0],focus='',race=[],result,clock=0,particles=[],lastSync=0;
+const clockText=tick=>(tick/HZ).toFixed(2)+' s';
+const rankText=n=>n+(['th','st','nd','rd'][n]||'th');
+const taught=()=>paths.some(Boolean);
+function notify(text,time=2.6){
+  notice=text; until=now+time;
+  $('status').textContent=text;
+}
+function persist(){save('pad',{date:course.date,paths,face,best});}
+function setup(date){
+  cancel();
+  course=daily(date);
+  const a=read('pad'),same=a?.date===course.date && valid(course,a.paths);
+  paths=same?a.paths:course.legs.map(()=>null);
+  face=same&&a.face===-1?-1:1;
+  best=same&&a.best&&valid(course,a.best.paths)?a.best:null;
+  selected=-1; phase=0; playing=taught();history=[];
+  field={}; modal=drag=pointer=null; view='teach';race=[];
+}
+setup();
+const link=new Link(m=>{
+  if(m.t==='auth')signedIn=true;
+  if(['guest','lost','taken'].includes(m.t))signedIn=false;
+  if(m.t==='field'){
+    if(course.date!==m.date){setup(m.date);notify('A new daily course is ready!');}
+    field=m;
+    if(m.best && (!best||m.best.tick<=best.tick)){best=m.best;persist();}
   }
-  for (const r of ROOMS) {
-    byRoom[r.id].sort((a, b) => {
-      const aw = (wings[a.kind] || 0) >= WING_THRESHOLD ? 1 : 0;
-      const bw = (wings[b.kind] || 0) >= WING_THRESHOLD ? 1 : 0;
-      if (aw !== bw) return bw - aw;
-      return a.caseNum - b.caseNum;
-    });
-  }
-  return byRoom;
-}
-
-function defaultBarnabyWings() {
-  const counts = {};
-  for (const b of BARNABY_EXHIBITS) counts[b.kind] = (counts[b.kind] || 0) + 1;
-  return counts;
-}
-
-function el(tag, props = {}, ...kids) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === 'className') node.className = v;
-    else if (k === 'text') node.textContent = v;
-    else if (k === 'onclick') node.onclick = v;
-    else if (k === 'disabled') node.disabled = Boolean(v);
-    else node.setAttribute(k, String(v));
-  }
-  node.append(...kids.filter((x) => x !== null && x !== undefined && x !== false));
-  return node;
-}
-
-function toast(text, cls = '') {
-  const div = el('div', { className: 'toast' + (cls ? ' ' + cls : ''), text });
-  toasts.append(div);
-  setTimeout(() => div.remove(), 4200);
-}
-
-function showCard() {
-  card.hidden = false;
-}
-
-function hideCard() {
-  card.hidden = true;
-  state.openCaseId = null;
-  state.studio = null;
-}
-
-function updateTopButtons() {
-  const inPlay = world.mode === 'patrol' || world.mode === 'browse';
-  roombar.hidden = !inPlay;
-  backroomBtn.hidden = !inPlay || state.backRoom.length === 0;
-  backroomBtn.textContent = `Back room (${state.backRoom.length})`;
-  mycaseBtn.hidden = !inPlay || state.mine.length === 0;
-
-  // Rebuild room switcher bar
-  roombar.replaceChildren(
-    ...ROOMS.map((r) =>
-      el('button', {
-        className: world.currentRoom === r.id ? 'active' : '',
-        text: `${r.num}. ${r.short}`,
-        onclick: () => {
-          sound.unlock();
-          world.enterRoom(r.id);
-        },
-      }),
-    ),
-  );
-}
-
-const world = new MuseumWorld({
-  sound,
-  onInteractCase: (ex) => openCasePlaque(ex.id),
-  onCatchRunaway: (ex) => {
-    toast(`Caught ${ex.title.toLowerCase()}! Read the empty cases’ labels to find its home.`, 'gold');
-  },
-  onRoomChange: () => updateTopButtons(),
+  if(m.t==='taken')notify('Another tab is saving your runs.');
+  if(m.t==='reward'&&m.granted)notify(m.kind==='vote'?'+1 vote for reaching 10 m!':'+1 idea for finishing!');
 });
-world.setMuseumData(state.rooms, state.wings);
-
-// ---------- Server Link ----------
-const link = new Link((m) => {
-  if (m.t === 'auth') {
-    state.auth = m.auth;
-    state.guest = false;
-  } else if (m.t === 'guest') {
-    state.guest = true;
-  } else if (m.t === 'museum') {
-    state.rooms = m.rooms || state.rooms;
-    state.wings = m.wings || state.wings;
-    state.backRoom = m.backRoom || [];
-    state.mine = m.mine || [];
-    state.online = m.online || 1;
-    if (m.news) state.news = m.news;
-    world.setMuseumData(state.rooms, state.wings);
-    updateTopButtons();
-    if (world.mode === 'lobby') showLobby();
-  } else if (m.t === 'gallery_refresh') {
-    if (m.rooms) state.rooms = m.rooms;
-    if (m.wings) state.wings = m.wings;
-    if (m.backRoom) state.backRoom = m.backRoom;
-    if (m.mine) state.mine = m.mine;
-    world.setMuseumData(state.rooms, state.wings);
-    updateTopButtons();
-  } else if (m.t === 'round') {
-    hideCard();
-    world.startRound(m.runaways || []);
-    updateTopButtons();
-    toast('Three exhibits have slipped out! Swing your torch and follow the noises.');
-  } else if (m.t === 'round_done') {
-    // Dawn transition triggered cleanly
-  } else if (m.t === 'offered' && m.ok) {
-    const ex = world.findExhibit(m.id);
-    if (ex) {
-      ex.offerings = m.offerings;
-      ex.myOffering = m.item;
-    }
-    sound.offer(m.item);
-    toast(`You left a tiny ${m.item} by Case ${ex?.caseNum || ''}.`, 'gold');
-    if (state.openCaseId === m.id) openCasePlaque(m.id);
-  } else if (m.t === 'me_too_ack' && m.ok) {
-    const ex = world.findExhibit(m.id);
-    if (ex) {
-      ex.meToo = m.meToo;
-      ex.myMeToo = true;
-    }
-    if (m.wings) {
-      state.wings = m.wings;
-      world.wings = m.wings;
-    }
-    if (ex) world.regroupRoom(ex.room);
-    sound.slide();
-    const meta = KIND_BY_ID[m.kind];
-    const count = state.wings[m.kind] || 1;
-    if (meta && count >= WING_THRESHOLD) {
-      toast(`${meta.wing} now holds ${count} lost things!`, 'gold');
-    } else {
-      toast('“Me too.” The cases slide a little closer together.');
-    }
-    if (state.openCaseId === m.id) openCasePlaque(m.id);
-  } else if (m.t === 'exhibit_update') {
-    const ex = world.findExhibit(m.id);
-    if (ex) {
-      if (m.offerings) ex.offerings = m.offerings;
-      if (typeof m.meToo === 'number') ex.meToo = m.meToo;
-    }
-    if (m.wings) {
-      state.wings = m.wings;
-      world.wings = m.wings;
-    }
-    if (ex) world.regroupRoom(ex.room);
-    if (state.openCaseId === m.id) openCasePlaque(m.id);
-  } else if (m.t === 'submitted') {
-    if (m.ok) {
-      if (m.rooms) state.rooms = m.rooms;
-      if (m.wings) state.wings = m.wings;
-      if (m.exhibit) state.mine = [...state.mine.filter((x) => x.id !== m.exhibit.id), m.exhibit];
-      world.setMuseumData(state.rooms, state.wings);
-      world.enterRoom(m.exhibit.room);
-      world.mode = 'browse';
-      updateTopButtons();
-      showSubmittedCard(m.exhibit);
-    } else {
-      toast(m.reason === 'limit' ? 'You already have three exhibits on display.' : 'Could not save that exhibit just now.');
-    }
-  } else if (m.t === 'reviewed' && m.ok) {
-    state.backRoom = m.backRoom || [];
-    updateTopButtons();
-    if (state.backRoom.length > 0 && !card.hidden) openBackRoomFlow();
-    else if (world.mode === 'dawn') openDawnStudio();
-    else hideCard();
-    if (m.approved) toast('Barnaby wheeled that exhibit straight into the gallery!', 'gold');
-  } else if (m.t === 'visitor_gift') {
-    toast(`${m.from} left a tiny ${m.item} at your Case ${m.caseNum}!`, 'gold');
-  } else if (m.t === 'visitor_metoo') {
-    toast(`${m.from} pressed “me too” at your Case ${m.caseNum}.`, 'gold');
-  } else if (m.t === 'exhibit_approved') {
-    toast(`Your Case ${m.caseNum} (${m.title}) has been waved out of the back room!`, 'gold');
-  } else if (m.t === 'museum_bell') {
-    const ex = world.findExhibit(m.id);
-    if (ex) {
-      ex.found = true;
-      ex.label = FOUND_LABEL;
-    }
-    world.triggerBell();
-    state.bellNotice = m;
-    toast(`🔔 The museum bell rings! ${m.ownerName} found their ${m.title.toLowerCase()} — “Found it. It was in my coat.”`, 'bell');
-    if (state.openCaseId === m.id) openCasePlaque(m.id);
-  } else if (m.t === 'reward') {
-    if (m.kind === 'round' && m.granted) toast('Night round complete · +1 Vote earned!', 'gold');
-    if (m.kind === 'loved' && m.granted) toast('Three guards loved your exhibit · +1 Idea earned!', 'gold');
-  } else if (m.t === 'taken') {
-    showTakenCard();
-  }
-});
-
-// ---------- Cards & Overlays ----------
-function formatNews(news) {
-  if (!news) return '';
-  const bits = [];
-  if (news.candle) bits.push(`${news.candle} candle${news.candle > 1 ? 's' : ''}`);
-  if (news.flower) bits.push(`${news.flower} flower${news.flower > 1 ? 's' : ''}`);
-  if (news.biscuit) bits.push(`${news.biscuit} biscuit${news.biscuit > 1 ? 's' : ''}`);
-  if (news.meToo) bits.push(`${news.meToo} “me too”${news.meToo > 1 ? 's' : ''}`);
-  if (news.approved) bits.push('your exhibit was waved into the gallery');
-  return bits.length ? `While you were away: ${bits.join(', ')}.` : '';
+function blip(freq=450,end=640,duration=.11,volume=.07){
+  if(muted)return;
+  try {
+    audio??=new AudioContext();
+    if(audio.state==='suspended')audio.resume().catch(()=>{});
+    const t=audio.currentTime, osc=audio.createOscillator(),v=audio.createGain();
+    osc.frequency.setValueAtTime(freq,t);osc.frequency.exponentialRampToValueAtTime(end,t+duration);
+    v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(volume,t+.008);
+    v.gain.exponentialRampToValueAtTime(.0001,t+duration);
+    osc.connect(v);v.connect(audio.destination);osc.start(t);osc.stop(t+duration+.01);
+  }catch{}
 }
-
-function startLocalOrServerRound() {
-  sound.unlock();
-  if (link.live) {
-    link.send({ t: 'start_round' });
-  } else {
-    // Offline fallback: pick 3 non-found exhibits locally
-    const pool = world.allExhibits().filter((e) => !e.found);
-    const chosen = [];
-    const seenRooms = new Set();
-    for (const ex of pool) {
-      if (chosen.length >= 3) break;
-      if (seenRooms.has(ex.room) && seenRooms.size < 3) continue;
-      chosen.push(ex.id);
-      seenRooms.add(ex.room);
-    }
-    hideCard();
-    world.startRound(chosen);
-    updateTopButtons();
-    toast('Three exhibits have slipped out! Swing your torch and follow the noises.');
-  }
+function resize(){
+  l=layout(window.innerWidth,window.innerHeight);
+  dpr=Math.min(window.devicePixelRatio||1,2,3000/window.innerWidth);
+  canvas.width=Math.round(window.innerWidth*dpr);canvas.height=Math.round(window.innerHeight*dpr);
+  background=null;
 }
-
-function showLobby() {
-  sheet.className = '';
-  const newsText = formatNews(state.news);
-  const myActive = state.mine.find((e) => !e.found) || state.mine[0];
-
-  sheet.replaceChildren(
-    barnabyBanner(
-      'Museum of Lost Things',
-      '“Good evening, guard. Take the torch and keys—three exhibits have slipped their cases again.”',
-    ),
-    el('p', {
-      text: 'Drag or move to swing your torch through four dark wooden rooms. Exhibits freeze the instant your light hits them. Catch all three runaways and read the brass labels to carry each one home.',
-    }),
-    newsText && el('div', { className: 'news-box', text: newsText }),
-    el(
-      'div',
-      { className: 'acts' },
-      el('button', { className: 'main', text: 'Start your round', onclick: () => startLocalOrServerRound() }),
-      myActive && el('button', {
-        className: 'brass',
-        text: `Visit my Case ${myActive.caseNum}`,
-        onclick: () => {
-          sound.unlock();
-          world.mode = 'browse';
-          world.enterRoom(myActive.room);
-          hideCard();
-          updateTopButtons();
-          openCasePlaque(myActive.id);
-        },
-      }),
-      el('button', {
-        text: 'Wander quietly',
-        onclick: () => {
-          sound.unlock();
-          world.mode = 'browse';
-          hideCard();
-          updateTopButtons();
-        },
-      }),
-    ),
-    el('p', {
-      className: 'small',
-      text: state.mine.length
-        ? `You have ${state.mine.length} exhibit${state.mine.length > 1 ? 's' : ''} in the collection.`
-        : 'At dawn, Barnaby will ask what you have lost.',
-    }),
-  );
-  showCard();
+resize(); window.addEventListener('resize',resize);
+function snapshot(){
+  history.push({paths,face,selected});
+  if(history.length>60)history.shift();
 }
-
-function showTakenCard() {
-  sheet.className = '';
-  sheet.replaceChildren(
-    barnabyBanner('Another tab holds the keys', '“Only one guard may carry the torch at a time.”'),
-    el('div', { className: 'acts' }, el('button', { className: 'main', text: 'Take the keys back', onclick: () => { link.takeBack(); hideCard(); } })),
-  );
-  showCard();
+function pick(i){selected=i;until=0;}
+function put(p){
+  paths=paths.map((v,i)=>i===selected?p:v);persist();
 }
-
-function openCasePlaque(exhibitId) {
-  const ex = world.findExhibit(exhibitId);
-  if (!ex) return;
-  state.openCaseId = exhibitId;
-  sheet.className = 'wide';
-
-  const roomMeta = ROOM_BY_ID[ex.room] || ROOMS[0];
-  const empty = world.isCaseEmpty(ex);
-  const sulkingEx = world.sulking.get(ex.id) || null;
-  const kindMeta = KIND_BY_ID[ex.kind];
-  const wingCount = state.wings[ex.kind] || 0;
-  const showWing = kindMeta && wingCount >= WING_THRESHOLD;
-
-  const preview = el('canvas', { width: 200, height: 168, className: 'case-preview' });
-  const shown = sulkingEx || (!empty && !ex.found ? ex : null);
-  drawExhibitPortrait(preview.getContext('2d'), shown ? { ...shown, room: ex.room } : ex, 200, 168, {
-    dented: !shown,
-    showItem: Boolean(shown),
-  });
-
-  // Never spoil the runaway's title on an empty case during patrol!
-  // ("Nobody tells you which case is whose. You have to read the labels.")
-  const heading = ex.found
-    ? `${ex.title} (Case standing open)`
-    : (empty && !sulkingEx ? `Glass Case ${ex.caseNum} — Empty!` : (sulkingEx ? `Case ${ex.caseNum} — Sulking loudly!` : ex.title));
-
-  const quote = ex.found ? FOUND_LABEL : ex.label;
-  const byLine = ex.curator
-    ? 'Curator Barnaby’s Collection (he has lost a surprising number of hats)'
-    : (ex.status === 'pending'
-      ? `Your exhibit · Waiting in Barnaby’s back room (${ex.approvals}/${ex.approvalsNeeded} waved through)`
-      : `Left by ${ex.ownerName}`);
-
-  const offerSummary = [];
-  if (ex.offerings?.candle) offerSummary.push(`${ex.offerings.candle} candle${ex.offerings.candle > 1 ? 's' : ''}`);
-  if (ex.offerings?.flower) offerSummary.push(`${ex.offerings.flower} flower${ex.offerings.flower > 1 ? 's' : ''}`);
-  if (ex.offerings?.biscuit) offerSummary.push(`${ex.offerings.biscuit} biscuit${ex.offerings.biscuit > 1 ? 's' : ''}`);
-  if (ex.meToo) offerSummary.push(`${ex.meToo} “me too”`);
-
-  const plaque = el(
-    'div',
-    { className: 'plaque-box' },
-    el('div', { className: 'plaque-meta', text: `Glass Case ${ex.caseNum} · Hall ${roomMeta.num} (${roomMeta.name})` }),
-    showWing && el('div', { className: 'plaque-wing', text: `${kindMeta.wing} · ${wingCount} lost` }),
-    el('div', { className: 'plaque-title', text: heading }),
-    el('p', { className: 'plaque-quote', text: `“${quote}”` }),
-    el('div', { className: 'plaque-by', text: byLine }),
-    offerSummary.length > 0 && el('div', { className: 'plaque-by', text: `At this case: ${offerSummary.join(' · ')}` }),
-  );
-
-  const actions = [];
-
-  // Patrol action: Place carried runaway into this empty case!
-  if (world.mode === 'patrol' && empty && !ex.found && !sulkingEx && world.carrying) {
-    const held = world.carrying;
-    actions.push(
-      el('button', {
-        className: 'main',
-        text: `Place ${held.title.toLowerCase()} in Case ${ex.caseNum}`,
-        onclick: () => {
-          const res = world.placeCarriedInCase(ex);
-          if (!res.ok) return;
-          if (res.match) {
-            if (link.live) link.send({ t: 'return_runaway', id: ex.id });
-            toast(`${ex.title} settles happily onto the velvet cushion.`, 'gold');
-            if (res.allDone) {
-              hideCard();
-              triggerDawn();
-            } else {
-              openCasePlaque(ex.id);
-            }
-          } else {
-            toast(`Wrong case! The ${held.title.toLowerCase()} is sulking loudly in Case ${ex.caseNum}!`);
-            openCasePlaque(ex.id);
-          }
-        },
-      }),
-    );
-  }
-
-  // Patrol action: Pick a sulking runaway back up to fix it!
-  if (sulkingEx && !world.carrying) {
-    actions.push(
-      el('button', {
-        className: 'main',
-        text: `Pick ${sulkingEx.title.toLowerCase()} back up`,
-        onclick: () => {
-          world.pickUpSulking(ex);
-          toast(`You coax the sulking ${sulkingEx.title.toLowerCase()} out of Case ${ex.caseNum}.`);
-          hideCard();
-        },
-      }),
-    );
-  }
-
-  // Offerings & "Me too" for other visitors' or Barnaby's exhibits
-  let offeringRow = null;
-  if (!ex.isMine && !empty && !sulkingEx) {
-    const sendOffer = (item) => {
-      if (link.live) {
-        link.send({ t: 'offer', id: ex.id, item });
-      } else {
-        ex.offerings[item] = (ex.offerings[item] || 0) + 1;
-        ex.myOffering = item;
-        sound.offer(item);
-        toast(`You left a tiny ${item} by Case ${ex.caseNum}.`, 'gold');
-        openCasePlaque(ex.id);
-      }
-    };
-    const sendMeToo = () => {
-      if (link.live) {
-        link.send({ t: 'me_too', id: ex.id });
-      } else {
-        ex.meToo = (ex.meToo || 0) + 1;
-        ex.myMeToo = true;
-        state.wings[ex.kind] = (state.wings[ex.kind] || 1) + 1;
-        world.wings = state.wings;
-        world.regroupRoom(ex.room);
-        sound.slide();
-        toast('“Me too.” The cases slide a little closer together.');
-        openCasePlaque(ex.id);
-      }
-    };
-
-    offeringRow = el(
-      'div',
-      { className: 'offer-row' },
-      el('button', {
-        text: ex.myOffering === 'candle' ? 'Candle left ✓' : 'Leave a candle',
-        disabled: Boolean(ex.myOffering),
-        onclick: () => sendOffer('candle'),
-      }),
-      el('button', {
-        text: ex.myOffering === 'flower' ? 'Flower left ✓' : 'Leave a flower',
-        disabled: Boolean(ex.myOffering),
-        onclick: () => sendOffer('flower'),
-      }),
-      el('button', {
-        text: ex.myOffering === 'biscuit' ? 'Biscuit left ✓' : 'Leave a biscuit',
-        disabled: Boolean(ex.myOffering),
-        onclick: () => sendOffer('biscuit'),
-      }),
-      el('button', {
-        className: 'brass',
-        text: ex.myMeToo ? 'Me too ✓' : 'Me too',
-        disabled: Boolean(ex.myMeToo),
-        onclick: () => sendMeToo(),
-      }),
-    );
-  }
-
-  // Owner's special "Found it. It was in my coat." bell trigger!
-  if (ex.isMine && !ex.found) {
-    actions.push(
-      el('button', {
-        className: 'brass',
-        text: 'I found it! (Ring the museum bell)',
-        onclick: () => {
-          if (link.live) {
-            link.send({ t: 'found_it', id: ex.id });
-          } else {
-            ex.found = true;
-            ex.label = FOUND_LABEL;
-            world.triggerBell();
-            toast(`🔔 The museum bell rings! “Found it. It was in my coat.”`, 'bell');
-            openCasePlaque(ex.id);
-          }
-        },
-      }),
-    );
-  }
-
-  actions.push(el('button', { className: 'subtle', text: 'Step back', onclick: () => hideCard() }));
-
-  sheet.replaceChildren(
-    el('div', { className: 'inspect-grid' }, preview, el('div', {}, plaque, offeringRow)),
-    el('div', { className: 'acts' }, ...actions),
-  );
-  showCard();
+function undo(){
+  if(!history.length)return notify('Draw a step to undo it.');
+  ({paths,face,selected}=history.pop());playing=taught();persist();
+  if(!playing)phase=0;
 }
-
-function triggerDawn() {
-  world.mode = 'dawn';
-  sound.dawn();
-  updateTopButtons();
-  setTimeout(() => {
-    if (world.mode !== 'dawn') return;
-    if (state.backRoom.length > 0) openBackRoomFlow();
-    else openDawnStudio();
-  }, 650);
+function reset(){
+  if(!taught()&&face===1)return;
+  snapshot(); paths=paths.map(()=>null);phase=0;playing=false;face=1;pick(-1);persist();
 }
-
-function openBackRoomFlow() {
-  showCard();
-  renderBackRoom(sheet, state.backRoom, {
-    onReview: (id, approve) => {
-      if (link.live) link.send({ t: 'review_exhibit', id, approve });
-      else {
-        state.backRoom = state.backRoom.filter((x) => x.id !== id);
-        if (state.backRoom.length > 0) openBackRoomFlow();
-        else if (world.mode === 'dawn') openDawnStudio();
-        else hideCard();
-      }
-    },
-    onDone: () => {
-      if (world.mode === 'dawn') openDawnStudio();
-      else hideCard();
-    },
-  });
+function turn(){
+  if(view==='run'){
+    const {r,entry}=race[0];
+    if(entry.turns.length>=100)return;
+    if(entry.turns.at(-1)===r.tick)entry.turns.pop();
+    else entry.turns.push(r.tick);
+    r.face*=-1;face=r.face;link.send({t:'turn',tick:r.tick});
+  }else if(view==='teach'){snapshot(); face*=-1;persist();}
+  blip(420,220);
 }
-
-function openDawnStudio() {
-  showCard();
-  state.studio = openExhibitStudio(sheet, {
-    onSubmit: (payload) => {
-      if (link.live) {
-        link.send({ t: 'submit_exhibit', ...payload });
-      } else {
-        const localEx = {
-          id: 'local-' + Date.now(),
-          caseNum: 420 + state.mine.length,
-          ...payload,
-          title: KIND_BY_ID[payload.kind]?.label || 'Something small',
-          label: formatLabel(payload.tiles),
-          curator: false,
-          ownerName: 'YOU',
-          isMine: true,
-          status: 'pending',
-          approvals: 0,
-          approvalsNeeded: 2,
-          offerings: { candle: 0, flower: 0, biscuit: 0 },
-          myOffering: '',
-          meToo: 0,
-          myMeToo: false,
-          found: false,
-        };
-        state.rooms[localEx.room].unshift(localEx);
-        state.mine.push(localEx);
-        world.setMuseumData(state.rooms, state.wings);
-        world.enterRoom(localEx.room);
-        world.mode = 'browse';
-        updateTopButtons();
-        showSubmittedCard(localEx);
-      }
-    },
-    onCancel: () => {
-      world.mode = 'browse';
-      hideCard();
-      updateTopButtons();
-    },
-  });
+function play(){
+  if(!taught()){open('help');return;}
+  if(playing)notify('Paused. Drag a foot to adjust this pose.');
+  playing=!playing;
 }
-
-function showSubmittedCard(ex) {
-  sheet.className = '';
-  const roomMeta = ROOM_BY_ID[ex.room] || ROOMS[0];
-  const preview = el('canvas', { width: 180, height: 150, className: 'case-preview' });
-  drawExhibitPortrait(preview.getContext('2d'), ex, 180, 150);
-
-  sheet.replaceChildren(
-    barnabyBanner(
-      `Case ${ex.caseNum} is ready`,
-      `“I’ve tucked your ${ex.title.toLowerCase()} onto velvet in ${roomMeta.name}. Once ${ex.approvalsNeeded} guards wave it through my back room, strangers will chase it at night.”`,
-    ),
-    el('div', { style: { display: 'flex', justifyContent: 'center', margin: '10px 0' } }, preview),
-    el('p', { className: 'small', text: `“${ex.label}”` }),
-    el(
-      'div',
-      { className: 'acts' },
-      el('button', { className: 'main', text: 'Walk another round', onclick: () => startLocalOrServerRound() }),
-      el('button', { text: 'Wander the museum', onclick: () => hideCard() }),
-    ),
-  );
-  showCard();
+function scrub(t){playing=false;phase=t;}
+function copy(){
+  snapshot();paths=spread(course,paths[selected],selected);persist();
+  playing=true;notify('Copied with alternating steps!');
 }
-
-// ---------- Input & Animation Loop ----------
-soundBtn.onclick = () => {
-  sound.unlock();
-  sound.setMuted(!sound.muted);
-  soundBtn.textContent = sound.muted ? 'Sound off' : 'Sound on';
-};
-
-backroomBtn.onclick = () => {
-  sound.unlock();
-  openBackRoomFlow();
-};
-
-mycaseBtn.onclick = () => {
-  sound.unlock();
-  const mine = state.mine.find((e) => !e.found) || state.mine[0];
-  if (!mine) return;
-  world.enterRoom(mine.room);
-  openCasePlaque(mine.id);
-};
-
-let downPos = null;
-let dragged = false;
-
-function canvasRect() {
-  return canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+function offset(n){
+  snapshot();put(shift(paths[selected],n));
+  notify(n>0?'Shifted ¼ second later':'Shifted ¼ second earlier',1.3);
 }
-
-canvas.addEventListener('pointerdown', (e) => {
-  if (!card.hidden) return;
-  sound.unlock();
-  canvas.setPointerCapture?.(e.pointerId);
-  const p = world.screenToWorld(e.clientX, e.clientY, canvasRect());
-  downPos = p;
-  dragged = false;
-  world.pointer = { x: p.x, y: p.y, down: true, dragWalk: false };
-  world.aimTorch(p.x, p.y);
-});
-
-canvas.addEventListener('pointermove', (e) => {
-  if (!card.hidden) return;
-  const p = world.screenToWorld(e.clientX, e.clientY, canvasRect());
-  world.pointer.x = p.x;
-  world.pointer.y = p.y;
-  world.aimTorch(p.x, p.y);
-  const hit = world.hitTest(p.x, p.y);
-  world.hoveredCaseId = hit?.type === 'case' ? hit.exhibit.id : null;
-  if (world.pointer.down && downPos) {
-    if (Math.hypot(p.x - downPos.x, p.y - downPos.y) > 14) {
-      dragged = true;
-      world.pointer.dragWalk = true;
+function clear(){
+  snapshot();put(null);pick(-1);
+  if(!taught()){playing=false;phase=0;}
+}
+function open(id){modal=id;until=0;if(id==='race')link.send({t:'field'});}
+function close(){modal=null;if(view!=='teach'&&race[0]?.r.done)teach();}
+function example(){
+  snapshot();pick(course.legs.length-1);put(step(1.05));face=1;persist();
+  playing=true;phase=0;close();notify('One step! Draw another or copy it.');
+}
+function teach(){
+  if(view==='run' && !race[0].r.done)link.send({t:'update',tick:race[0].r.tick});
+  view='teach';modal=null;race=[];particles=[];until=0;playing=taught();pick(-1);persist();
+}
+function start(group=false) {
+  if(!taught()&&!group)return open('help');
+  const entry=group?best:{face,paths,turns:[],name:'YOU'};
+  if(!entry)return;
+  const entries=[entry];
+  if(group){
+    entries.push(...(field.ghosts||[]));
+    for(let i=entries.length-1;i<5;i++){
+      const n=[1.06,.79,.63,.94,.88][i];
+      const p=course.legs.map((_,j)=>step(n,j*Math.PI+(i*.68)));
+      if(i>2)p[0]=null;
+      const bot={paths:p,face:1,turns:[],name:'Pace '+(i+1),bot:true};
+      const state=replay(course,bot);
+      if(state.done)entries.push({...bot,tick:state.tick});
     }
   }
-});
-
-canvas.addEventListener('pointerup', (e) => {
-  if (!card.hidden) return;
-  const p = world.screenToWorld(e.clientX, e.clientY, canvasRect());
-  world.pointer.down = false;
-  world.pointer.dragWalk = false;
-  if (!dragged) world.handleTap(p.x, p.y);
-  downPos = null;
-});
-
-canvas.addEventListener('pointercancel', () => {
-  world.pointer.down = false;
-  world.pointer.dragWalk = false;
-  downPos = null;
-});
-
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !card.hidden && world.mode !== 'lobby') {
-    hideCard();
+  view=group?'race':'run';modal=null;until=0;clock=0;lastSync=0;particles=[];
+  race=entries.map((entry,i)=>({entry,r:runner(course,entry.paths,entry.face),name:i?entry.name:'YOU'}));
+  if(!group)link.send({t:'run',date:course.date,paths,face});
+  blip(300,850,.24);
+}
+function finish(){
+  const {r,entry}=race[0], group=view==='race';
+  const faster=r.done && (!best||best.tick>r.tick);
+  if(!group && faster){best={...entry,tick:r.tick};persist();}
+  const rank=1+race.filter(x=>x.entry.tick<r.tick).length;
+  result={faster,group,rank,done:r.done,tick:r.tick,far:r.far};
+  if(r.done) {
+    for(let i=0;i<120;i++)particles.push({x:Math.random(),y:Math.random()-.45,v:Math.random()+.2,a:Math.random()*tau});
+    blip(470,1250,.4);
+  }
+  modal='result';
+}
+function simulate(dt){
+  if(modal)return;
+  if(view==='teach'){
+    if(playing&&!scrubbing)phase=(phase+dt/2)%1;
     return;
   }
-  if (!card.hidden) return;
-  if (e.code) world.keys.add(e.code);
-});
-
-window.addEventListener('keyup', (e) => {
-  if (e.code) world.keys.delete(e.code);
-});
-
-let dpr = 1;
-let cssW = 960;
-let cssH = 600;
-function resize() {
-  dpr = Math.min(2, window.devicePixelRatio || 1);
-  cssW = Math.max(320, window.innerWidth);
-  cssH = Math.max(240, window.innerHeight);
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(cssH * dpr);
+  clock+=dt;
+  const r=race[0].r;
+  while(r.tick<Math.floor(clock*HZ)&&r.tick<LIMIT&&!r.done){
+    for(const lane of race){
+      const o=lane.r;
+      if(view==='race'&&!o.done&&lane.entry.turns.includes(o.tick))o.face*=-1;
+      const wasWet=wet(course,o.x);
+      advance(o);
+      if(o===r){
+        if(!wasWet&&wet(course,o.x))blip(450,90,.33);
+        else if(o.tick%30===0&&Math.abs(o.v)>.2)blip(160,60,.08,.037);
+      }
+    }
+  }
+  if(view==='run' && (r.tick-lastSync>=60 || r.done || r.tick>=LIMIT)){
+    link.send({t:'update',tick:r.tick});lastSync=r.tick;
+  }
+  if(r.done||r.tick>=LIMIT)finish();
 }
-window.addEventListener('resize', resize);
-resize();
-
-let last = performance.now();
-function frame(now) {
-  const dt = (now - last) / 1000;
-  last = now;
-  world.update(dt);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  world.render(ctx, cssW, cssH);
+function editor(t){
+  const {w,h,zoom,compact,x,ground,grass}=l;
+  const extent=Math.max(1,...paths.map((p,i)=>!p?0:Math.max(...p.map(v=>Math.abs(course.legs[i].x+v[0])))));
+  const s=l.drawScale=Math.min(l.s,(x-7)/(extent+28));
+  if(!background){
+    background=document.createElement('canvas');background.width=canvas.width;background.height=canvas.height;
+    pen(background.getContext('2d'));local(0,0,dpr*zoom);
+    meadow(w,h,grass,compact?.67:1,1);
+    back();pen(ctx);
+  }
+  g.drawImage(background,0,0,w,h);
+  butterfly(w*(compact?.19:.228),grass-(compact?173:125),t,compact?.86:1.04);
+  const toward=face===1?course.legs.length-1:0;
+  const dx=clamp((mouse[0]-x)/130,-1,1)*face,dy=clamp((mouse[1]-ground+150*s)/115,-1,1);
+  local(x,ground,s*face,0,s);
+  oval(0,5,222,31,'rgba(63,102,24,.23)');
+  for(const [i,p] of paths.entries()){
+    const [u,v]=toe(course.legs[i],p,phase);
+    oval(u,course.legs[i].y+13,26,8,'rgba(62,95,24,.24)');
+    const radius=Math.max(32*s,compact?21:24);
+    hit('foot'+i,x+u*s*face-radius,ground+v*s-radius,2*radius,2*radius,()=>pick(i),'Foot '+(i+1),true);
+  }
+  critter(course,paths,phase,t,{look:mouse[0]?[dx,dy]:[.5,.4],expression:drag?'oh':'',edit:true,selected,hover:hot?.startsWith('foot')?Number(hot.slice(4)):-1,drag});
+  if(drag && drag.points.length>=2){
+    const l=course.legs[drag.i];
+    line(drag.points.flatMap(([u,v])=>[u+l.x,v+l.y]),'rgba(47,73,55,.52)',7);
+    line(drag.points.flatMap(([u,v])=>[u+l.x,v+l.y]),cream,4);
+  }
+  back();
+  if(!taught()&&!drag){
+    const a=course.legs[toward];
+    const compactHint=compact||w/2/s-Math.abs(a.x)<211;
+    const k=compactHint?Math.min(s,(w/2-Math.abs(a.x)*s-6)/112,(l.y-ground+18*s)/161):s;
+    local(x+a.x*s*face,ground+a.y*s,k);hint(0,0,t,false,compactHint);back();
+  }
+  top(w,compact,muted,open,()=>{muted=!muted;save('mute',muted);if(!muted)blip();},course);
+  deck(l,{play,playing,phase,turn,undo,reset,canUndo:!!history.length,go:()=>start(),scrub});
+  if(paths[selected]&&!drag)editBar(l,{selected,copy,shift:offset,clear});
+}
+function raceView(t) {
+  const {w,h,compact}=l, {r}=race[0],group=view==='race';
+  const scale=group?(w-138)/FINISH:Math.min(156,w/5.15);
+  const origin=group?64:w*.32-scale*r.x;
+  const spacing=(h-197)/race.length;
+  const base=group?119+spacing*.7:h*.666;
+  const k=group?spacing*.23:scale*.67;
+  sky(w,base,compact?.62:1,r.tick/HZ,group?0:r.x*scale);
+  box(0,base,w,h-base,'#70bc41');
+  if(!group)roadside(w,h,base,compact?.6:1,scale*r.x,t);
+  for(let i=race.length-1;i>=0;i--){
+    const lane=race[i],a=lane.r;
+    const y=base+(race.length-1-i)*spacing;
+    track(course,w,y,scale,origin,k,group);
+    const x=origin+scale*a.x,z=y-k*elevation(course,a.x);
+    const s=group?Math.min(.22,spacing/460):Math.min(.615,scale/180);
+    oval(x,z,191*s,18*s,'rgba(41,81,31,.29)');
+    const bob=Math.sin(a.tick/9.55)**2*11;
+    const floor=u=>{
+      if(group)return bob;
+      const offset=s*a.face*u;
+      const footZ=k*elevation(course,a.x+Math.cos(a.angle)*offset/scale);
+      return (y-footZ-z-Math.sin(a.angle)*offset)/s+bob;
+    };
+    local(x,z-a.hop*k-bob*s,s*a.face,a.angle,s);
+    critter(course,a.paths,a.tick/(2*HZ),t,{floor,spin:a.spin*a.face,expression:a.done?'yay':a.x<-.2?'oh':'',color:i});
+    back();
+    if(wet(course,a.x)){
+      for(let j=0;j<7;j++){
+        const f=(t*3+j*.41)%1;
+        dot(x+s*(j%2?1:-1)*(110+130*f),z-s*(96+j*3)*Math.sin(f*Math.PI),s*7,'#c7ffff');
+      }
+    }
+    if(group) {
+      const label=lane.name.slice(0,compact?8:12)+(a.done?'  '+clockText(a.tick):'');
+      const xx=x<w*.56?x+s*217+8:x-s*217-8;
+      words(label,xx,z-24,compact?12:15,i?ink:'#be3027',x<w*.56?'left':'right',cream,4);
+    }
+  }
+  if(!group)roadside(w,h,base,compact?.58:1,scale*r.x,t,true);
+  const len=Math.min(620,w-44);
+  local(w/2,50,1);
+  panel(-len/2,-27,len,54,24,cream,3,4);
+  icon('clock',-len/2+26,0,.8);
+  words(clockText(r.tick),-len/2+45,0,16,ink,'left');
+  const a=-len/2+130,b=len/2-106;
+  rect(a,-6,b-a,12,6,'#ebd3a2');
+  const distance=(b-a)*r.far/FINISH;
+  if(distance>0)rect(a,-6,distance,12,6,coral);
+  dot(a+distance,0,8,'#ffca28',ink,2.4);
+  words(group?rankText(1+race.filter(({r:o})=>o.x>r.x).length)+' / '+race.length:Math.floor(r.far)+' / 20 m',len/2-50,0,15);
+  back();
+  if(!group){
+    let tip='';
+    if(r.speed*r.face<-.045&&r.tick>38)tip='Going backwards? Tap Turn!';
+    else if(r.tick>116 && Math.abs(r.speed)<.13)tip='Try a wider loop close to the grass.';
+    else if(Math.abs(r.x-course.step)<.01&&Math.abs(r.v)<.06)tip='Lift a foot higher to clear the step!';
+    if(tip)words(tip,w/2,h-134,compact?17:21,ink,'center',cream,6);
+    action('turn',w/2+91,h-66,160,'Turn',turn,'#ffcf36');
+  }
+  action('teach',w/2-(group?0:91),h-66,160,'Edit walk',teach,cream);
+}
+function overlay(){
+  const {w,h}=l,help=modal==='help',board=modal==='race',res=modal==='result';
+  hits.length=0;
+  box(0,0,w,h,'rgba(39,35,54,.36)');
+  if(res)for(const [i,p] of particles.entries()){
+    local(p.x*w+14*Math.sin(now*3+p.a),p.y*h,1,p.a+now*4);
+    box(-4,-7,8,14,['#ff7261','#ffd739','#fff','#73dcf3'][i%4]);back();
+  }
+  const dw=Math.min(w-32,494),dh=help?427:board?433:314,x=w/2,y=(h-dh)/2;
+  panel(x-dw/2,y,dw,dh);
+  const title=help?'How to walk':board?'Daily race':!result.done?'Time’s up!':result.group?rankText(result.rank)+' place!':'Made it!';
+  words(title,x,y+44,30);
+  btn('close',x+dw/2-34,y+33,38,38,res?teach:close,'Close',()=>icon('close',0,0,.68),cream,20,2,2.7);
+  const txt=(str,py,size=16,c=ink)=>words(str,x,y+py,size,c,'center',null,0,700);
+  if(help) {
+    for(const [i,[heading,line1,line2]] of [
+      ['Draw a step','Drag a foot left along the grass.','It repeats your stroke every 2 seconds.'],
+      ['Tune the loop','Scrub the timeline, then drag to fine-tune.','Tap a trained foot to shift or copy its step.'],
+      ['Go for 20 m','Turn if you walk backwards. Lift a foot','high to climb the step and unlock the race.']
+    ].entries()){
+      const at=y+90+86*i;
+      dot(x-dw/2+39,at+3,16,'#ffcf36',ink,2.8);
+      words(i+1,x-dw/2+39,at+3,17);
+      const xx=x-dw/2+66;
+      words(heading,xx,at,19,ink,'left');
+      for(const [j,str]of [line1,line2].entries())words(str,xx,at+26+21*j,dw<420?12.4:15,'#744837','left',null,0,700);
+    }
+    action('example',x,y+375,255,taught()?'Show a sample step':'Try a sample step',example);
+  }else if(board){
+    txt(course.title+'  ·  '+course.date,87,16,'#95553b');
+    const rows=field.leaders||[];
+    if(!rows.length){
+      icon('cup',x,y+167,2.45);
+      txt(signedIn?'No times posted yet.':'Playing on this device',235,18);
+    }else{
+      for(const [i,row] of rows.entries()){
+        const a=y+127+i*32;
+        rect(x-dw/2+25,a-15,dw-50,29,9,i===0?'#ffe48a':'#ffefc2');
+        words(i+1,x-dw/2+47,a,15);words(row.name.slice(0,16),x-dw/2+72,a,dw<420?13:15,ink,'left');
+        words(clockText(row.tick),x+dw/2-45,a,15,ink,'right');
+      }
+    }
+    txt(best?'Your best   '+clockText(best.tick)+(field.rank?'   ·   #'+field.rank:''):'Finish the course to unlock the race.',307,16);
+    txt(best?(field.ghosts?.length===5?'Race the fastest five walks.':'Open lanes use computer pacers.'):'New creature and course at midnight UTC.',335,14,'#88523d');
+    action('raceGo',x,y+383,251,best?'Race my best':'Back to training',best?()=>start(true):close);
+  }else{
+    txt(result.done?clockText(result.tick):Math.floor(result.far)+' / 20 m',101,34,'#c3412b');
+    txt(!result.done?'Try a bigger step or copy it to all feet.':result.group?'Your best walk against today’s field':result.faster?'New personal best!':'Best time   '+clockText(best.tick),153);
+    action('again',x,y+208,245,!result.done?'Try again':result.group?'Race again':'Daily race',!result.done?()=>start():result.group?()=>start(true):()=>open('race'));
+    hit('edit',x-90,y+249,180,51,teach,'Edit walk');
+    words('Edit walk',x,y+271,18,hot==='edit'?coral:ink);
+  }
+}
+function draw(){
+  const {w,h,zoom}=l;
+  pen(ctx);
+  g.setTransform(zoom*dpr,0,0,zoom*dpr,0,0);
+  begin(hot||focus,pressed);
+  if(view==='teach')editor(now);
+  else raceView(now);
+  if(modal)overlay();
+  if(until>now){
+    const y=modal?60:view==='teach'?l.y-89:112;
+    const k=Math.min(17,(w-54)/(notice.length*.63));
+    words(notice,w/2,y,k,ink,'center',cream,6);
+  }
+  syncButtons();
+}
+let previousIds='';
+function syncButtons(){
+  const ids=hits.map(a=>a.id+a.label).join(',');
+  if(ids===previousIds)return;
+  previousIds=ids;
+  $('actions').replaceChildren(...hits.map(h=>{
+    const button=document.createElement('button');
+    button.textContent=h.label;
+    button.onclick=()=>{const a=hits.find(v=>v.id===h.id);if(a)a.act(a.x+a.w/2);};
+    button.onfocus=()=>{focus=h.id;};button.onblur=()=>{focus='';};
+    return button;
+  }));
+}
+function frame(ms){
+  const dt=previous?clamp((ms-previous)/1000,0,.1):0;previous=ms;now=ms/1000;
+  try{
+    for(const p of particles)p.y+=p.v*dt*.61;
+    simulate(dt);
+    draw();
+  }catch(err){console.error('Frame failed:',err);}
   requestAnimationFrame(frame);
 }
+function locate(e) {
+  const b=canvas.getBoundingClientRect();
+  mouse=[(e.clientX-b.left)*l.w/b.width,(e.clientY-b.top)*l.h/b.height];
+  const h=find(...mouse);
+  hot=h?.id;canvas.style.cursor=drag?'grabbing':hot?.startsWith('foot')?'grab':hot?'pointer':'default';
+  return h;
+}
+function moveFoot(){
+  const [x,y]=mouse,leg=course.legs[drag.i];
+  const dx=(x-drag.x)/l.drawScale*face,dy=(y-drag.y)/l.drawScale;
+  const [u,v]=bound(drag.u+dx,drag.v+dy);
+  drag.p=[leg.x+u,leg.y+v];
+  if(!drag.moved && Math.hypot(dx,dy)<6)return;
+  drag.moved=true;
+  const last=drag.points.at(-1);
+  if(Math.abs(last[0]-u)+Math.abs(last[1]-v)>1&&drag.points.length<1600)drag.points.push([u,v,performance.now()]);
+}
+canvas.addEventListener('pointerdown',e=>{
+  if(e.button!==0||pointer!=null)return;
+  e.preventDefault();
+  const h=locate(e);
+  if(!h){if(!modal&&view==='teach')pick(-1);return;}
+  pointer=e.pointerId;canvas.setPointerCapture(pointer);
+  pressed=h.id;
+  if(pressed.startsWith('foot')){
+    const i=+pressed.slice(4),leg=course.legs[i],p=toe(leg,paths[i],phase);
+    const u=p[0]-leg.x,v=p[1]-leg.y;
+    drag={i,p,x:mouse[0],y:mouse[1],u,v,points:[[u,v,performance.now()]],t:phase,tweak:!playing&&!!paths[i]};
+    pick(i);blip(330+i*28,520);
+  }
+  if(pressed==='scrub'){scrubbing=h;h.act(mouse[0]);}
+});
+canvas.addEventListener('pointermove',e=>{
+  if(pointer!=null && e.pointerId!==pointer)return;
+  locate(e);
+  if(scrubbing)scrubbing.act(mouse[0]);
+  if(drag)moveFoot();
+});
+function cancel(){
+  pointer=null;drag=null;scrubbing=false;pressed=null;
+}
+canvas.addEventListener('pointercancel',cancel);
+canvas.addEventListener('lostpointercapture',cancel);
+canvas.addEventListener('pointerup',e=>{
+  if(pointer!==e.pointerId)return;
+  const h=locate(e);
+  if(drag){
+    moveFoot();
+    if(drag.moved&&drag.points.length>1){
+      snapshot();
+      const p=drag.points.at(-1);
+      put(drag.tweak?bend(paths[selected],phase,p[0]-drag.u,p[1]-drag.v):record(drag.points,drag.t));
+      if(!drag.tweak)playing=true;
+      blip(590,890);
+    }else if(!paths[drag.i])notify('Drag left along the grass to teach a step.');
+  }else if(scrubbing)scrubbing.act(mouse[0]);
+  else if(h && pressed===h.id){
+    if(h.id!=='sound')blip();
+    h.act(mouse[0]);
+  }
+  cancel();
+});
+window.addEventListener('keydown',e=>{
+  if(pointer!=null || e.repeat||e.target?.tagName==='BUTTON')return;
+  const k=e.key.toLowerCase();
+  if(modal){if(k==='escape')modal==='result'?teach():close();return;}
+  if(k==='escape'){teach();return;}
+  if(view==='race')return;
+  if(k==='t')turn();
+  if(view!=='teach')return;
+  if(k===' '){e.preventDefault();play();}
+  if(k==='enter')start();
+  if(k==='h')open('help');
+  if(k==='z'){e.preventDefault();undo();}
+  if(k==='r')reset();
+  if(+k>=1&&+k<=paths.length)pick(+k-1);
+  if(k==='arrowleft'||k==='arrowright'){
+    const n=k==='arrowleft'?-1:1;
+    if(e.shiftKey&&paths[selected]) offset(n*6);
+    else scrub((phase+n/N+1)%1);
+  }
+  if(k==='c'&&paths[selected])copy();
+  if(k==='delete'&&paths[selected])clear();
+});
 requestAnimationFrame(frame);
-
-// Show welcome card right away so players see the dark museum gleaming behind it.
-showLobby();
-
-// Test & snapshot probe
-export const probe = {
-  world,
-  state,
-  link,
-  sound,
-  openCasePlaque,
-  openDawnStudio,
-  triggerDawn,
-  hideCard,
-  showLobby,
-};
+export const probe={get state(){return {course,paths,selected,face,phase,playing,view,modal,race,best,field,l,hits};},link};

@@ -1,12 +1,11 @@
-// Keeps the Museum of Lost Things on disk, outside the repo, so exhibits, offerings,
-// wings, and reclaimed cases survive restarts and deploys.
+// Saves the daily race entries outside the game release.
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 
 export function storePath(env = process.env) {
-  if (env.SLOP_MUSEUM_FILE) return env.SLOP_MUSEUM_FILE;
+  if (env.SLOP_WIGGLE_FILE) return env.SLOP_WIGGLE_FILE;
   let home = '';
   try { home = env.HOME || homedir(); } catch {}
   const places = [
@@ -20,7 +19,7 @@ export function storePath(env = process.env) {
     try {
       mkdirSync(place, { recursive: true, mode: 0o700 });
       accessSync(place, constants.W_OK);
-      return join(place, 'museum-of-lost-things.json');
+      return join(place, 'wiggle-walk.json');
     } catch {}
   }
   return null;
@@ -30,11 +29,11 @@ export function load(file, use) {
   if (!file) return use(null);
   let text;
   try { text = readFileSync(file, 'utf8'); } catch (err) {
-    if (err.code !== 'ENOENT') console.warn('Museum ledger unreadable:', err.message);
+    if (err.code !== 'ENOENT') console.warn('Race data unreadable:', err.message);
     return use(null);
   }
   try { return use(JSON.parse(text)); } catch (err) {
-    console.warn('Museum ledger broken, starting a fresh one:', err.message);
+    console.warn('Race data broken, starting a fresh one:', err.message);
     try { renameSync(file, file + '.broken'); } catch {}
     return use(null);
   }
@@ -53,7 +52,7 @@ export function keeper(file, pack, wait = 2500) {
       await rename(file + '.new', file);
     } catch (err) {
       dirty = true;
-      console.warn('Museum ledger not saved:', err.message);
+      console.warn('Race data not saved:', err.message);
     } finally { busy = false; }
   }
   function later() { timer ??= setTimeout(save, wait).unref(); }
@@ -66,7 +65,7 @@ export function keeper(file, pack, wait = 2500) {
         writeFileSync(file + '.last', JSON.stringify(pack()));
         renameSync(file + '.last', file);
         dirty = false;
-      } catch (err) { console.warn('Museum ledger not saved on exit:', err.message); }
+      } catch (err) { console.warn('Race data not saved on exit:', err.message); }
     },
   };
 }
