@@ -1,23 +1,47 @@
-# Midnight Ink
+# Deceptively Spacious
 
-The back carriage of the midnight express is a tattoo parlor. A passenger presents a napkin sketch and a bare forearm. The first request is an anchor. A rose, a dolphin, a skull and a MOM heart follow in shuffled order.
+You have $120,000, one Saturday and The Little Fibbing Gazette. Six houses are for sale. Each has a lovely photograph taken from a very deliberate angle and a few sentences that are not quite lies.
 
-## A ride
+## A Saturday
 
-Choose **Start Inking** or press directly on the stencil. The next stop is 45 seconds away. Hold and drag to lay down permanent ink. Release to lift the needle and move to another line. On a touchscreen, a magnifier replaces the napkin while the needle is down. The clock keeps running with the needle up.
+The paper shows six listings. Opening one gives two sentences about the house and one about the seller. All three are clues. "Price reduced. Price reduced. Price reduced." means the seller will go a long way below the asking price. "The price is the price." means they will not.
 
-The wheels clatter and a sign appears three quarters of a second before trouble. Bad rail joints flick the needle sideways. On bends the carriage rolls and the needle drifts downhill. Twice per ride the lights go out for three seconds. The spark still shows the tip and every mark still counts. A cup slides by or the conductor checks tickets. Braking pitches the needle forward.
+**Pull back the camera** spends one of three inspections. The camera zooms out from the agent's crop to the whole property, the golden light drains away, and you learn the truth, one drawback, one advantage and what a surveyor thinks it is worth.
 
-The gauge tracks how much of the stencil has ink on it. Clean ink measures the share of the stroke length that follows the sketch. The final match is the product of those two fractions, rounded to a percentage. Repeated passes over the same line give no extra coverage. **Finish** becomes available after four seconds and the first mark. At zero the train stops automatically. On the platform the passenger reacts and shows the finished piece without its guide.
+**Make the offer** spends one of three offers, shared between all six houses. Each seller has a hidden lowest price and says yes to anything at or above it. A refusal tells you whether you were very close, some way off or nowhere near. When the offers run out you can still pay a full asking price, if you have it. You never have to inspect a house before buying it.
 
-**Keyboard** — Enter starts a ride, finishes early when available, or welcomes the next passenger. Arrows move the needle. Hold Shift to slow down and Space to ink. M toggles sound. Tab selects buttons and Escape closes the wall or guessing screen.
+## The first year
 
-## Strangers and the wall
+The front of the house slides away and four seasons pass, about five seconds each. Every property has its own four events, with a bill or an unexpected advantage in each. Tapping skips to the next season.
 
-A finished drawing with at least 35 units of ink goes on the wall. **Guess tattoos** offers the least-guessed eligible drawing from another player. Pick one of the five requests to see the answer and how many people recognized it. The artist gets a live reaction. The server withholds the request until the first guess and counts one guess per player per drawing. The artist can inspect their own work under **My ink**.
+The result adds the surveyor's value and the advantages, then takes off the bills and the price paid. You see the lowest price the seller would have taken, what the neighbours paid for the same house on one price line, and what the other five places really were. Each of those opens to show its buyers.
 
-**Finest** and **Disasters** sort the same frames in opposite directions. Each correct guess counts as 100 and each miss as zero, with the original match score counting twice in the average. Tonight's wall holds the latest 80 pieces, up to six per artist with up to 100 guesses each, and resets at midnight UTC. The server saves frames and guesses in `midnight-ink.json` in its state directory when available. Guests have a local wall. Labeled house samples fill an empty wall or guessing queue.
+## The papers
+
+There are 18 properties. Everyone gets the same six each day, changing at midnight UTC. Three papers in a row share no houses, then the set is shuffled again. Sentences, house fronts, sellers, values and prices vary from paper to paper. In each paper, two to four houses can turn a profit at the seller's lowest price. The plain, ordinary house is never overpriced by its seller's lowest price.
+
+Older papers stay open for 60 days, one Saturday each, with their own neighbours.
+
+## Neighbours and saving
+
+A Saturday is stored as a short list of moves. The page keeps it in local storage and sends the whole list to the server, which replays it with the same rules. A new list only counts if it continues the one already stored, so a day cannot be restarted. Prices are sent only to someone who has bought a house in that paper. New purchases arrive live.
+
+The server keeps up to 1,500 buyers per paper in `little-fibbing.json` in its state directory. Guests can play and see the street, but do not join it until they have an identity.
 
 ## Ballot
 
-The game uses the platform identity and sends progress to the surrounding page. During drawing the server periodically scores the submitted strokes for the progress bar. On completion it checks the round time and stroke bounds and calculates the final match again. A match of at least 50% requests a vote. A match of at least 85% also requests an idea. The platform handles cooldowns.
+Living in a house for a year requests a vote. Being better off at the end of it also requests an idea. Progress has three steps: start looking, buy, finish the year. The platform handles cooldowns.
+
+## Controls
+
+Everything works by tapping or clicking. Arrow keys change the offer by $1,000, or $5,000 with Shift. Tab moves between buttons, Escape goes back and M turns sound on or off. The canvas has matching hidden buttons and a text version of each page for screen readers. With reduced motion set, the camera cuts instead of zooming.
+
+## Files
+
+- `public/gazette.mjs`: the properties, their sentences and events, the daily papers and the rules
+- `public/scenes.mjs`, `public/scenes2.mjs`: the 18 drawings, including crops and seasons
+- `public/brush.mjs`: drawing kit, people, house fronts and the cutaway
+- `public/app.mjs`: screens, layout and input
+- `server.mjs`, `socket.mjs`, `storage.mjs`: pages, sockets, purchases and ballot
+- `tools/`: a stand-in browser. `shots.mjs` plays a Saturday and `sheet.mjs` lays out the properties; `paint.py` turns their output into PNGs
+- `test/`: run with `node --test test/`

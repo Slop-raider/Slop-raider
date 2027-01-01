@@ -1,20 +1,20 @@
-// HTTP and WebSocket front door of the midnight express. See PLATFORM.md for the contract.
+// The Little Fibbing Gazette's front desk: pages, sockets, who bought what, and
+// the ballot. See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { names, valid, judge, SECONDS } from './public/stage.mjs';
-import { randomUUID } from 'node:crypto';
+import { BACK, edition, editionOn, play, sums } from './public/gazette.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const VOTE = 50, IDEA = 85;
-const GOAL = 'Match 50% of a tattoo → Vote · Match 85% → Idea';
-const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 65536;
+const GOAL = 'Buy a house and live there for a year → Vote · Be better off at the end of it → Idea';
+const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 8192;
+const MAX_BUYERS = 1500, MAX_SHOWN = 150; // buyers remembered per paper, and shown to one player
 
 const TYPES = { html: 'text/html', mjs: 'text/javascript', css: 'text/css' };
 const assets = new Map(), publicDir = new URL('./public/', import.meta.url);
@@ -22,12 +22,7 @@ for (const file of await readdir(publicDir)) {
   const type = TYPES[/^[\w-]+\.(\w+)$/.exec(file)?.[1]];
   if (!type) continue;
   const body = await readFile(new URL(file, publicDir));
-  assets.set('/' + file, {
-    body,
-    zip: gzipSync(body),
-    type: type + '; charset=utf-8',
-    tag: '"' + createHash('sha1').update(body).digest('base64url') + '"',
-  });
+  assets.set('/' + file, { body, zip: gzipSync(body), type: type + '; charset=utf-8', tag: '"' + createHash('sha1').update(body).digest('base64url') + '"' });
 }
 assets.set('/', assets.get('/index.html'));
 
@@ -51,7 +46,6 @@ async function platform(path, body) {
   if (!res.ok) throw Error(path + ' answered ' + res.status);
   return JSON.parse((await res.text()) || '{}');
 }
-
 const queues = new Map();
 function errand(id, job) {
   const run = (queues.get(id) || Promise.resolve())
@@ -61,59 +55,12 @@ function errand(id, job) {
   queues.set(id, run);
   return run;
 }
-
-const clients = new Set();
-const LIMIT = 80, PER_ARTIST = 6, MAX_GUESSES = 100;
-const file = storePath();
-const date = () => new Date(Date.now()).toISOString().slice(0,10);
-let tonight = date(), keep;
-let frames = load(file, saved => saved?.date === tonight && Array.isArray(saved.frames)
-  ? saved.frames.filter(f => f && names[f.design] && valid(f.lines) && Array.isArray(f.votes)) : []);
-try { keep = keeper(file, () => ({ date:tonight, frames }), 4000); }
-catch (err) { console.warn('Frames in memory only:', err.message); }
-function night(){
-  if(tonight === date()) return;
-  tonight = date();
-  frames = [];
-  keep?.changed();
-}
-function row(c, frame) {
-  const {id, by, name, lines, score, votes, design} = frame;
-  const mine = by === c.id;
-  const seen = mine || votes.some(v => v.by === c.id);
-  return {id, name, lines, score, mine, guesses:votes.length,
-    correct:votes.filter(v => v.choice === design).length,
-    ...(seen ? {design} : {})};
-}
-function wall(c) {
-  c.send({t:'wall', rows:frames.map(f=>row(c,f)).reverse()});
-}
-function next(c) {
-  const [f] = frames.filter(f => f.by !== c.id && f.votes.length < MAX_GUESSES &&
-    !f.votes.some(v => v.by === c.id)).sort((a,b) => a.votes.length - b.votes.length);
-  c.send({t:'puzzle', row:f ? row(c,f) : null});
-}
-function guess(c,m) {
-  const f = frames.find(f=>f.id===m.id);
-  if(!f || f.by===c.id || !Number.isInteger(m.choice) || !names[m.choice]) return c.send({t:'gone'});
-  let vote = f.votes.find(v=>v.by===c.id);
-  if(!vote) {
-    if(f.votes.length >= MAX_GUESSES) return c.send({t:'gone'});
-    vote = {by:c.id, choice:m.choice};
-    f.votes.push(vote);
-    keep?.changed();
-    for(const o of clients) if(o.id===f.by) o.send({t:'reaction', id:f.id, name:c.name,
-      choice:m.choice, correct:m.choice===f.design});
-  }
-  const {id, design, guesses, correct} = row(c,f);
-  c.send({t:'answer',id, design, choice:vote.choice, guesses, correct});
-}
 function goal(c, current) {
   const player_id = c.id;
-  if (!player_id || current === c.goal) return;
+  if (current === c.goal) return;
   c.goal = current;
   errand(player_id, async () => {
-    const r = await platform('game/goal-progress', { player_id, label: 'Tattoo match (%)', current, target: IDEA });
+    const r = await platform('game/goal-progress', { player_id, label: 'First year in your house', current, target: 3 });
     if (r.progress) c.send({ t: 'progress', progress: r.progress });
   });
 }
@@ -124,45 +71,76 @@ function grant(c, kind, reason) {
     c.send({ t: 'reward', kind, granted: r.granted === true, progress: r.progress });
   });
 }
-function finish(c, m) {
-  const r = c.round;
-  c.round = null;
-  const elapsed = r && performance.now()-r.at;
-  if(!c.id || !r || elapsed < 3500 || elapsed > (SECONDS+10)*1000 || !valid(m.lines))
-    return c.send({t:'saved',id:null});
-  const {score,length} = judge(r.design,m.lines);
-  if(length < 35) return c.send({t:'saved',id:null});
-  goal(c,Math.min(IDEA,score));
-  if(score>=VOTE) grant(c,'vote','tattoo_match');
-  if(score>=IDEA) grant(c,'proposal','steady_hand');
-  const id=randomUUID();
-  const own=frames.filter(f=>f.by===c.id);
-  if(own.length >= PER_ARTIST) frames.splice(frames.indexOf(own[0]),1);
-  if(frames.length>=LIMIT) frames.shift();
-  frames.push({id,by:c.id,name:c.name,design:r.design,lines:m.lines,score,votes:[]});
-  keep?.changed();
-  c.send({t:'saved',id,score});
-}
-function act(c,m){
-  if(m.t==='begin' && Number.isInteger(m.design) && names[m.design]){
-    c.round={at:performance.now(),design:m.design};
-    return;
-  }
-  if(m.t==='finish')return finish(c,m);
-  if(m.t==='preview' && c.id && c.round){
-    const now=performance.now();
-    const r=c.round;
-    if(now-r.at<=SECONDS*1000 && now-(r.preview||r.at)>3500 && valid(m.lines)){
-      r.preview=now;
-      goal(c,Math.min(IDEA,judge(r.design,m.lines).score));
+
+// ---------- the land registry ----------
+// papers: edition number -> Map of player id -> { name, log, home: [i, price] | null }
+const clients = new Set(), file = storePath(), now = () => editionOn(Date.now());
+let today = now(), keep;
+const papers = load(file, (saved) => {
+  const out = new Map();
+  for (const [n, buyers] of Object.entries(saved?.papers || {})) {
+    const ed = onSale(Number(n)) && edition(Number(n)), m = new Map();
+    if (!ed || !Array.isArray(buyers)) continue;
+    for (const b of buyers) {
+      const st = Array.isArray(b) && typeof b[0] === 'string' && play(ed, b[2]);
+      if (st) m.set(b[0], { name: plainName(b[1]), log: b[2], home: st.home });
     }
+    out.set(Number(n), m);
+  }
+  return out;
+});
+try {
+  keep = keeper(file, () => ({ papers: Object.fromEntries([...papers].map(([n, m]) => [n, [...m].map(([id, b]) => [id, b.name, b.log])])) }), 4000);
+} catch (err) { console.warn('Houses kept in memory only:', err.message); }
+
+function onSale(n) { return Number.isInteger(n) && n <= now() && n >= now() - BACK; }
+function midnight() {
+  if (today === now()) return;
+  today = now();
+  for (const n of papers.keys()) if (!onSale(n)) papers.delete(n);
+  keep?.changed();
+  for (const c of clients) if (c.greeted) c.send({ t: 'day', today });
+}
+// A public handle for a purchase that gives away nothing about the player.
+const handle = (n, id) => createHash('sha1').update(n + ':' + id).digest('base64url').slice(0, 10);
+function street(c, n, news) {
+  const all = [...(papers.get(n) || [])].filter(([, b]) => b.home), mine = all.find(([id]) => id === c.id)?.[1].home;
+  // Keep the newest, but never lose the people who bought the same house.
+  const near = mine ? all.filter(([, b]) => b.home.i === mine.i).slice(-MAX_SHOWN / 2) : [], shown = new Set([...all.slice(-MAX_SHOWN / 2), ...near]);
+  c.send({ t: 'street', n, ...(news ? { news } : {}), rows: [...shown].map(([id, b]) => ({ id: handle(n, id), i: b.home.i, price: b.home.price, name: b.name, ...(id === c.id ? { mine: true } : {}) })) });
+}
+const starts = (long, short) => short.every((m, i) => JSON.stringify(m) === JSON.stringify(long[i]));
+// The player sends their whole Saturday so far. It counts only if it carries on
+// from what the registry already has; otherwise they get the registry's version.
+function saturday(c, { n, log }) {
+  if (!onSale(n)) return;
+  const ed = edition(n), st = play(ed, log);
+  if (!st) return c.send({ t: 'log', n, log: papers.get(n)?.get(c.id)?.log || [] });
+  c.paper = n;
+  if (!c.id) { if (st.home) { c.bought = true; street(c, n); } return; }
+  let m = papers.get(n);
+  const old = m?.get(c.id), before = old ? play(ed, old.log) : play(ed, []);
+  if (old && (log.length <= old.log.length || !starts(log, old.log))) {
+    if (JSON.stringify(log) !== JSON.stringify(old.log)) c.send({ t: 'log', n, log: old.log });
+    c.bought = !!old.home;
+    if (old.home) street(c, n);
     return;
   }
-  if(!c.id)return;
-  if(m.t==='wall')return wall(c);
-  if(m.t==='next')return next(c);
-  if(m.t==='guess')return guess(c,m);
+  if (!log.length) { c.bought = false; return; }
+  if (!m) papers.set(n, m = new Map());
+  if (!old && m.size >= MAX_BUYERS) m.delete(m.keys().next().value);
+  m.set(c.id, { name: c.name, log: log.map((x) => [...x]), home: st.home });
+  keep?.changed();
+  c.bought = !!st.home;
+  goal(c, st.done ? 3 : st.home ? 2 : 1);
+  if (st.home) street(c, n);
+  if (st.home && !before.home) for (const o of clients) if (o !== c && o.paper === n && o.bought) street(o, n, handle(n, c.id));
+  if (st.done && !before.done) {
+    grant(c, 'vote', 'first_year');
+    if (sums(ed, st.home).line > 0) grant(c, 'proposal', 'better_off');
+  }
 }
+
 async function authenticate(c) {
   const { player_id = '', token: secret = '', name = '' } = c.claims;
   if ([player_id, secret, name].some((v) => typeof v !== 'string' || v.length > 512)) return c.line.close(1008);
@@ -172,30 +150,31 @@ async function authenticate(c) {
     if (c.line.closed) return;
     for (const o of clients) if (o !== c && o.id === auth.player_id) o.line.close(4001);
     c.claims = { player_id: auth.player_id, token: auth.token, name: auth.name || '' };
+    c.id = auth.player_id;
+    c.name = plainName(auth.name);
     c.send({ t: 'auth', auth: c.claims, progress });
-    c.id=auth.player_id;
-    c.name=plainName(auth.name);
   } catch (err) {
     console.warn('Ballot desk closed, carrying on as a guest:', err.message);
     c.send({ t: 'guest' });
     if (!c.line.closed) setTimeout(() => { if (!c.line.closed && !c.id) authenticate(c); }, 20_000).unref();
   }
+  // Either way the page now knows which paper is today's, and sends its Saturday.
+  c.send({ t: 'day', today });
 }
 
-const COST = new Map([['finish', 1500], ['wall', 1000], ['next', 400]]);
 function onMessage(c, m) {
   if (!m || typeof m !== 'object' || typeof m.t !== 'string' || Array.isArray(m)) return c.line.close(1008);
-  night();
-  const now = performance.now();
-  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (COST.get(m.t) || 250);
-  if (c.bucket > now + 2000) return c.line.close(1008);
+  midnight();
+  const at = performance.now();
+  c.bucket = Math.max(c.bucket ?? -Infinity, at - 6000) + 250;
+  if (c.bucket > at + 2000) return c.line.close(1008);
   if (m.t === 'hello') {
     if (c.greeted) return;
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
     authenticate(c);
-  } else if (c.greeted) act(c, m);
+  } else if (c.greeted && m.t === 'log') saturday(c, m);
 }
 
 // ---------- http ----------
@@ -206,7 +185,7 @@ function json(res, status, body) {
 async function onRequest(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const path = (req.url || '/').split('?')[0];
-  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: [...clients].filter(c=>c.greeted).length });
+  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: [...clients].filter((c) => c.greeted).length });
   if ((req.method === 'GET' || req.method === 'HEAD') && assets.has(path)) {
     const { body, zip, type, tag } = assets.get(path);
     res.setHeader('Cache-Control', 'no-cache');
@@ -228,9 +207,9 @@ async function onRequest(req, res) {
     for await (const chunk of req) if ((raw += chunk).length > 4096) return json(res, 413, { error: 'too large' });
     try { body = JSON.parse(raw); } catch { return json(res, 400, { error: 'bad json' }); }
     if (typeof body?.player_id !== 'string' || typeof body.name !== 'string') return json(res, 400, { error: 'player_id and name needed' });
-    const name=plainName(body.name);
-    for(const c of clients) if(c.id===body.player_id) c.name=name;
-    for (const f of frames) if (f.by === body.player_id) f.name = name;
+    const name = plainName(body.name);
+    for (const c of clients) if (c.id === body.player_id) c.name = name;
+    for (const m of papers.values()) { const b = m.get(body.player_id); if (b) b.name = name; }
     keep?.changed();
     return json(res, 200, { ok: true });
   }
@@ -253,38 +232,27 @@ server.on('upgrade', (req, stream, head) => {
     if ((req.url || '').split('?')[0] !== '/ws' || full) {
       return stream.end(`HTTP/1.1 ${full ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
     }
-    const c = {
-      ip,
-      id: '',
-      name: 'A stranger',
-      claims: {},
-      send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); },
-    };
-    const ws = accept(req, stream, {
-      most: LONGEST_MESSAGE,
-      onmessage: (m) => onMessage(c, m),
-      onclose: () => { clients.delete(c); },
-    });
+    const c = { ip, id: '', name: 'A stranger', claims: {}, paper: null, bought: false, send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); } };
+    const ws = accept(req, stream, { most: LONGEST_MESSAGE, onmessage: (m) => onMessage(c, m), onclose: () => { clients.delete(c); } });
     if (!ws) return;
     c.line = ws;
     clients.add(c);
     if (head?.length) stream.unshift(head);
-  } catch(err){console.error('Upgrade failed:',err); stream.destroy();}
+  } catch (err) { console.error('Upgrade failed:', err); stream.destroy(); }
 });
 
 setInterval(() => {
   try {
-    night();
-    const now = Date.now();
-    for (const c of clients) if (now - c.line.heard > 45_000) c.line.end(); else c.line.ping();
-  } catch(err){console.error("Tick failed:",err);}
+    midnight();
+    const at = Date.now();
+    for (const c of clients) if (at - c.line.heard > 45_000) c.line.end(); else c.line.ping();
+  } catch (err) { console.error('Tick failed:', err); }
 }, 15_000).unref();
 
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
-night();
 server.listen(port, host, () => {
-  console.log('The midnight express is open on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  console.log('The gazette is out on', host + ':' + server.address().port, '| kept in', file || 'memory only');
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { keep?.flush(); process.exit(0); });
   const register = (tries = 0) => platform('game/goal', { goal: GOAL }).catch((err) => {
     console.warn('Goal not registered:', err.message);

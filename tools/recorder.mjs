@@ -1,5 +1,8 @@
 // A stand-in Canvas 2D context that writes down what it is asked to draw.
 // tools/paint.py turns the notes into a PNG; the tests use it to drive the client.
+import { readFileSync } from 'node:fs';
+// Letter widths for a font about as wide as Georgia, in ems.
+const WIDTHS = JSON.parse(readFileSync(new URL('./widths.json', import.meta.url), 'utf8'));
 const PLAIN = ['setTransform', 'translate', 'rotate', 'scale', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo', 'rect', 'arc', 'ellipse', 'fill', 'stroke', 'clip', 'fillRect', 'strokeRect', 'clearRect', 'fillText', 'strokeText', 'setLineDash', 'drawImage'];
 
 export function recorder({ keep = true } = {}) {
@@ -9,7 +12,7 @@ export function recorder({ keep = true } = {}) {
   const gradient = (kind) => (...args) => { const g = { kind, args, stops: [] }; g.addColorStop = (s, c) => g.stops.push([s, c]); return g; };
   ctx.createLinearGradient = gradient('linear');
   ctx.createRadialGradient = gradient('radial');
-  ctx.measureText = (t) => ({ width: String(t).length * parseFloat(/([\d.]+)px/.exec(state.font)?.[1] || 12) * (/serif/.test(state.font) && /700/.test(state.font) ? 0.69 : 0.58) });
+  ctx.measureText = (s) => { const size = parseFloat(/([\d.]+)px/.exec(state.font)?.[1] || 12), w = WIDTHS[/[789]00|bold/.test(state.font) ? 700 : 400]; let sum = 0; for (const ch of String(s)) sum += w[ch] ?? .6; return { width: sum * size }; };
   ctx.getImageData = (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(128) });
   for (const k of Object.keys(state)) Object.defineProperty(ctx, k, { get: () => state[k], set: (v) => { if (v === undefined || (typeof v === 'number' && !Number.isFinite(v))) throw Error(k + ' set to ' + v); state[k] = v; note([k, v]); } });
   for (const fn of PLAIN) {

@@ -1,44 +1,52 @@
-// Motor, rail joints, brakes and the arrival bell.
+// Paper, a camera, a doorbell, and a small tune for each season.
+const KEY = 'fibbing_mute';
+const TUNES = [[523, 659, 784, 1047, 880, 784, 659, 784], [587, 740, 880, 1175, 988, 880, 740, 880], [440, 523, 659, 880, 784, 659, 523, 494], [392, 494, 587, 784, 740, 587, 494, 392]];
 export class Sound {
-  constructor(){
-    try{this.muted=localStorage.getItem('ink_mute')==='yes'}catch{}
-  }
-  enable(){
-    if(this.muted)return;
-    try{
-      this.ctx??=new AudioContext();
-      this.ctx.resume().catch(()=>{});
-      if(!this.motor){
-        const c=this.ctx;
-        this.vol=c.createGain();this.vol.gain.value=0;this.vol.connect(c.destination);
-        this.motor=c.createOscillator();this.motor.type='sawtooth';this.motor.frequency.value=109;
-        this.motor.connect(this.vol);this.motor.start();
+  constructor() { this.muted = false; try { this.muted = localStorage.getItem(KEY) === 'yes'; } catch {} }
+  wake() {
+    if (this.muted) return;
+    try {
+      if (!this.ctx) {
+        const c = this.ctx = new AudioContext();
+        this.out = c.createGain(); this.out.gain.value = .8; this.out.connect(c.destination);
+        const b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        this.noise = b;
       }
-    }catch{this.muted=true}
+      this.ctx.resume().catch(() => {});
+    } catch { this.muted = true; }
   }
-  toggle(){
-    this.muted=!this.muted;
-    try{localStorage.setItem('ink_mute',this.muted?'yes':'no')}catch{}
-    if(this.muted)this.ctx?.suspend().catch(()=>{});
-    else{this.enable();this.bell()}
+  toggle() {
+    this.muted = !this.muted;
+    try { localStorage.setItem(KEY, this.muted ? 'yes' : 'no'); } catch {}
+    if (this.muted) this.ctx?.suspend().catch(() => {}); else { this.wake(); this.bell(); }
   }
-  buzz(down){
-    if(this.vol)this.vol.gain.setTargetAtTime(down?.047:0,this.ctx.currentTime,.009)
+  note(hz, end, len, vol, type = 'sine', wait = 0) {
+    const c = this.ctx;
+    if (this.muted || !c) return;
+    const o = c.createOscillator(), v = c.createGain(), at = c.currentTime + wait;
+    o.type = type; o.frequency.setValueAtTime(hz, at); o.frequency.exponentialRampToValueAtTime(end, at + len);
+    v.gain.setValueAtTime(.0001, at); v.gain.linearRampToValueAtTime(vol, at + .008); v.gain.exponentialRampToValueAtTime(.0001, at + len);
+    o.connect(v); v.connect(this.out); o.start(at); o.stop(at + len + .02);
   }
-  hit(hz,end,duration,volume,type='sine',delay=0){
-    const c=this.ctx;
-    if(this.muted||!c)return;
-    const o=c.createOscillator(),v=c.createGain(),at=c.currentTime+delay;
-    o.type=type;o.frequency.setValueAtTime(hz,at);o.frequency.exponentialRampToValueAtTime(end,at+duration);
-    v.gain.setValueAtTime(volume,at);v.gain.exponentialRampToValueAtTime(.0001,at+duration);
-    o.connect(v);v.connect(c.destination);o.start(at);o.stop(at+duration+.01);
+  hiss(hz, len, vol, wait = 0, kind = 'bandpass') {
+    const c = this.ctx;
+    if (this.muted || !c) return;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), v = c.createGain(), at = c.currentTime + wait;
+    s.buffer = this.noise; f.type = kind; f.frequency.value = hz; f.Q.value = .9;
+    v.gain.setValueAtTime(vol, at); v.gain.exponentialRampToValueAtTime(.0001, at + len);
+    s.connect(f); f.connect(v); v.connect(this.out); s.start(at); s.stop(at + len);
   }
-  bell(){for(const f of [884,1310,2053])this.hit(f,f*.99,.88,.065)}
-  warn(){for(let i=0;i<5;i++)this.hit(310+i*65,58,.135,.14,'square',i*.11)}
-  bump(type){
-    if(type==='brake'||type==='curve')this.hit(1190,725,1.1,.08,'sawtooth');
-    if(type==='tunnel')this.hit(112,38,2.9,.18,'triangle');
-    this.hit(156,31,.49,.32,'triangle');
-  }
-  rail(){this.hit(120,40,.23,.09,'triangle');this.hit(92,30,.2,.08,'triangle',.13)}
+  paper() { this.hiss(3200, .12, .16); this.hiss(1900, .16, .1, .07); }
+  tap() { this.note(520, 420, .06, .07, 'triangle'); }
+  bell() { this.note(988, 980, .5, .1); this.note(784, 778, .8, .1, 'sine', .22); }
+  // the shutter, then a slide whistle heading for the truth
+  pull(len) { this.hiss(4200, .05, .3); this.hiss(2600, .06, .25, .1); this.note(1150, 210, len, .07, 'triangle', .5); }
+  truth() { this.note(150, 48, .3, .35, 'triangle'); this.hiss(900, .12, .2); this.note(233, 220, .5, .08, 'sawtooth', .1); this.note(185, 174, .7, .08, 'sawtooth', .1); }
+  post() { this.hiss(1500, .5, .14); this.note(220, 90, .12, .2, 'triangle', .85); this.note(200, 80, .12, .18, 'triangle', 1.02); }
+  no() { this.note(262, 247, .22, .09, 'sawtooth'); this.note(196, 160, .5, .09, 'sawtooth', .24); }
+  yes() { [523, 659, 784, 1047, 1319].forEach((f, i) => this.note(f, f, .5, .1, 'triangle', i * .09)); for (let i = 0; i < 5; i++) this.note(2600 + i * 310, 2500 + i * 300, .12, .03, 'sine', .55 + i * .05); }
+  season(s, len) { TUNES[s].forEach((f, i) => { this.note(f, f, .7, .055, 'sine', i * len / 8); this.note(f * 2, f * 2, .3, .018, 'sine', i * len / 8); }); }
+  bill() { this.hiss(2400, .1, .2); this.note(180, 110, .2, .2, 'triangle', .06); }
+  perk() { this.note(880, 880, .12, .1, 'triangle'); this.note(1319, 1319, .4, .1, 'triangle', .1); }
 }
