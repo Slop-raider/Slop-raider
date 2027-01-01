@@ -1,52 +1,111 @@
-// Paper, a camera, a doorbell, and a small tune for each season.
-const KEY = 'fibbing_mute';
-const TUNES = [[523, 659, 784, 1047, 880, 784, 659, 784], [587, 740, 880, 1175, 988, 880, 740, 880], [440, 523, 659, 880, 784, 659, 523, 494], [392, 494, 587, 784, 740, 587, 494, 392]];
+// Tactile Web Audio foley: eyelid blinks, watering eye shimmer, spot chimes,
+// drowsy misses, dawn birdsong, and crisp Morning Flipbook page flips.
+
 export class Sound {
-  constructor() { this.muted = false; try { this.muted = localStorage.getItem(KEY) === 'yes'; } catch {} }
-  wake() {
+  constructor() {
+    try { this.muted = localStorage.getItem('blink_mute') === 'yes'; } catch { this.muted = false; }
+    this.ctx = null;
+    this.strainGain = null;
+    this.strainOsc = null;
+  }
+
+  enable() {
     if (this.muted) return;
     try {
-      if (!this.ctx) {
-        const c = this.ctx = new AudioContext();
-        this.out = c.createGain(); this.out.gain.value = .8; this.out.connect(c.destination);
-        const b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0);
-        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-        this.noise = b;
-      }
+      this.ctx ??= new AudioContext();
       this.ctx.resume().catch(() => {});
-    } catch { this.muted = true; }
+      if (!this.strainOsc) {
+        const c = this.ctx;
+        this.strainGain = c.createGain();
+        this.strainGain.gain.value = 0;
+        this.strainGain.connect(c.destination);
+        this.strainOsc = c.createOscillator();
+        this.strainOsc.type = 'sine';
+        this.strainOsc.frequency.value = 396;
+        this.strainOsc.connect(this.strainGain);
+        this.strainOsc.start();
+      }
+    } catch {
+      this.muted = true;
+    }
   }
+
   toggle() {
     this.muted = !this.muted;
-    try { localStorage.setItem(KEY, this.muted ? 'yes' : 'no'); } catch {}
-    if (this.muted) this.ctx?.suspend().catch(() => {}); else { this.wake(); this.bell(); }
+    try { localStorage.setItem('blink_mute', this.muted ? 'yes' : 'no'); } catch {}
+    if (this.muted) {
+      this.ctx?.suspend().catch(() => {});
+    } else {
+      this.enable();
+      this.flip();
+    }
   }
-  note(hz, end, len, vol, type = 'sine', wait = 0) {
+
+  tone(f0, f1, dur, vol, type = 'sine', delay = 0) {
     const c = this.ctx;
     if (this.muted || !c) return;
-    const o = c.createOscillator(), v = c.createGain(), at = c.currentTime + wait;
-    o.type = type; o.frequency.setValueAtTime(hz, at); o.frequency.exponentialRampToValueAtTime(end, at + len);
-    v.gain.setValueAtTime(.0001, at); v.gain.linearRampToValueAtTime(vol, at + .008); v.gain.exponentialRampToValueAtTime(.0001, at + len);
-    o.connect(v); v.connect(this.out); o.start(at); o.stop(at + len + .02);
+    const o = c.createOscillator();
+    const g = c.createGain();
+    const at = c.currentTime + delay;
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(20, f0), at);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + dur);
+    g.gain.setValueAtTime(Math.max(0.0002, vol), at);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g);
+    g.connect(c.destination);
+    o.start(at);
+    o.stop(at + dur + 0.015);
   }
-  hiss(hz, len, vol, wait = 0, kind = 'bandpass') {
-    const c = this.ctx;
-    if (this.muted || !c) return;
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), v = c.createGain(), at = c.currentTime + wait;
-    s.buffer = this.noise; f.type = kind; f.frequency.value = hz; f.Q.value = .9;
-    v.gain.setValueAtTime(vol, at); v.gain.exponentialRampToValueAtTime(.0001, at + len);
-    s.connect(f); f.connect(v); v.connect(this.out); s.start(at); s.stop(at + len);
+
+  // Continuous gentle rising shimmer when eyes start watering (water in 0..1)
+  strain(water) {
+    if (!this.strainGain || !this.ctx || this.muted) return;
+    const level = water > 0 ? Math.min(0.045, water * 0.045) : 0;
+    this.strainGain.gain.setTargetAtTime(level, this.ctx.currentTime, 0.06);
+    if (this.strainOsc) {
+      this.strainOsc.frequency.setTargetAtTime(360 + water * 190, this.ctx.currentTime, 0.08);
+    }
   }
-  paper() { this.hiss(3200, .12, .16); this.hiss(1900, .16, .1, .07); }
-  tap() { this.note(520, 420, .06, .07, 'triangle'); }
-  bell() { this.note(988, 980, .5, .1); this.note(784, 778, .8, .1, 'sine', .22); }
-  // the shutter, then a slide whistle heading for the truth
-  pull(len) { this.hiss(4200, .05, .3); this.hiss(2600, .06, .25, .1); this.note(1150, 210, len, .07, 'triangle', .5); }
-  truth() { this.note(150, 48, .3, .35, 'triangle'); this.hiss(900, .12, .2); this.note(233, 220, .5, .08, 'sawtooth', .1); this.note(185, 174, .7, .08, 'sawtooth', .1); }
-  post() { this.hiss(1500, .5, .14); this.note(220, 90, .12, .2, 'triangle', .85); this.note(200, 80, .12, .18, 'triangle', 1.02); }
-  no() { this.note(262, 247, .22, .09, 'sawtooth'); this.note(196, 160, .5, .09, 'sawtooth', .24); }
-  yes() { [523, 659, 784, 1047, 1319].forEach((f, i) => this.note(f, f, .5, .1, 'triangle', i * .09)); for (let i = 0; i < 5; i++) this.note(2600 + i * 310, 2500 + i * 300, .12, .03, 'sine', .55 + i * .05); }
-  season(s, len) { TUNES[s].forEach((f, i) => { this.note(f, f, .7, .055, 'sine', i * len / 8); this.note(f * 2, f * 2, .3, .018, 'sine', i * len / 8); }); }
-  bill() { this.hiss(2400, .1, .2); this.note(180, 110, .2, .2, 'triangle', .06); }
-  perk() { this.note(880, 880, .12, .1, 'triangle'); this.note(1319, 1319, .4, .1, 'triangle', .1); }
+
+  openEyes() {
+    this.tone(190, 310, 0.11, 0.045, 'triangle');
+  }
+
+  blink() {
+    this.strain(0);
+    this.tone(240, 88, 0.13, 0.075, 'triangle', 0);
+    this.tone(125, 215, 0.13, 0.05, 'sine', 0.21);
+  }
+
+  spot(step) {
+    const root = 440 * 2 ** ((Math.min(step, 12) * 1.1) / 12);
+    this.tone(root, root * 1.005, 0.36, 0.075, 'sine', 0);
+    this.tone(root * 1.5, root * 1.505, 0.44, 0.055, 'triangle', 0.065);
+  }
+
+  wrong() {
+    this.tone(165, 92, 0.24, 0.11, 'triangle', 0);
+    this.tone(124, 74, 0.28, 0.08, 'sine', 0.06);
+  }
+
+  sleep() {
+    this.strain(0);
+    const notes = [330, 261.6, 220, 174.6];
+    notes.forEach((f, i) => this.tone(f, f * 0.96, 0.62, 0.055, 'sine', i * 0.16));
+  }
+
+  dawn() {
+    this.strain(0);
+    const chord = [392, 493.9, 587.3, 784];
+    chord.forEach((f, i) => this.tone(f, f * 1.008, 0.85, 0.05, 'triangle', i * 0.08));
+    // Tiny sunlit bird chirp
+    this.tone(1480, 2120, 0.11, 0.032, 'sine', 0.38);
+    this.tone(1720, 2360, 0.12, 0.03, 'sine', 0.52);
+  }
+
+  flip() {
+    this.tone(520, 210, 0.055, 0.05, 'triangle', 0);
+    this.tone(940, 420, 0.038, 0.028, 'sine', 0.012);
+  }
 }

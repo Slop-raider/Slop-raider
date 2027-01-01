@@ -175,10 +175,8 @@ def render(w, h, ops, layers=(), done=None):
             size = float(m.group(1)) if m else 12.0
             serif = 'Georgia' in st['font'] or 'serif' in st['font'] and 'sans-serif' not in st['font']
             bold = 1 if any(k in st['font'] for k in ('700', '800', '900', 'bold')) else 0
-            # Charter, drawn a little wide, takes up the room Georgia does.
-            call('select_font_face', c, b'Bitstream Charter' if serif else b'DejaVu Sans', 0, bold)
-            lean = -.2 if 'italic' in st['font'] else 0
-            call('set_font_matrix', c, (D * 6)(size * (1.08 if serif else 1), 0, size * lean, size, 0, 0))
+            call('select_font_face', c, b'DejaVu Serif' if serif else b'DejaVu Sans', 0, bold)
+            call('set_font_size', c, D(size))
             words = str(a[0]).encode('utf-8')
             x, y = a[1], a[2]
             ext = Extents()

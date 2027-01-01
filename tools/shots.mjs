@@ -1,40 +1,93 @@
-// Plays one Saturday without a browser and records every screen for tools/paint.py.
-// node tools/shots.mjs <folder> [width height] [day offset]
-import { writeFileSync } from 'node:fs';
+// Captures Canvas 2D JSON snapshots of Every Blink across desktop & mobile
+// and key gameplay beats so tools/paint.py can render PNGs for visual inspection.
 import { openPage } from './fakedom.mjs';
-const [dir, w = 1280, h = 800, day = 0] = process.argv.slice(2);
-let now = 5000;
+import { writeFileSync, mkdirSync } from 'node:fs';
+
+let now = 2000;
+let seed = 17;
+Math.random = () => {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 0x100000000;
+};
 performance.now = () => now;
-Date.now = () => Date.UTC(2027, 0, 1 + +day, 12);
-Math.random = () => .44;
-globalThis.TESTING = true;
-let wire;
-globalThis.WebSocket = class { constructor() { wire = this; this.readyState = 1; } send() {} };
-const page = openPage({ width: +w, height: +h, keep: true });
-const { edition } = await import('../public/gazette.mjs');
-await import('../public/app.mjs');
-const ed = edition(1 + +day), tag = w + 'x' + h + '-';
-async function shot(name, ms = 0) { now += ms; page.listeners.resize[0](); await page.pump(); if (name) writeFileSync(`${dir}/${tag}${name}.json`, JSON.stringify(page.snapshot())); }
-const click = async (label, ms = 0) => { const b = page.button(label); if (!b) throw Error('no button ' + label); b.click(); await shot('', ms); };
-const wide = ed.listings[0], other = ed.listings[4];
-await shot('1-paper');
-await click(wide.title); await shot('2-listing');
-await click('Pull back'); await shot('3-pull-a', 300); await shot('3-pull-b', 1900); await shot('3-pull-c', 3000);
-await click('Back to'); await shot('4-inspected', 50);
-await click('Offer $'); await shot('5-post', 700); await shot('5-reply', 2200);
-await click(page.button('Move in') ? 'Move in' : 'Back to');
-if (page.button('The paper')) {
-  await shot('6-refused', 50);
-  await click('The paper'); await click(other.title); await shot('7-other', 50);
-  for (let i = 0; i < 99 && page.button('thousand more'); i++) page.button('thousand more').click();
-  await shot(''); await click('Offer $', 4000); await shot('8-sold');
-  await click('Move in');
+globalThis.WebSocket = class {};
+
+const p = openPage({ width: 1280, height: 800, keep: true });
+const mod = await import('../public/app.mjs');
+const dbg = mod._debug;
+
+mkdirSync('.check', { recursive: true });
+
+async function shot(name, width = 1280, height = 800) {
+  Object.assign(p.window, { innerWidth: width, innerHeight: height });
+  p.listeners.resize[0]();
+  now += 20;
+  await p.pump();
+  writeFileSync('.check/' + name + '.json', JSON.stringify(p.snapshot()));
 }
-await shot('9-keys', 1700); await shot('9-spring', 3800); await shot('9-autumn', 10000); await shot('9-winter', 4800); await shot('', 2500); await shot('');
-await shot('a-result', 100);
-const i = page.button('Skip') ? 0 : ed.listings.indexOf(other), mine = JSON.parse(page.store.get('deceptively_spacious_v1')).logs[1 + +day].findLast((m) => m[0] === 'offer');
-const rows = [['Margo', 30], ['Pim', -6], ['Wren', 4], ['Bartholomew the 3rd', 0], ['Kit', 11], ['Odd', 4]].map(([name, d], q) => ({ id: 'r' + q, i: mine[1], price: Math.min(120, mine[2] + d), name }));
-rows.push({ id: 'z', i: (mine[1] + 1) % 6, price: 71, name: 'Jo' });
-wire.onmessage({ data: JSON.stringify({ t: 'street', n: 1 + +day, rows }) });
-await shot('b-street', 100);
-await click('See what the'); await shot('c-peek', 100);
+
+// 1. Title screen (desktop & phone)
+await shot('01-title-desktop', 1280, 800);
+await shot('02-title-phone', 390, 844);
+
+// 2. Ordinary bedroom (Blink 0, studying)
+dbg.startNight();
+await shot('03-ordinary-room', 1280, 800);
+
+// 3. Watering eyes at 7.4s hold!
+dbg.state.holding = true;
+dbg.state.holdTime = 7.4;
+await shot('04-watering-eyes', 1280, 800);
+
+// 4. Blink 1: Two Doors! (spot mode)
+dbg.state.holding = false;
+dbg.state.holdTime = 0;
+dbg.state.water = 0;
+dbg.state.lidClose = 0;
+dbg.state.mode = 'spot';
+dbg.state.applied = 1;
+await shot('05-blink1-two-doors', 1280, 800);
+
+// 5. Mid-night surrealism (Blink 6, showing two doors + nose handle + drained sea cart + escaped photo man + more!)
+dbg.state.applied = 6;
+dbg.state.spotted = 5;
+dbg.state.mistakes = 1;
+dbg.state.mode = 'spot';
+await shot('06-mid-night-chaos', 1280, 800);
+await shot('07-mid-night-phone', 390, 844);
+
+// 6. Full 12-blink surreal dawn room inside Morning Flipbook!
+dbg.openFlipbook({
+  owner: 'Your Night',
+  deck: [
+    'two_doors', 'nose_handle', 'sea_cart', 'man_gone',
+    'moon_egg', 'window_giraffe', 'man_sill', 'lamp_jellyfish',
+    'rug_pond', 'man_cart', 'books_bread', 'bed_fox',
+  ],
+  maxPage: 12,
+  survived: true,
+  mistakes: 1,
+  missedId: null,
+});
+dbg.setFlipPage(10, false); // Page where the photo man is inside the painting pushing the shopping cart!
+await shot('08-flipbook-man-in-cart', 1280, 800);
+dbg.setFlipPage(12, false); // Dawn final page!
+await shot('09-flipbook-dawn-desktop', 1280, 800);
+await shot('10-flipbook-dawn-phone', 390, 844);
+
+// 7. Also render a showcase frame with the remaining 12 mutations so every single mutation gets visually inspected!
+dbg.openFlipbook({
+  owner: 'Showcase',
+  deck: [
+    'door_ajar', 'sea_cart', 'sea_puddle', 'curtain_vines',
+    'clock_melt', 'plant_sunflower', 'cat_giant', 'mirror_dog',
+    'water_goldfish', 'ceiling_slippers', 'ceiling_disco', 'slippers_ducks',
+    'duvet_checker',
+  ],
+  maxPage: 13,
+  survived: false,
+  mistakes: 3,
+  missedId: 'duvet_checker',
+});
+dbg.setFlipPage(13, false);
+await shot('11-other-mutations-showcase', 1280, 800);
