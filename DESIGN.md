@@ -1,55 +1,55 @@
-# Ticktown
+# Snowmelt
 
-You’re the clock in a little town square. It’s 8:59 AM and someone needs your help. The town waits for your first touch. Left to itself after that, it takes about two minutes to reach midnight.
+You start as a single snowflake resting on a snowy mountain peak. Drag left or right (or press Left/Right) to melt and steer downhill through a soft paper-cut valley all the way to the open sea in about two minutes.
 
-## Playing the clock
+## How it plays
 
-Drag around the dial in either direction. A full turn of the red hand moves the town one hour. Drag the sun sideways to cover several hours at once. Light follows on a spring, so the shadows can swing past you. The clock winds back as far as 6 AM.
+- **Leaning and carving:** Drag left or right anywhere on the canvas—or hold left/right of center, or press Left/Right (`A`/`D`)—to lean downhill. Soft earth yields immediately and blooms green along your banks. Slate rock outcrops deflect glancing streams or dam head-on flow into an expanding glowing pool until water spills over the top.
+- **Growing heavier:** Touch sparkling hillside trickles to swallow them. As volume rises from Snow Drip to Mighty Torrent, your channel widens, your sound deepens, and your steering gains heavy momentum. A tiny drip is blocked by a sleeping sheep; a brook gently nudges sheep aside; a mighty torrent can uproot and carry the red barn.
+- **Floating treasures:** An old boot, one furious goose, a rowing boat with a man still fishing in it, an upright piano, and the red barn float along behind your river head when picked up. Smooth, sweeping bends keep them centered in the current; sharp yanks sling them outward onto the banks.
 
-Release to let time run. Hold still on the dial to freeze the minute. The barber keeps cutting and the ice cream can still melt. Tap **Chime** to make everyone look up. Ring within six town minutes of the hour and the mayor goes into the fountain.
+## Valley choices
 
-The wish panel shows the next clue. Tapping the panel opens help. The book opens the town chronicle. Both pause the day. The speaker toggles sound. The music box follows the clock forward and backward, with a tick every three town minutes.
+Four valley landmarks and a valley-floor village respond to where you route your water:
 
-| Keys | Action |
+1. **Farmer's Field:** Parched cracked earth that drinks flow volume to bloom emerald green with swaying golden wheat.
+2. **Dry Mill:** Needs steady volume to spin its waterwheel and puff flour from the chimney.
+3. **Frog Bend:** A wide outer curve full of lily pads; cutting the inside corner is faster, while sweeping the bend sets the frogs hopping and singing.
+4. **Valley Village:** Built right on the natural valley floor. Steering around spares the cottages; running straight through splashes town and encourages it to rebuild slightly away over time.
+5. **Cliff Waterfall:** Reaches a thundering mist-and-rainbow cascade if you arrive with enough volume left.
+
+## Ending and naming
+
+When you reach the sea, the roaring water hushes to distant waves and a warm chord. Over several seconds the camera lifts to frame the entire valley from summit to ocean, showing your glowing line through blooming green while carried treasures—including the fisherman—drift out onto the waves. You then name your river and let it dry into the shared valley.
+
+## Shared valley landscape
+
+Every finished river reshapes the persistent valley stored in `valley.json` (location chosen from `SLOP_VALLEY_FILE`, `SLOP_TOWN_FILE`, `STATE_DIRECTORY`, `XDG_STATE_HOME`, `~/.local/state/slop-raider`, or temp storage):
+
+- **Pale beds and canyons:** Finished rivers dry into pale grooves that give later drips a faster ride; repeatedly used channels deepen into multi-tiered canyons.
+- **Oxbow duck lakes:** Established bends bypassed by newer rivers turn into calm round ponds with bobbing ducks.
+- **Shifting villages and named bridges:** Settlements gradually drift toward nearby water, and wooden bridges appear across established crossings bearing the names of earlier rivers.
+
+## Controls
+
+| Input | Action |
 | --- | --- |
-| Left and Right | Wind backward and forward |
-| Down | Freeze the clock |
-| Space | Chime |
-| H or ? | Help |
-| B | Chronicle |
-| M | Sound |
-| Enter after success | Advance to midnight |
+| Drag left / right (or hold) | Melt and lean downhill |
+| Left / Right or A / D | Melt and lean downhill |
+| Space / Enter | Melt from summit or confirm river name |
+| M | Toggle sound |
+| H, V, or ? | Open or close the Shared Valley ledger |
 
-## Three wishes
+## Ballot and runtime
 
-The wishes rotate with the town’s day number. The characters with thought bubbles are the ones to watch.
+The server runs on Node 22 with `./run.sh` (`exec node server.mjs`) and no build step, serving static modules from `public/`, `GET /health`, `GET /ws`, and `POST /internal/rename`. The browser records a run-length-encoded lean tape and sends it on finish; the server replays it deterministically with `public/sim.mjs` against the valley revision captured when the run began.
 
-1. **Love at first toot.** Chime from 10:00 through 10:24 AM to keep the postman at the fountain. The tuba player arrives at 10:35. Going back before 10 cancels his wait.
-2. **The bakery thief.** Ring from 12:10 through 12:39 PM to snag the thief’s coat. Wind back past noon to shut the window before he gets loose at 1 PM.
-3. **Two spoons, one sundae.** Hold still for two real seconds from 2:15 through 2:44 PM. Wind ahead to Grandma’s arrival at 3:15 PM before the cone melts four real seconds later.
+- **Progress bar:** Advances across mid-valley, first awakened landmark, and reaching the sea.
+- **Vote:** Awarded on reaching the sea and naming a river.
+- **Proposal (Idea):** Awarded on reaching the sea after awakening at least 2 landmarks and carrying at least 2 floating treasures all the way to open water.
+- Guest play continues automatically if the Ballot service is unavailable.
 
-Missed a chance? Wind back and try again. A wish stays granted once it succeeds. **Midnight** on the wish panel then lets you finish early.
+## Verification
 
-## Trust and trouble
-
-Five hearts represent 100 trust. Winding backward costs about three times as much as winding forward. Chiming costs five points. Holding still starts costing trust after one second. At zero, a repairman climbs a ladder for 18 seconds. Between noon and 1 PM he climbs back down for lunch at half speed. If he reaches the top first, the clock gets replaced and the day ends without a chronicle entry.
-
-There are two optional pranks. Hold the dial still for four seconds straight to leave the barber’s customer bald. Ring on the hour to dunk the mayor. They count even if they happen before the wish comes true.
-
-## The next morning
-
-At midnight the town records a page whether the wish succeeded or failed. The postman and musician can share a noisy home, the thief can go to work for the baker, and Grandma can open a sundae stand. An overworked barber brings a wig shop to town.
-
-People who play at the same time run independent clocks. Their pages enter the shared book in finishing order. The server keeps the latest 1,000 pages and the lasting changes to the square in `town.json`. The save location comes from `SLOP_TOWN_FILE`, the service state directory, user state storage or temporary storage. The browser keeps a tape of the current day’s inputs to replay after a lost connection while the tab remains open.
-
-## Ballot
-
-The server plays back the inputs with the same clock simulation as the browser. The progress bar tracks the first wish step, the completed wish and midnight. Finishing with a granted wish earns a vote. Finishing with the wish and both pranks also earns a proposal. Platform cooldowns apply. Guest play works when the ballot service is unavailable.
-
-## Runtime and checks
-
-The game uses Node 22, Canvas 2D and Web Audio. `./run.sh` starts the foreground server with no build step. `/health` reports the number of connected players. The browser loads relative modules and connects to `/ws` for the town and the ballot bridge.
-
-`node --test test/*.test.mjs` covers the wishes, clock, repairman, server replay, HTTP routes, WebSocket frames, controls, ballot integration and persistence. The integration test connects the actual handlers to an in-memory transport, a simulated browser and a mock ballot service.
-
-`node tools/stills.mjs shots` records sample scenes. `python3 tools/paint.py shots/*.json` renders them to PNG with Cairo.
+- `node --test test/*.test.mjs` runs unit tests for river physics, rock pooling, sheep/barn weight scaling, flotsam carry vs. beaching, and shared valley evolution, plus an end-to-end integration test with the HTTP/WebSocket server, simulated browser client, mock Ballot desk, and disk persistence across restarts.
+- `node tools/stills.mjs shots && python3 tools/paint.py shots/*.json` renders gameplay and full-valley overview scenes to PNG via Cairo.

@@ -1,10 +1,11 @@
-// Keeps the town chronicle on disk, outside the repo, so it survives restarts and deploys.
+// Keeps the shared valley on disk, outside the repo, so it survives restarts and deploys.
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 
 export function storePath(env = process.env) {
+  if (env.SLOP_VALLEY_FILE) return env.SLOP_VALLEY_FILE;
   if (env.SLOP_TOWN_FILE) return env.SLOP_TOWN_FILE;
   let home = '';
   try { home = env.HOME || homedir(); } catch {}
@@ -19,28 +20,28 @@ export function storePath(env = process.env) {
     try {
       mkdirSync(place, { recursive: true, mode: 0o700 });
       accessSync(place, constants.W_OK);
-      return join(place, 'town.json');
+      return join(place, 'valley.json');
     } catch {}
   }
   return null;
 }
 
-// Reads what was saved, or null. A file that can't be used is put aside, never overwritten.
+// Reads what was saved, or null. A broken file is preserved aside, never overwritten silently.
 export function load(file, use) {
   if (!file) return use(null);
   let text;
   try { text = readFileSync(file, 'utf8'); } catch (err) {
-    if (err.code !== 'ENOENT') console.warn('Memory file unreadable:', err.message);
+    if (err.code !== 'ENOENT') console.warn('Valley file unreadable:', err.message);
     return use(null);
   }
   try { return use(JSON.parse(text)); } catch (err) {
-    console.warn('Memory file broken, starting a fresh one:', err.message);
+    console.warn('Valley file broken, starting fresh:', err.message);
     try { renameSync(file, file + '.broken'); } catch {}
     return use(null);
   }
 }
 
-export function keeper(file, pack, wait = 3000) {
+export function keeper(file, pack, wait = 2500) {
   let timer = null, busy = false, dirty = false;
   if (file) mkdirSync(dirname(file), { recursive: true });
   async function save() {
@@ -53,7 +54,7 @@ export function keeper(file, pack, wait = 3000) {
       await rename(file + '.new', file);
     } catch (err) {
       dirty = true;
-      console.warn('Memory not saved:', err.message);
+      console.warn('Valley not saved:', err.message);
     } finally { busy = false; }
   }
   function later() { timer ??= setTimeout(save, wait).unref(); }
@@ -66,7 +67,7 @@ export function keeper(file, pack, wait = 3000) {
         writeFileSync(file + '.last', JSON.stringify(pack()));
         renameSync(file + '.last', file);
         dirty = false;
-      } catch (err) { console.warn('Memory not saved on exit:', err.message); }
+      } catch (err) { console.warn('Valley not saved on exit:', err.message); }
     },
   };
 }
