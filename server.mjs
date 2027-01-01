@@ -1,20 +1,20 @@
-// HTTP and WebSocket front door for Breakfast Without Blame. See PLATFORM.md for the contract.
+// HTTP and WebSocket front door for Seven Kilos. See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { Bedroom } from './bedroom.mjs';
+import { Border } from './border.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL = 'Get breakfast without being blamed → Vote · Be lying down already when your own mischief crashes, and still get breakfast → Idea';
+const GOAL = 'Work one shift and get 3 grateful postcards at dawn → Vote · Get all 5 → Idea';
 const MAX_CONNECTIONS = 400;
 const MAX_PER_IP = 32;
-const LONGEST_MESSAGE = 32768;
+const LONGEST_MESSAGE = 8192;
 
 const TYPES = { html: 'text/html', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
 const assets = new Map();
@@ -74,21 +74,13 @@ function report(id, kind, body) {
 }
 
 const clients = new Set();
-// Everyone's bedroom has a different visitor, so each client gets its own message, or none.
-function broadcast(messageFor) {
-  for (const c of clients) {
-    const msg = c.greeted && messageFor(c);
-    if (msg) c.send(msg);
-  }
-}
-
 let keep = null;
 const file = storePath();
-const world = load(file, (saved) => new Bedroom(saved, () => keep?.changed(), report, broadcast));
+const world = load(file, (saved) => new Border(saved, () => keep?.changed(), report));
 try {
   keep = keeper(file, () => world.pack());
 } catch (err) {
-  console.warn('Bedroom in memory only:', err.message);
+  console.warn('Border in memory only:', err.message);
 }
 
 async function authenticate(c) {
@@ -104,7 +96,7 @@ async function authenticate(c) {
     c.send({ t: 'auth', auth: c.claims, progress });
     c.id = auth.player_id;
     c.name = plainName(auth.name);
-    world.welcome(c);
+    c.send(world.desk(c));
   } catch (err) {
     console.warn('Ballot desk unavailable, playing as guest:', err.message);
     c.send({ t: 'guest' });
@@ -115,14 +107,14 @@ async function authenticate(c) {
 function onMessage(c, m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return c.line.close(1008);
   const now = performance.now();
-  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (m.t === 'progress' ? 200 : 400);
+  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + 400;
   if (c.bucket > now + 2000) return c.line.close(1008);
   if (m.t === 'hello') {
     if (c.greeted) return;
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
-    c.send(world.snapshot(c));
+    c.send(world.desk(c));
     authenticate(c);
   } else if (c.greeted) {
     world.hear(c, m);
@@ -168,7 +160,6 @@ async function onRequest(req, res) {
     }
     const clean = plainName(body.name);
     for (const c of clients) if (c.id === body.player_id) { c.name = clean; }
-    world.rename(body.player_id, clean);
     return json(res, 200, { ok: true });
   }
   return json(res, 404, { error: 'not found' });
@@ -193,6 +184,7 @@ server.on('upgrade', (req, stream, head) => {
     }
     const c = {
       ip,
+      mark: ip ? createHash('sha256').update('seven kilos ' + ip).digest('base64url').slice(0, 12) : '',
       id: '',
       name: 'GUEST',
       claims: {},
@@ -228,7 +220,7 @@ setInterval(() => {
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
 server.listen(port, host, () => {
-  console.log('Breakfast Without Blame listening on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  console.log('Seven Kilos listening on', host + ':' + server.address().port, '| kept in', file || 'memory only');
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, () => { keep?.flush(); process.exit(0); });
   }

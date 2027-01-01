@@ -80,7 +80,9 @@ def render(w, h, ops, layers=(), done=None):
             if n == 'lineWidth':
                 call('set_line_width', c, D(a[0]))
             continue
-        if n == 'lineCap':
+        if n == 'globalCompositeOperation':
+            call('set_operator', c, {'source-over': 2, 'lighter': 12, 'screen': 15, 'multiply': 14, 'destination-out': 8}[a[0]])
+        elif n == 'lineCap':
             call('set_line_cap', c, caps.get(a[0], 0))
         elif n == 'lineJoin':
             call('set_line_join', c, joins.get(a[0], 0))
@@ -144,7 +146,7 @@ def render(w, h, ops, layers=(), done=None):
             call('close_path', c)
         elif n == 'arc':
             x, y, r, s, e = a[:5]
-            call('arc', c, *nums(x, y, r, s, e))
+            call('arc_negative' if len(a) > 5 and a[5] else 'arc', c, *nums(x, y, r, s, e))
         elif n == 'ellipse':
             x, y, rx, ry, turn, s, e = a
             m = (D * 6)()
@@ -175,7 +177,7 @@ def render(w, h, ops, layers=(), done=None):
             size = float(m.group(1)) if m else 12.0
             serif = 'Georgia' in st['font'] or 'serif' in st['font'] and 'sans-serif' not in st['font']
             bold = 1 if any(k in st['font'] for k in ('700', '800', '900', 'bold')) else 0
-            call('select_font_face', c, b'DejaVu Serif' if serif else b'DejaVu Sans', 0, bold)
+            call('select_font_face', c, b'DejaVu Serif' if serif else b'DejaVu Sans', 1 if 'italic' in st['font'] else 0, bold)
             call('set_font_size', c, D(size))
             words = str(a[0]).encode('utf-8')
             x, y = a[1], a[2]

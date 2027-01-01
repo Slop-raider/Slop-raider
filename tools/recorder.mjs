@@ -4,7 +4,7 @@ const PLAIN = ['setTransform', 'translate', 'rotate', 'scale', 'beginPath', 'clo
 
 export function recorder({ keep = true } = {}) {
   const ops = [], stack = [], ctx = { ops };
-  const state = { fillStyle: '#000000', strokeStyle: '#000000', globalAlpha: 1, lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', font: '700 12px sans-serif', textAlign: 'left', textBaseline: 'alphabetic' };
+  const state = { fillStyle: '#000000', strokeStyle: '#000000', globalAlpha: 1, lineWidth: 1, lineCap: 'butt', lineJoin: 'miter', font: '700 12px sans-serif', textAlign: 'left', textBaseline: 'alphabetic', globalCompositeOperation: 'source-over' };
   const note = (op) => { if (keep) ops.push(op); };
   const gradient = (kind) => (...args) => { const g = { kind, args, stops: [] }; g.addColorStop = (s, c) => g.stops.push([s, c]); return g; };
   ctx.createLinearGradient = gradient('linear');

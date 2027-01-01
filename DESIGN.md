@@ -1,85 +1,60 @@
-# Breakfast Without Blame
+# Seven Kilos
 
-It's 4 AM. You're the cat. The bowl is empty, or at least you can see the bottom of it. Wake the human three times before the alarm at 6:00 without being blamed, and breakfast comes early. Another cat shares the bedroom: a real player's earlier night, which can be blamed just like you. A night lasts at most two minutes: one second is one minute on the clock.
+You are the last customs officer before the afterlife. Five travellers cross in one night shift of a few minutes. Everybody gets one suitcase, and seven kilos may go through. You decide what stays. At dawn they write to you.
 
 ## How it plays
 
-- **Tap furniture** to jump there. **Tap a thing** in reach to pat it away from you. **Drag** from a thing to hook, pull or swipe it, or from empty air to push with the paw. Dragging from far away looks around the room on narrow screens. Tapping the cat lets go of the red yarn if you are holding it, or makes it blink slowly, which helps a little when the light is on.
-- **Red yarn:** Drag from the red ball of yarn on the windowsill onto a movable thing, the curtain, or Biscuit’s collar (or tap the ball to take the loose end in your teeth, then tap a thing to snag it). As you hop around, the yarn pays out behind you and catches around furniture corners and bedposts. Tap a second thing to tie the other end, or keep it in your teeth and walk away.
-- Keys: Left and Right hop along the furniture, Down goes to the nearest innocent spot, Space pats or snags, X lets go of the yarn or slow-blinks, M is sound, F is the fridge.
-- The clock doesn't start until the first touch.
+- **Zip:** drag the zip across the case, or tap it.
+- **Rummage:** drag things. They have real weight, pile up, and heavy ones follow the hand more slowly. What is in the case counts on the scale; what is in the tray on the left stays behind. Things can be moved back.
+- **Open:** tap socks, tins, lunchboxes and bottles. Boots, hats and wigs need shaking: tap twice, or shake them while dragging. A thing weighs whatever is hidden in it too, so socks of 1.1 kg are worth a look.
+- **Listen:** hold a thing to the ear on the right to hear its one sentence. There is time for three per traveller. Hearing the same one again is free. About 70 seconds of rummaging boils the kettle; pour the tea and there's time for one more story.
+- **Watch their face:** eyes follow what they care about, and avoid (with a drop of sweat) what shouldn't be there. What matters most gets a sharp breath when it lands in the tray; everything else gets a remark.
+- **Stamp:** tap the stamp or the passport. Over seven kilos, the gate says no.
+- **The needle:** tap the scale to lean on it. That lets one overweight case through per night, and always works for the last traveller.
+- Keys: Space or Enter does the obvious next thing (zip, stamp, next postcard), M is sound.
 
-Everything moves under real weight (`public/phys.mjs`). The cat can't lift. The shelf above the bed hangs crooked, so a marble patted out of its saucer rolls along it by itself. A cactus bites back and hops the other way.
+There is no timer and no score during the shift.
 
-## Noise, warning, light
+## Travellers
 
-Small noises fill a thin bar and make the human mumble; a full bar, or one crash, makes the blanket twitch. Exactly one second later the lamp comes on. A paw in the air, or setting off after that, is an instant strike. If the lamp itself was broken, the human uses a phone as a torch and sees a little less.
+`public/people.mjs` holds all the writing: 13 regulars and 3 who come last. Each has one thing that matters (`heart`), with a weight that never exceeds the limit, except for the last traveller, whose case holds a single thing that is far too heavy.
 
-The eyes go from the crime to the cat, the dog, the other cat, and whoever gets the blame. The verdict (`Night.judge`) adds up what they can see:
+- The first shift is always Opal Finch, the dog, the Great Aldous, the twins and Arlo Wren. After that the cast is whoever this officer hasn't seen for longest, with at most one quick visitor (the dog or the parking ticket) in the middle.
+- **Forbidden:** grudges, unfinished arguments and other people's secrets. Most travellers hide one in something that opens; which kind and where differs by night. Horace Bulstrode has swallowed his: poke him three times.
+- The magician's case has three layers. The next one rises when the case is nearly empty, and the scale shows the weight of all of them from the start.
+- The twins disagree about everything except the thing that matters, about which they both fall silent.
+- If the tray overflows, the lowest thing slides down a hatch for good, but never the thing that matters.
 
-- **Cat:** closeness to the crime, being in mid-jump, sitting where the thing stood, feathers in the mouth, wet fur, earlier strikes, and how awake the human already is. Lying in an innocent spot (rug, laundry, corner, foot of the bed) takes suspicion away, but less each time the same spot is used. If the light comes on while a taut red thread runs straight from the wreckage to the cat's mouth, the human follows it to you and sends you straight to the hallway.
-- **The other cat:** judged by exactly the same sum as you, with its own strikes and its own worn-out hiding places. A paw in the air when the lamp comes on settles it. With two cats in the room, both are trusted a little less.
-- **Biscuit the dog:** always looks guilty, more so when close, with feathers in his mouth, or tangled in red yarn from the wreckage.
-- **The wind:** for things near the window or tied to the curtain, just after a draught.
-- **This old house:** blamed when nobody stands out. It works less well each time.
+## Postcards
 
-A waking without blame removes one Z. A very big pile-up, or a crash while the human is already looking at a resting cat, removes two. Three strikes means the hallway. With company, the last Z only goes if at least one waking was your own work; a small paw print sits on that Z until then.
-
-## The other cat
-
-`public/visitor.mjs` holds the visitor. It plays back a *routine*: the hops, pats and pulls of somebody's night, taken from the relived night (`routineOf`) rather than as raw touches, so they make sense in a room where things stand differently. Times count only the seconds when nobody was looking, in both nights, so its getaway from its own crimes still fits.
-
-- It starts on the windowsill, goes to the shelf where every night begins, and then does what its player did. When it is done it pauses and starts again. It freezes while the lamp is on.
-- Before a hop it looks at the target and wiggles for a second; a dotted line shows where. A hasty getaway has a shorter wiggle.
-- Its paws use the same physics as yours. Missing or unreachable things get a pat in the empty air. It never touches the red yarn.
-- Every thing remembers who last touched it or what touched it (`who`), so each crash has a culprit: you, the visitor, or nobody. A waking by the visitor counts for you if you aren't blamed, but it is never an alibi. Blame landing on it for your work is a framing.
-- Land on its spot and it is offended, then shuffles over. If you have its spot already, it settles beside you or on the floor.
-- After three strikes, if the night isn't over, it is carried out to the hallway and sings behind the door.
-- On a player's first night it comes in through the curtain after the first waking.
-- Your cat is always black, with a rim of moonlight. Visitors are pale, in one of five furs that follows from the player, with a collar and a name tag. On narrow screens the tag waits at the edge and points to a visitor out of view.
-
-The server picks the most recent other player whose cat this player hasn't hosted yet, then whichever cat was here longest ago. Duchess, the cat from across the road, has three prepared routines and comes when there is nobody else.
-
-## Going visiting
-
-After each night of a signed-in player with at least two hops and a touch, their cat becomes a visitor too. What happens to it in other bedrooms is added up until the player opens the fridge: bedrooms, blame, who framed it for what, who took the blame for it, and breakfasts it helped with. A paper note shows this before the night starts, and the fridge keeps it until there is newer news. The best moment is kept as the host's layout and tape; the browser relives it and shows about ten seconds of it from the ceiling.
-
-## Schemes
-
-- The marble reaches the glass about four seconds after a pat, and the glass can take the lamp with it.
-- Every 16 seconds a draught swells the curtain and pushes whatever stands at the right end of the windowsill.
-- Biscuit walks to whatever hits the floor. Bones and pillows keep him longer, and pillows leave feathers on him. Dropping something on him makes him bark.
-- One long piece of red yarn (`public/yarn.mjs`) pulls only when it runs out of slack; its last curl straightens visibly just before tension kicks in. Tie a heavy book to the curtain for the next draught to shift, link two shelves for a chain crash, or loop a breakable around a bedpost onto Biscuit’s collar and loaf on the rug until he gets up for a walk. Stay greedy with the yarn still in your teeth and a falling lamp can yank you right out of your innocent spot.
-- Breaking the alarm clock gives thirty more minutes.
-
-## Endings
-
-Breakfast: one slipper, a raised tail, and the can. Three strikes: the hallway, where tapping sings. Alarm: breakfast at eight. Each is followed by the night seen from the ceiling in ten seconds, with dotted trails, numbered crimes and who got the blame, and then a card.
+`verdict` in `public/shift.mjs` decides, `public/cards.mjs` draws. Something forbidden got through: on fire (grudge), torn in two (argument) or blacked out (secret). Otherwise, if they have what matters, the picture shows it in use with somebody there. If not, a polite card and an empty chair.
 
 ## What strangers leave behind
 
-Everyone shares one bedroom, kept in `bedroom.json` (`storage.mjs` picks the place; `SLOP_BEDROOM_FILE` overrides it). After each night (`remember` in `public/room.mjs`):
+After the postcards an officer may pack one thing from a shelf of twelve with one sentence (up to 110 characters). It turns up in other officers' queues with a small blue-green tag on it, without a name. They hear the line and decide. Each officer counts once. Next time, a note on the desk tells how many found it and how many let it pass. Up to two such things appear per night; the things that fewest officers have seen go first, and ten house lines fill the gaps.
 
-- Each of seven places for breakables counts the nights its object was smashed or knocked down. After 3 it is glued and breaks more easily, after 6 it is wrapped in plastic and only thuds, after 9 the place stays bare for two nights, and then a different object moves in.
-- The perch most used for crimes gets sticky tape, which delays jumping off. The second gets a spray bottle, which goes off when a cat lands there.
-- The fridge lists recent crimes with the name of the cat that did it and who was blamed.
+`words.mjs` refuses links, numbers and abuse. After hearing a stranger's line, a button takes it out of your queue; two officers doing so take it out of everyone's.
 
-Only what the player's own cat broke, and the perches it used, count towards this. The visitor's mess is for tonight.
+Everything confiscated lands on one mountain outside the window, shared by everybody. It grows all week, and on Monday a barge clears it. Some nights a traveller sees something of theirs out there; tap it to put it in their case.
 
 ## Server and rewards
 
-Node 22, no build step and no dependencies. `run.sh` starts `server.mjs`, which serves `public/`, `/health`, `/ws` and `/internal/rename`.
+Node 22, no build step and no dependencies. `run.sh` starts `server.mjs`: static files, `/health`, `/ws` and `/internal/rename`. `border.mjs` keeps the shifts, the luggage and the mountain; `storage.mjs` saves them in `border.json` outside the repo (`SLOP_BORDER_FILE` overrides the place).
 
-The room is described by a short layout text, which ends with tonight's visitor: an id and a packed routine. The server accepts only rooms and visitors it handed out. Player ids never leave the server. The browser plays locally and sends that text with a packed tape of its touches; `bedroom.mjs` relives the same night in small slices and only then records it. The simulation uses only arithmetic and square roots, so browser and server agree to the last bit.
+The server deals a night as a short description (seed, cast, strangers' things). Browser and server work out the same suitcases from it (`deal`). The browser sends only which things went through; `audit` checks that they existed and what they weighed, and judges them again. A shift counts once, and not within 30 seconds of being dealt.
 
-- **Vote:** breakfast without blame.
-- **Idea:** breakfast with at least one perfect alibi, meaning the cat had been resting for a second when its own mischief crashed, or that crashed while the human was watching it rest.
-- The progress bar shows how many times the human was woken without blame.
+- **Vote:** three or more grateful postcards.
+- **Idea:** all five.
 
-If the Ballot service is away, people play as guests. Unconfirmed nights are sent again when the connection returns.
+Without the server the page deals its own night, which earns nothing. Without the Ballot desk people play as guests. An unconfirmed shift is sent again on reconnecting.
+
+## Code
+
+- `physics.mjs`: small rigid-body solver for convex shapes. `bench.mjs`: one suitcase, the tray and the hand.
+- `kinds.mjs`: every object, with weight, material and drawing. `faces.mjs`: travellers. `booth.mjs`: the desk, the two layouts (wide and upright), the gate. `ink.mjs`: the pen.
+- `app.mjs`: the shift from shutter to last postcard. `sound.mjs`: all sound, synthesised.
 
 ## Checking it
 
-- `node --test test/night.test.mjs` covers physics, schemes, suspicion, tapes and memory. `node --test test/visitor.test.mjs` covers the other cat. `node --test test/server.test.mjs` plays a night through the real client and server with a pretend Ballot desk, and sends cats visiting. All three can run side by side.
-- `node tools/bot.mjs 16 fresh` plays whole nights with human-like reaction times and prints how they end. Rooms: `fresh`, `glued`, `plastic`, `bare`, and `company`, where the visitors are other bots' nights.
-- `node tools/stills.mjs shots && python3 tools/paint.py shots/*.json` paints key moments as PNGs.
+- `node --test test/shift.test.mjs`: the writing, dealing, judging, physics, luggage and word filter. `node --test test/server.test.mjs`: a whole shift by hand through the real page and server with a pretend Ballot desk. They can run side by side.
+- `node tools/stills.mjs shots wide` (or `phone`, `short`) plays the page and saves key moments; `contact.mjs`, `people.mjs` and `mail.mjs` make sheets of all objects, travellers and postcards. `python3 tools/paint.py shots/*.json` turns them into PNGs.

@@ -6,7 +6,7 @@ import { recorder } from './recorder.mjs';
 export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8092/game/', keep = false, storage = {} } = {}) {
   const page = { color: [128, 128, 128], errors: [], frames: [], time: performance.now(), ids: new Map(), listeners: {} };
   class El {
-    constructor(tag) { Object.assign(this, { tagName: tag, width: 300, height: 150, children: [], dataset: {}, attrs: {}, listeners: {}, className: '', hidden: false, disabled: false, value: '', words: '', parent: null }); this.style = {}; }
+    constructor(tag) { Object.assign(this, { tagName: tag, _w: 300, height: 150, children: [], dataset: {}, attrs: {}, listeners: {}, className: '', hidden: false, disabled: false, value: '', words: '', parent: null }); this.style = {}; }
     set id(v) { this._id = v; page.ids.set(v, this); }
     get id() { return this._id; }
     set textContent(v) { this.words = String(v); this.children = []; }
@@ -18,6 +18,8 @@ export function openPage({ width = 1100, height = 720, url = 'http://127.0.0.1:8
     getAttribute(k) { return this.attrs[k] ?? null; }
     addEventListener(k, fn) { (this.listeners[k] ||= []).push(fn); }
     fire(k, e = {}) { const ev = { type: k, preventDefault() {}, ...e }; for (const fn of this.listeners[k] || []) fn(ev); }
+    set width(v) { this._w = v; if (this.ctx) this.ctx.ops.length = 0; }
+    get width() { return this._w; }
     setPointerCapture() {}
     focus() {}
     click() { if (!this.onclick || this.hidden) throw Error('nothing happens on clicking ' + (this.id || this.textContent)); this.onclick({}); }

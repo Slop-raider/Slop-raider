@@ -3,72 +3,71 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Breakfast Without Blame</title>
+<title>Seven Kilos</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#070b20;color:#33202e;font:700 15px/1.45 ui-rounded,"Nunito","Trebuchet MS",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
-canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;display:block}
+html,body{margin:0;height:100%;background:#2b1a30;color:#2b1a30;font:600 15px/1.45 "Trebuchet MS","Nunito",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;display:block;outline:none}
 [hidden]{display:none!important}
-button{font:inherit;cursor:pointer;border:0}
-button:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
-#corner{position:fixed;top:12px;right:12px;display:flex;flex-direction:column;gap:7px;z-index:5}
-.pill{min-width:76px;min-height:38px;border-radius:19px;padding:0 15px;background:rgba(8,10,34,.68);color:#dbe8ff;font-size:13px}
-.pill:hover{background:rgba(30,38,86,.9)}
-#skip{position:fixed;right:14px;bottom:14px;z-index:6}
-#card,#sheet{background:#fffbe9;border-radius:8px;box-shadow:0 14px 44px rgba(4,5,22,.55);padding:20px 20px 16px;width:min(92vw,420px)}
-#card{position:fixed;left:50%;bottom:max(14px,4vh);transform:translateX(-50%) rotate(-.6deg);z-index:7;max-height:74vh;overflow:auto}
-h1,h2{margin:0;color:#a3382f;font-weight:900;line-height:1.15;font-size:24px}
-#card p{margin:6px 0 0}
-ol{margin:10px 0 0;padding:0;list-style:none}
-li{padding:6px 0;border-top:1.5px solid #e3d9bd;font-size:14px;line-height:1.35}
-li b{color:#a3382f}li em{font-style:normal;color:#3c6f74}li em.cat{color:#b8402f}
-#reward{color:#3c6f74}
-.row{display:flex;gap:9px;margin-top:14px;flex-wrap:wrap}
-.btn{flex:1;min-height:46px;border-radius:23px;padding:0 18px;background:#33202e;color:#fff6dd;font-weight:900;font-size:16px;white-space:nowrap}
-.btn:hover{background:#513448}
-.btn.quiet{background:#ead9b4;color:#33202e;flex:0 1 auto}
-#overlay{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:rgba(5,7,26,.66);padding:14px}
-#sheet{max-height:86vh;overflow:auto;transform:rotate(.5deg);position:relative}
-#sheet h2{margin-top:8px;text-align:center;letter-spacing:.04em}
-#tally{margin:4px 0 0;text-align:center;font-size:14px;color:#6b5560}
-#note{position:fixed;left:14px;bottom:18px;z-index:5;width:min(270px,calc(100vw - 120px));text-align:left;background:#fffbe9;color:#33202e;border-radius:5px;padding:20px 14px 12px;transform:rotate(-1.6deg);box-shadow:0 8px 24px rgba(4,5,22,.5);font-size:14px;line-height:1.35}
-#note::before,#sheet::before{content:"";position:absolute;left:50%;top:6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#d4574a;box-shadow:0 2px 3px rgba(0,0,0,.3)}
-#note b,#visits b{display:block;color:#a3382f}
-#note:hover{background:#fff}
-@media (max-width:960px){#note{bottom:92px}}
-#visits{margin-top:12px;padding:10px 12px 12px;background:#f6ecc9;border-radius:6px;font-size:14px}
-#visits p{margin:2px 0 0}
-#visits .btn{margin-top:10px;width:100%;min-height:44px;font-size:15px;white-space:normal}
-#away{color:#6b5560;font-size:14px}
+button{font:inherit;cursor:pointer;border:0;color:inherit}
+button:focus-visible,input:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
+#sound{position:fixed;top:10px;right:10px;z-index:5;min-height:36px;border-radius:18px;padding:0 14px;background:rgba(43,26,48,.72);color:#ffe9c2;font-size:13px}
+#sound:hover{background:rgba(74,46,80,.95)}
+.btn{min-height:50px;border-radius:12px;padding:0 24px;background:#a8423a;color:#fff3d6;font-size:17px;font-weight:700;border:3px solid #2b1a30;box-shadow:0 5px 0 #2b1a30}
+.btn:hover{background:#c04f44}
+.btn:active{transform:translateY(4px);box-shadow:0 1px 0 #2b1a30}
+.btn.quiet{background:#e9d3a2;color:#2b1a30}
+.btn.quiet:hover{background:#f6e5bd}
+.btn:disabled{opacity:.55;cursor:default}
+#title{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);z-index:4;text-align:center;width:min(92vw,520px);color:#fff3d6;text-shadow:0 2px 0 #2b1a30,0 0 22px rgba(20,10,40,.75)}
+#title h1{margin:0;font:700 clamp(44px,11vmin,84px)/1 Georgia,"Times New Roman",serif;letter-spacing:-.01em}
+#title p{margin:12px auto 22px;font-size:17px;max-width:25em}
+#note{position:fixed;left:16px;bottom:18px;z-index:5;width:min(290px,calc(100vw - 32px));text-align:left;background:#fbf3dc;border:3px solid #2b1a30;border-radius:4px;padding:14px 16px;transform:rotate(-1.5deg);box-shadow:0 8px 20px rgba(20,8,36,.45);font:500 15px/1.4 Georgia,serif}
+#note b{display:block;font:700 13px "Trebuchet MS",sans-serif;color:#a8423a;margin-bottom:4px}
+#note em{display:block;margin:4px 0}
+#next{position:fixed;left:50%;bottom:max(16px,2.6vh);transform:translateX(-50%);z-index:6;white-space:nowrap}
+#next:active{transform:translate(-50%,4px)}
+#report{position:fixed;left:10px;top:10px;z-index:6;min-height:38px;border-radius:19px;padding:0 16px;background:#26404e;color:#d8f4ee;font-size:13px;white-space:nowrap}
+.sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:min(94vw,520px);max-height:94vh;overflow:auto;background:#fbf3dc;border:4px solid #2b1a30;border-radius:12px;padding:20px 22px;box-shadow:0 16px 44px rgba(20,8,36,.6)}
+.sheet h2{margin:0;font:700 26px/1.15 Georgia,serif;color:#a8423a}
+.sheet p{margin:6px 0 12px}
+#shelf{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;background:#8a5638;border:3px solid #2b1a30;border-radius:8px;padding:8px}
+#shelf button{background:#6a3f2e;border-radius:7px;padding:0;line-height:0;border:3px solid transparent}
+#shelf button:hover{background:#7d4c38}
+#shelf button[aria-pressed=true]{background:#f4d690;border-color:#2b1a30}
+#shelf canvas{width:100%;height:auto;pointer-events:none}
+#line{width:100%;margin:12px 0 4px;padding:12px;font:italic 500 18px Georgia,serif;color:#2b1a30;background:#fffaea;border:3px solid #2b1a30;border-radius:8px}
+#why{min-height:1.45em;margin:0 0 10px;font-size:14px;color:#a8423a}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row .btn{flex:1 1 auto}
+#reward{font-weight:700;color:#2f6a5c}
+@media (max-width:520px){#shelf{grid-template-columns:repeat(4,1fr)}#title{top:38%}}
+@media (max-height:460px){#title p{margin:6px auto 12px}.sheet{padding:12px 16px}#shelf{grid-template-columns:repeat(12,1fr);gap:3px;padding:4px}#note{bottom:8px}}
 #status{position:fixed;left:-9999px}
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="A dark bedroom. Tap furniture to jump there, tap a thing to pat it, drag your paw to push, pull or swipe, or drag from the red ball of yarn to tie things together. Tap yourself to let go of the yarn or slow-blink. Another player’s cat shares the room and can be blamed too. When the blanket twitches, tap somewhere innocent and hold still."></canvas>
-<div id="status" role="status"></div>
-<div id="corner">
-  <button id="btn-fridge" class="pill" type="button">Fridge</button>
-  <button id="btn-sound" class="pill" type="button">Sound on</button>
-</div>
-<button id="note" type="button" hidden><b>While you were out</b><span id="note-text"></span></button>
-<button id="skip" class="pill" type="button" hidden>Skip</button>
-<section id="card" hidden aria-labelledby="card-title">
-  <h1 id="card-title">Breakfast</h1>
-  <p id="card-text"></p>
-  <ol id="card-list"></ol>
-  <p id="reward"></p>
-  <p id="away"></p>
-  <div class="row"><button id="again" class="btn" type="button">Another night</button><button id="card-fridge" class="btn quiet" type="button">The fridge</button></div>
+<canvas id="c" tabindex="0" aria-label="A customs desk at night. Drag things out of the suitcase to the tray on the left, hold them to the ear on the right to hear their story, tap containers to open them, and tap the stamp when the case is seven kilos or less."></canvas>
+<div id="status" role="status" aria-live="polite"></div>
+<button id="sound" type="button">Sound on</button>
+<section id="title"><h1>Seven Kilos</h1><p>You are the last customs officer before the afterlife. Everybody gets one suitcase, and nobody has packed sensibly.</p><button id="go" class="btn" type="button">Open the shutter</button></section>
+<button id="note" type="button" hidden><b id="note-head"></b><em id="note-line"></em><span id="note-text"></span></button>
+<button id="next" class="btn" type="button" hidden>Next postcard</button>
+<button id="report" type="button" hidden>Unkind? Take this line off the border</button>
+<section id="pack" class="sheet" hidden aria-labelledby="pack-title">
+  <h2 id="pack-title">Now you. One thing.</h2>
+  <p id="pack-text">Tuck something into a stranger’s suitcase. Another officer will find it, hold it to their ear and hear your sentence.</p>
+  <div id="shelf"></div>
+  <input id="line" type="text" maxlength="110" autocomplete="off" aria-label="Its one sentence" placeholder="Its one sentence">
+  <p id="why"></p>
+  <div class="row"><button id="tuck" class="btn" type="button">Tuck it in</button><button id="skip" class="btn quiet" type="button">Keep it</button></div>
 </section>
-<div id="overlay" hidden>
-  <article id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-    <h2 id="sheet-title">RECENT CRIMES</h2>
-    <p id="tally"></p>
-    <section id="visits" hidden><b>While you were out</b><p id="visits-text"></p><button id="visits-watch" class="btn" type="button" hidden>Watch the best moment</button></section>
-    <ol id="crimes"></ol>
-    <div class="row"><button id="sheet-close" class="btn" type="button">Close the fridge</button></div>
-  </article>
-</div>
+<section id="end" class="sheet" hidden aria-labelledby="end-title">
+  <h2 id="end-title">End of shift</h2>
+  <p id="end-text"></p>
+  <p id="reward"></p>
+  <div class="row"><button id="again" class="btn" type="button">Another shift</button></div>
+</section>
 <script type="module" src="./app.mjs"></script>
 </body>
 </html>

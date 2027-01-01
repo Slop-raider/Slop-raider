@@ -1,4 +1,4 @@
-// The real server, a pretend Ballot desk, and the real browser client in a pretend browser.
+// The real server, a pretend Ballot desk, and the real page in a pretend browser.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -6,227 +6,100 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loopback } from '../tools/loopback.mjs';
 import { openPage } from '../tools/fakedom.mjs';
-import { playNight } from '../tools/bot.mjs';
-import { packTape, readTape, replay } from '../public/night.mjs';
-import { HOUSE, splitGuest, withGuest } from '../public/visitor.mjs';
-import { freshMemory, layoutOf } from '../public/room.mjs';
+import { deal } from '../public/shift.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(check, what = String(check), ms = 9000) {
-  const end = Date.now() + ms;
-  let v;
-  while (!(v = await check())) { if (Date.now() > end) throw Error('waited in vain for ' + what); await sleep(10); }
-  return v;
-}
+const root = fileURLToPath(new URL('..', import.meta.url)), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(check, what = String(check), ms = 9000) { const end = Date.now() + ms; let v; while (!(v = await check())) { if (Date.now() > end) throw Error('waited in vain for ' + what); await sleep(10); } return v; }
 
-test('server, Ballot desk and browser together', async (t) => {
-  const dir = await mkdtemp(join(root, '.test-bedroom-')), calls = [], desk = { up: true };
+test('server, Ballot desk and page together', async (t) => {
+  const dir = await mkdtemp(join(root, '.test-border-')), calls = [], desk = { up: true };
   const { base, start, stop } = loopback(async (url, opts) => {
-    const body = JSON.parse(opts.body), path = new URL(url).pathname.slice('/internal/'.length);
-    calls.push({ path, body, token: opts.headers['X-Internal-Token'] });
+    const body = JSON.parse(opts.body), path = new URL(url).pathname.slice('/internal/'.length); calls.push({ path, body, token: opts.headers['X-Internal-Token'] });
     if (!desk.up) return new Response(null, { status: 500 });
     const id = body.player_id || 'new';
     return Response.json(path === 'auth/ensure' ? { auth: { player_id: id, token: 'tok-' + id, name: body.name || 'Guest' }, progress: { votes: 0 } } : path.startsWith('game/grant-') ? { granted: true, progress: { votes: 1 } } : { progress: { going: body.current } });
   });
-  const file = join(dir, 'state', 'bedroom.json');
-  process.env.SLOP_BEDROOM_FILE = file;
-  process.env.SLOP_INTERNAL_TOKEN_FILE = join(dir, 'token');
-  process.env.SLOP_PLATFORM_URL = 'http://ballot.local';
+  const file = join(dir, 'state', 'border.json');
+  Object.assign(process.env, { SLOP_BORDER_FILE: file, SLOP_INTERNAL_TOKEN_FILE: join(dir, 'token'), SLOP_PLATFORM_URL: 'http://ballot.local', SLOP_QUICKEST_SHIFT_MS: '200' });
   await writeFile(join(dir, 'token'), ' secret \n');
-  const socks = [];
-  t.after(async () => { for (const s of socks) s.close(); stop(); await rm(dir, { recursive: true, force: true }); });
+  const socks = []; t.after(async () => { for (const s of socks) s.close(); stop(); await rm(dir, { recursive: true, force: true }); });
   await start();
   const granted = (reason) => calls.filter((c) => /grant/.test(c.path) && c.body.reason === reason).map((c) => c.body.player_id);
-
   async function connect(id) {
-    const ws = new WebSocket(base.replace('http', 'ws') + '/ws');
-    const c = { got: [], closed: 0, last: (k) => c.got.findLast((m) => m.t === k), send: (m) => ws.send(JSON.stringify(m)), close: () => ws.close(), raw: ws };
-    socks.push(c);
-    ws.onmessage = (e) => c.got.push(JSON.parse(e.data));
-    ws.onclose = (e) => { c.closed = e.code; };
-    await until(() => ws.readyState === 1, 'socket');
-    c.send({ t: 'hello', auth: id ? { player_id: id, token: 'x', name: id } : {} });
-    await until(() => c.last(desk.up ? 'auth' : 'guest') && c.last('room'), 'hello ' + id);
-    return c;
+    const ws = new WebSocket(base.replace('http', 'ws') + '/ws'), c = { got: [], closed: 0, last: (k) => c.got.findLast((m) => m.t === k), send: (m) => ws.send(JSON.stringify(m)), close: () => ws.close(), raw: ws };
+    socks.push(c); ws.onmessage = (e) => c.got.push(JSON.parse(e.data)); ws.onclose = (e) => { c.closed = e.code; }; await until(() => ws.readyState === 1, 'socket');
+    c.send({ t: 'hello', auth: id ? { player_id: id, token: 'x', name: id } : {} }); await until(() => c.last(desk.up ? 'auth' : 'guest') && c.last('desk'), 'hello ' + id); await sleep(5); return c;
   }
 
   await t.test('health, goal and relative assets', async () => {
     assert.deepEqual(await (await fetch(base + '/health')).json(), { status: 'ok', online_players: 0 });
     await until(() => calls.some((c) => c.path === 'game/goal' && /Vote.*Idea/.test(c.body.goal) && c.token === 'secret'), 'goal');
-    const html = await (await fetch(base + '/')).text();
-    assert.ok(html.includes('src="./app.mjs"') && !/(src|href)="\//.test(html));
-    for (const f of await readdir(new URL('../public/', import.meta.url))) {
-      const r = await fetch(base + '/' + f), body = await r.text();
-      assert.equal(r.status, 200, f);
-      assert.equal(body, await readFile(new URL('../public/' + f, import.meta.url), 'utf8'));
-      assert.doesNotMatch(body, /from '(\.\.|node:)/, f);
-    }
+    const html = await (await fetch(base + '/')).text(); assert.ok(html.includes('src="./app.mjs"') && !/(src|href)="\//.test(html));
+    for (const f of await readdir(new URL('../public/', import.meta.url))) { const r = await fetch(base + '/' + f), body = await r.text(); assert.equal(r.status, 200, f); assert.equal(body, await readFile(new URL('../public/' + f, import.meta.url), 'utf8')); assert.doesNotMatch(body, /from '(\.\.|node:)/, f); }
     for (const p of ['/server.mjs', '/%2e%2e/server.mjs', '/ws', '/nope']) assert.equal((await fetch(base + p)).status, 404, p);
   });
 
   const page = openPage({ url: base + '/game/', storage: { slopraider_auth_v1: JSON.stringify({ player_id: 'pip', token: 'x', name: 'Pip' }) } });
-  const { probe } = await import('../public/app.mjs');
-  const press = async (x, y, X = x, Y = y) => {
-    const a = probe.view.toScreen(x, y), b = probe.view.toScreen(X, Y);
-    page.finger('down', ...a);
-    if (x !== X || y !== Y) { for (let i = 1; i <= 40; i++) { page.finger('move', a[0] + (b[0] - a[0]) * i / 40, a[1] + (b[1] - a[1]) * i / 40); await page.pump(1); } }
-    page.finger('up', ...b);
-    await page.pump(2);
-  };
-  const wait = async (test, what, most = 3000) => { for (let i = 0; i < most && !test(); i++) await page.pump(1); assert.ok(test(), what); };
+  const { probe } = await import('../public/app.mjs'), { S } = probe, px = (x, y) => [x * probe.L.scale + probe.L.ox, y * probe.L.scale + probe.L.oy];
+  const wait = async (check, what, most = 2400) => { for (let i = 0; i < most && !check(); i++) await page.pump(1); assert.equal(probe.error, undefined); assert.ok(check(), what); };
+  const tap = async (x, y) => { page.tap(...px(x, y)); await page.pump(2); };
+  async function carry(b, to, hold = 4) { S.bench.world.bodies.sort((m) => (m === b ? 1 : -1)); const from = [b.x, b.y]; page.finger('down', ...px(...from)); assert.equal(S.bench.held, b, 'picked up the ' + b.thing.name); for (let i = 1; i <= 16; i++) { page.finger('move', ...px(from[0] + (to[0] - from[0]) * i / 16, from[1] + (to[1] - from[1]) * i / 16)); await page.pump(1); } await page.pump(hold); page.finger('up', ...px(...to)); await page.pump(28); }
+  const body = (test) => S.bench.world.bodies.find((b) => test(b.thing));
 
-  await t.test('a whole night by finger: three crimes, no blame, breakfast, a vote', async () => {
-    await page.until(() => page.auth?.player_id === 'pip');
-    await page.pump(5);
-    assert.equal(probe.night.started, false, 'nothing starts before the first touch');
-    const crime = async (from, to, hide) => {
-      const before = probe.night.looks.length;
-      if (!probe.night.under(...from)) { await press(from[0], from[1]); await wait(() => !probe.night.cat.jump, 'landed'); }
-      await press(...from, ...to);
-      await press(...hide);
-      await wait(() => probe.night.looks.length > before || probe.night.over, 'a look round');
-      await wait(() => probe.night.human.state === 'asleep' || probe.night.over, 'back to sleep');
-    };
-    await crime([1003, 290], [1062, 290], [780, 905]);
-    assert.ok(page.audio.starts > 5, 'there is sound');
-    const places = [[225, 800], [700, 780], [70, 880], [780, 905]];
-    for (const [from, to] of [[[1294, 430], [1200, 430]], [[1428, 450], [1530, 450]], [[1292, 222], [1180, 222]], [[1170, 620], [1240, 620]]]) { if (probe.night.over) break; await crime(from, to, places.shift()); }
-    assert.equal(probe.error, undefined);
-    assert.equal(probe.night.over, 'breakfast', JSON.stringify(probe.night.looks));
-    await page.until(() => probe.pending === null, 6000, 'the server to live through it too');
-    assert.equal(probe.room.nights, 1);
-    assert.equal(probe.room.crimes[0].cat, 'PIP');
-    await until(() => granted('breakfast').includes('pip'), 'vote');
-    assert.equal(page.progress.votes, 1);
-  });
-
-  await t.test('the kitchen, the ceiling, the card, the fridge, and another night', async () => {
-    await page.pump(30); assert.equal(probe.ending.part, 'scene');
-    await wait(() => probe.ending.part === 'rewind', 'the ceiling'); await page.pump(60);
-    page.el('skip').click(); await page.pump(2);
-    assert.equal(page.el('card').hidden, false);
-    assert.match(page.el('card-title').textContent, /^Breakfast at [45]:/);
-    assert.match(page.el('reward').textContent, /Vote/);
-    page.el('card-fridge').click();
-    assert.match(page.el('crimes').textContent, /PIP.*Blamed/);
-    page.el('sheet-close').click();
-    page.el('again').click(); await page.pump(5);
-    assert.equal(probe.night.started, false); assert.equal(page.el('card').hidden, true);
-    page.el('btn-sound').click(); assert.equal(page.el('btn-sound').textContent, 'Sound off'); page.el('btn-sound').click();
-    for (const key of ['ArrowDown', 'ArrowRight', ' ', 'ArrowLeft']) { page.listeners.keydown.forEach((f) => f({ key, preventDefault() {} })); await page.pump(70); }
-    assert.ok(probe.night.started, 'keys play too');
-    assert.equal(probe.error, undefined);
-    probe.link.taken = true; probe.link.ws.close();
-  });
-
-  const zed = await connect('zed');
-  await t.test('only nights that happened count', async () => {
-    const plain = layoutOf(freshMemory()), nights = zed.last('room').nights;
-    const refuse = async (m, why) => { zed.send({ t: 'finish', ...m }); assert.equal((await until(() => { const r = zed.last('rejected'); return r?.key === m.key && r; }, why)).reason, why); };
-    await refuse({ key: 'a', layout: plain, tape: 'AAAA' }, 'torn tape');
-    await refuse({ key: 'b', layout: plain, tape: '***' }, 'torn tape');
-    await refuse({ key: 'c', layout: 'edge=glass.0', tape: 'A' }, 'unknown room');
-    await refuse({ key: 'd', layout: plain, tape: 7 }, 'unreadable');
-    assert.equal(granted('breakfast').includes('zed'), false);
-    assert.equal(zed.last('room').nights, nights);
-    let won;
-    for (let seed = 1; !won; seed++) { const p = playNight(plain, { react: 15, seed }); if (p.night.over === 'breakfast') won = p; }
-    zed.send({ t: 'progress', woken: 2 });
-    zed.send({ t: 'finish', key: 'good', layout: plain, tape: packTape(won.tape) });
-    const saved = await until(() => zed.last('saved'), 'saved');
-    assert.equal(saved.over, 'breakfast');
-    assert.equal(saved.room.nights, nights + 1);
-    await until(() => granted('breakfast').includes('zed'), 'vote');
-    zed.send({ t: 'finish', key: 'good', layout: plain, tape: packTape(won.tape) });
-    await until(() => zed.got.filter((m) => m.t === 'saved').length === 2, 'same night again');
-    assert.equal(zed.last('saved').room.nights, nights + 1, 'counted once');
-    // The marble, then two ordinary crimes: a perfect alibi and an Idea.
-    let idea;
-    for (let seed = 1; !idea; seed++) { const p = playNight(plain, { react: 15, seed, schemer: true }); if (p.night.result().idea) idea = p; assert.ok(seed < 60); }
-    zed.send({ t: 'finish', key: 'idea', layout: plain, tape: packTape(idea.tape) });
-    await until(() => granted('perfect_alibi').includes('zed'), 'idea');
-  });
-
-  await t.test('cats go visiting, and come home with news', async () => {
-    // Zed hasn't met Pip's cat yet, and never gets to host his own.
-    const room = zed.last('room'), { guest } = room, back = () => page.auth && probe.note;
-    assert.equal(guest.name, 'PIP', JSON.stringify(guest));
-    assert.doesNotMatch(JSON.stringify(zed.got.filter((m) => m.t === 'room')), /"id"|onId|"pip"/, 'no player ids leave the server');
-    const finish = async (c, key, layout, seed) => { const p = playNight(layout, { react: 15, seed }); c.send({ t: 'finish', key, layout, tape: packTape(p.tape) }); return [p.night, await until(() => c.got.find((m) => m.t === 'saved' && m.key === key), 'saved ' + key)]; };
-    for (const [key, layout] of [['v1', withGuest(room.layout, { vid: 'zz', routine: guest.routine })], ['v2', withGuest(room.layout, { vid: guest.vid, routine: HOUSE[0].routine })], ['v3', withGuest(room.layout, guest) + '.x']]) {
-      zed.send({ t: 'finish', key, layout, tape: 'A' });
-      assert.equal((await until(() => zed.got.find((m) => m.t === 'rejected' && m.key === key), key)).reason, 'unknown visitor');
+  await t.test('a whole shift by hand: five grateful postcards, a Vote and an Idea', async () => {
+    await page.until(() => page.auth?.player_id === 'pip'); await page.pump(5); assert.equal(page.el('title').hidden, false);
+    page.el('go').click(); await wait(() => S.mode === 'arrive', 'somebody comes'); assert.equal(S.trip.id, 'finch'); assert.ok(S.key);
+    for (let i = 0; i < 5; i++) {
+      await wait(() => S.i === i && S.mode === 'arrive' && S.clock > 1, 'traveller ' + i);
+      const { L } = probe, trip = S.trip, tray = [(L.tl + L.tr) / 2, L.rim - 20];
+      if (i) await tap(L.cx, L.rim + 90); else { page.finger('down', ...px(L.cl + 20, L.rim + 38)); for (let n = 1; n < 24; n++) { page.finger('move', ...px(L.cl + 20 + n * 20, L.rim + 38)); await page.pump(1); } page.finger('up', ...px(L.cr, L.rim + 38)); }
+      await wait(() => S.mode === 'work' && S.open === 1, 'the case opens');
+      if (trip.person.last) {
+        await carry(body((o) => o.heart), L.ear, 40); assert.match(S.story.text, /ring me back/); assert.equal(S.ears, 2); await page.pump(30);
+        await tap(...L.stamp); await page.pump(5); assert.equal(S.stamp, 0, 'the gate says no'); assert.match(S.says[0].text, /I can leave it/); await wait(() => /lean on the needle/.test(S.tip), 'a hint');
+        await tap(...L.dial); assert.equal(S.lean, 1);
+      } else {
+        if (i === 0) {
+          await tap(...L.stamp); await page.pump(20); assert.equal(S.stamp, 0, 'too heavy'); assert.match(S.tip, /too much/);
+          for (const k of ['clock', 'boots', 'trophy']) { await carry(body((o) => o.kind === k), L.ear, 30); assert.ok(S.heard.size); } assert.equal(S.ears, 0); await carry(body((o) => o.kind === 'cardigan'), L.ear, 30); assert.equal(S.heard.size, 3, 'three stories, no more');
+          S.heat = 0.9999; await page.pump(8); await tap(...L.kettle); assert.equal(S.ears, 1, 'unless there is tea'); assert.equal(S.heat < 0.1, true);
+        }
+        for (let n = 0; n < 60 && S.bench.things.some((o) => o.ban && o.within !== 'belly' && S.bench.kept().has(o.id) || (!o.heart && o.wave >= S.bench.depth && S.bench.kept().has(o.id) && S.bench.weight > 7) || o.wave > S.bench.depth); n++) {
+          const b = body((o) => !o.heart && S.bench.side([...S.bench.bodies.values()].find((q) => q.thing === o)) === 'case' && !S.bench.things.some((q) => q.within === o.id && q.heart)); if (b && !b.home) { const was = S.says.length; await carry(b, tray); void was; } else await page.pump(20);
+        }
+      }
+      const calls0 = S.bench.weight; assert.ok(calls0 <= 7 || trip.person.last, trip.id + ' ' + calls0);
+      await tap(...L.stamp); assert.ok(S.stamp > 0, 'thunk'); await wait(() => S.mode === 'gate', 'the gate'); assert.ok(S.gone.some((o) => trip.person.things.some((k) => k[5]?.heart && k[0] === o.kind)) || trip.id === 'finch'); await page.pump(60); await tap(300, 300);
     }
-    const [night, saved] = await finish(zed, 'visit', withGuest(room.layout, guest), 2);
-    assert.ok(Number.isInteger(saved.visiting), 'zed’s cat is out too');
-    assert.notEqual(saved.room.guest.vid, guest.vid, 'somebody new next time');
-    assert.ok(!['PIP', 'ZED'].includes(saved.room.guest.name), 'nobody else has played, so the house cat comes');
-
-    // Pip comes back to a note on the fridge.
-    const pip = await connect('pip'), { note } = await until(() => pip.last('note'), 'note');
-    assert.equal(note.beds, 1);
-    assert.equal(note.blamed, night.looks.filter((l) => l.who === 'guest').length);
-    assert.equal(note.film, true);
-    assert.equal(pip.last('room').guest.name, 'ZED', 'and the last stranger who played is in the room');
-    pip.send({ t: 'film' });
-    const film = await until(() => pip.last('film'), 'film');
-    assert.equal(film.host, 'ZED');
-    assert.equal(splitGuest(film.layout)[1].vid, guest.vid);
-    assert.ok(replay(film.layout, readTape(film.tape)).looks.some((l) => l.on === film.on), 'the moment is really in there');
-    pip.send({ t: 'read' });
-    await sleep(20);
-    const eve = await connect('eve');
-    await finish(eve, 'visit2', withGuest(eve.last('room').layout, eve.last('room').guest), 5);
-    const again = await connect('pip');
-    assert.ok(again.last('room').guest.name !== 'PIP');
-    void back;
+    await wait(() => S.mode === 'dawn', 'dawn'); assert.deepEqual(S.verdicts.map((v) => v.how), ['good', 'good', 'good', 'good', 'good']);
+    await page.until(() => S.filed, 6000, 'the office agrees'); assert.equal(page.store.get('sevenkilos_pending'), 'null'); assert.ok(page.audio.starts > 50);
+    await until(() => granted('grateful_postcards').includes('pip') && granted('perfect_dawn').includes('pip'), 'rewards'); assert.ok(calls.some((c) => c.path === 'game/goal-progress' && c.body.current === 3));
   });
-
-  await t.test('the browser shows the note and plays the film', async () => {
-    probe.link.takeBack();
-    await page.until(() => probe.note, 6000, 'a note');
-    await page.pump(3);
-    assert.equal(probe.night.started, true);
-    assert.equal(page.el('note').hidden, true, 'not in the middle of a night');
-    page.el('btn-fridge').click();
-    assert.match(page.el('visits-text').textContent, /^Your cat visited 1 bedroom\. /);
-    const tick = probe.night.tick;
-    page.el('visits-watch').click();
-    await page.until(() => probe.film, 6000, 'the film');
-    await page.pump(400);
-    assert.equal(probe.film.part, 'rewind');
-    await wait(() => !probe.film, 'the film ends');
-    assert.equal(page.el('overlay').hidden, false, 'back at the fridge');
-    assert.equal(probe.night.tick, tick, 'the night waited');
-    page.el('sheet-close').click();
-    await page.pump(5);
-    assert.ok(probe.night.tick > tick);
-    assert.equal(probe.error, undefined);
+  await t.test('postcards, the shelf, and a sentence', async () => {
+    for (let i = 0; i < 5; i++) { await page.pump(30); assert.ok(page.el('status').textContent.includes(S.verdicts[i].text)); page.el('next').click(); } assert.equal(S.mode, 'wall'); await page.pump(60); page.el('next').click(); await page.pump(5);
+    assert.equal(page.el('pack').hidden, false); assert.equal(page.el('shelf').children.length, 12); page.el('shelf').children[0].click(); page.el('tuck').click(); assert.match(page.el('why').textContent, /sentence/);
+    page.el('line').value = 'look at www.spam.com'; page.el('tuck').click(); await page.until(() => /addresses/.test(page.el('why').textContent), 3000, 'a polite no');
+    page.el('line').value = 'It opened the shed, and the shed was ours.'; page.el('tuck').click(); await page.until(() => S.mode === 'over', 3000, 'packed'); assert.match(page.el('reward').textContent, /Vote.*Idea/); assert.match(page.el('end-title').textContent, /^Five/);
+    page.el('sound').click(); assert.equal(page.el('sound').textContent, 'Sound off'); page.el('sound').click();
+  });
+  await t.test('somebody else finds it, and a note comes back', async () => {
+    const zed = await connect('zed'); zed.send({ t: 'start' }); const { key, night } = await until(() => zed.last('night'), 'a night');
+    const g = night.guests.find((o) => o.line.includes('the shed was ours')); assert.ok(g); assert.doesNotMatch(JSON.stringify(zed.got.filter((m) => m.t !== 'auth')), /pip/i, 'no names or ids');
+    const bags = deal(night).map((trip) => trip.things.filter((o) => o.heart || (o.stranger && o.kind === 'key')).map((o) => o.id));
+    zed.send({ t: 'finish', key, bags: [[], [], []] }); await until(() => zed.last('rejected'), 'refused'); zed.send({ t: 'finish', key: 'made-up', bags }); await until(() => zed.last('rejected').why === 'unknown shift', 'refused');
+    await sleep(220); zed.send({ t: 'finish', key, bags }); await until(() => zed.last('dawn'), 'dawn'); zed.send({ t: 'finish', key, bags }); await until(() => zed.got.filter((m) => m.t === 'dawn').length === 2, 'same again'); assert.equal(granted('grateful_postcards').filter((id) => id === 'zed').length, 1, 'paid once');
+    probe.link.ws.close(); await page.until(() => S.note?.seen === 1, 6000, 'the note'); S.mode = 'title'; probe.link.ws.close(); await page.until(() => page.el('note').hidden === false, 8000, 'the note is on the desk'); assert.match(page.el('note-text').textContent, /1 officer found your front door key\. They let it pass/); assert.equal(probe.error, undefined);
     probe.link.taken = true; probe.link.ws.close();
   });
-
   await t.test('renames, twin tabs and nonsense', async () => {
-    const rename = (key, body) => fetch(base + '/internal/rename', { method: 'POST', headers: { 'X-Internal-Token': key }, body }).then((r) => r.status);
+    const rename = (key, b) => fetch(base + '/internal/rename', { method: 'POST', headers: { 'X-Internal-Token': key }, body: b }).then((r) => r.status);
     assert.deepEqual([await rename('no', '{"player_id":"zed","name":"A"}'), await rename('secret', '{"player_id":5}'), await rename('secret', '{'), await rename('secret', '{"player_id":"zed","name":"Zog!"}')], [403, 400, 400, 200]);
-    const one = await connect('twin'), two = await connect('twin');
-    await until(() => one.closed === 4001, 'old tab closed');
-    assert.ok(two.last('room').crimes.some((c) => c.cat === 'ZOG'));
-    const bad = await connect('bad'); bad.raw.stream.emit('data', Buffer.from([1, 2, 3, 4]));
-    assert.equal(bad.raw.readyState, 3);
+    const one = await connect('twin'); await connect('twin'); await until(() => one.closed === 4001, 'old tab closed');
+    const bad = await connect('bad'); for (const m of [{ t: 'finish' }, { t: 'pack', key: 4, line: {} }, { t: 'report', tag: [] }, { t: 'start', met: 'x' }]) bad.send(m); await until(() => bad.last('night'), 'still standing'); bad.raw.stream.emit('data', Buffer.from([1, 2, 3, 4])); assert.equal(bad.raw.readyState, 3);
   });
-
-  await t.test('the room survives a restart, and guests can play without the desk', async () => {
-    const before = (await connect('eve')).last('room');
-    stop(); desk.up = false;
-    assert.equal(JSON.parse(await readFile(file, 'utf8')).nights, before.nights);
-    await start();
-    const kept = JSON.parse(await readFile(file, 'utf8'));
-    assert.ok(kept.visitors.some((v) => v.cat === 'ZOG') && kept.homes.some((h) => h.id === 'pip' && h.trip.beds), 'visitors and news are kept too');
-    const guest = await connect('');
-    assert.deepEqual(guest.last('room').crimes, before.crimes);
-    const { tape } = playNight(before.layout, { react: 15, seed: 3 });
-    guest.send({ t: 'finish', key: 'g', layout: before.layout, tape: packTape(tape) });
-    assert.equal((await until(() => guest.last('saved'), 'guest saved')).room.nights, before.nights + 1);
+  await t.test('the mountain survives a restart, and guests can work without the desk', async () => {
+    const before = (await connect('eve')).last('desk').heap; assert.ok(before.total > 10); stop(); desk.up = false; const kept = JSON.parse(await readFile(file, 'utf8')); assert.equal(kept.heap.total, before.total); assert.equal(kept.luggage.length, 1);
+    await start(); const guest = await connect(''); assert.deepEqual(guest.last('desk').heap, before); guest.send({ t: 'start', met: [] }); const { key, night } = await until(() => guest.last('night'), 'night'); await sleep(220);
+    guest.send({ t: 'finish', key, bags: deal(night).map((trip) => trip.things.filter((o) => o.heart).map((o) => o.id)) }); assert.equal((await until(() => guest.last('dawn'), 'dawn')).hows.filter((h) => h === 'good').length, 5); guest.send({ t: 'pack', key, kind: 'mug', line: 'Nobody else was allowed to touch it.' }); assert.equal((await until(() => guest.last('packed'), 'packed')).ok, true);
   });
 });
