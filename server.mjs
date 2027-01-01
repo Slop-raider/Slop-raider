@@ -5,14 +5,13 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { Gerald } from './gerald.mjs';
+import { Chronicle } from './chronicle.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL = 'Walk Gerald to the next gate → Vote · The next walker keeps your present → Vote · Say the “good boy” that makes him love something → Idea';
-const PATIENCE = Number(process.env.SLOP_CHASE_MS) || 125_000; // between two tries for the same vote
+const GOAL = 'Fulfill a wish by midnight → Vote · Also give a bald haircut and dunk the mayor → Idea';
 const MAX_CONNECTIONS = 400, MAX_PER_IP = 32, LONGEST_MESSAGE = 4096;
 
 const TYPES = { html: 'text/html', mjs: 'text/javascript', css: 'text/css' };
@@ -52,48 +51,17 @@ function errand(id, job) {
   queues.set(id, run);
   return run;
 }
-const VOTES = { delivered: 'gerald_delivered', kept: 'present_kept' };
-const tell = (id, m) => gerald.online(id)?.send({ t: 'reward', ...m });
-function report(kind, { id, current, target }) {
-  if (kind === 'way') { errand(id, async () => { const r = await platform('game/goal-progress', { player_id: id, label: 'Metres to the next gate', current, target }); if (r.progress) tell(id, { kind, progress: r.progress }); }); return; }
-  // Votes and ideas have cooldowns and walkers go home, so what somebody has earned stays
-  // owed until the desk really hands it over.
-  const due = (gerald.owed[id] ||= { votes: [], idea: false });
-  if (VOTES[kind]) { if (due.votes.length < 3) due.votes.push(VOTES[kind]); } else due.idea = true;
-  changed();
-  errand(id, () => pay(id));
-}
-async function pay(id) {
-  const due = gerald.owed[id];
-  if (!due) return;
-  due.tried = Date.now();
-  if (due.votes.length) {
-    const reason = due.votes[0], r = await platform('game/grant-vote', { player_id: id, reason });
-    if (r.granted === true) due.votes.shift();
-    tell(id, { kind: reason, granted: r.granted === true, progress: r.progress });
-  }
-  if (due.idea) {
-    const r = await platform('game/grant-proposal', { player_id: id, reason: 'taught_gerald' });
-    if (r.granted === true) due.idea = false;
-    tell(id, { kind: 'taught', granted: r.granted === true, progress: r.progress });
-  }
-  if (!due.votes.length && !due.idea) delete gerald.owed[id];
-  changed();
-}
-// Asks again for whatever is still owed, a few people at a time.
-function chase() {
-  const now = Date.now();
-  let n = 0;
-  for (const [id, due] of Object.entries(gerald.owed)) { if (now - (due.tried || 0) < PATIENCE) continue; if (++n > 8) break; due.tried = now; errand(id, () => pay(id)); }
+function report(id, kind, body) {
+  errand(id, async () => {
+    const { progress, granted } = await platform('game/' + kind, { player_id: id, ...body });
+    for (const c of clients) if (c.id === id) c.send({ t: 'reward', progress, granted, kind });
+  });
 }
 
-// ---------- the dog ----------
 let keep = null;
-const changed = () => keep?.changed();
-let file = storePath();
-export const gerald = load(file, (saved) => new Gerald({ saved, report, onchange: changed, soonest: process.env.SLOP_SOONEST_MS ? Number(process.env.SLOP_SOONEST_MS) : undefined }));
-try { keep = keeper(file, () => gerald.pack()); } catch (err) { console.warn('He will forget all this:', err.message); file = null; }
-
+const file = storePath();
+const town = load(file, saved => new Chronicle(saved, () => keep?.changed(), report));
+try { keep = keeper(file, () => town.data); } catch (err) { console.warn('Town in memory only:', err.message); }
 const clients = new Set();
 async function authenticate(c) {
   const { player_id = '', token: secret = '', name = '' } = c.claims;
@@ -106,8 +74,8 @@ async function authenticate(c) {
     for (const o of clients) if (o !== c && o.id === auth.player_id) o.line.close(4001);
     c.claims = { player_id: auth.player_id, token: auth.token, name: auth.name || '' };
     c.send({ t: 'auth', auth: c.claims, progress });
-    gerald.identify(c, auth.player_id, plainName(auth.name));
-    if (gerald.owed[c.id]) errand(c.id, () => pay(c.id));
+    c.id = auth.player_id;
+    c.name = plainName(auth.name);
   } catch (err) {
     console.warn('Ballot desk closed, playing as a guest:', err.message);
     c.send({ t: 'guest' });
@@ -115,20 +83,20 @@ async function authenticate(c) {
   }
 }
 
-const COST = { praise: 250, way: 250, start: 900, arrived: 900 };
+
 function onMessage(c, m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return c.line.close(1008);
   const now = performance.now();
-  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (COST[m.t] || 400);
+  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + (m.t === 'play' ? 45 : 400);
   if (c.bucket > now + 1500) return c.line.close(1008);
   if (m.t === 'hello') {
     if (c.greeted) return;
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
-    gerald.join(c); // a dog can't wait for paperwork
+    c.send(town.snapshot());
     authenticate(c);
-  } else if (c.greeted) gerald.hear(c, m);
+  } else if (c.greeted) town.hear(c, m);
 }
 
 // ---------- http ----------
@@ -139,7 +107,7 @@ function json(res, status, body) {
 async function onRequest(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const path = (req.url || '/').split('?')[0];
-  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: gerald.crowd.size });
+  if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', online_players: [...clients].filter(c => c.greeted).length });
   if ((req.method === 'GET' || req.method === 'HEAD') && assets.has(path)) {
     const { body, zip, type, tag } = assets.get(path);
     res.setHeader('Cache-Control', 'no-cache');
@@ -158,7 +126,7 @@ async function onRequest(req, res) {
     for await (const chunk of req) if ((raw += chunk).length > 4096) return json(res, 413, { error: 'too large' });
     try { body = JSON.parse(raw); } catch { return json(res, 400, { error: 'bad json' }); }
     if (typeof body?.player_id !== 'string' || typeof body.name !== 'string') return json(res, 400, { error: 'player_id and name needed' });
-    gerald.rename(body.player_id, plainName(body.name));
+    town.rename(body.player_id, plainName(body.name));
     return json(res, 200, { ok: true });
   }
   return json(res, 404, { error: 'not found' });
@@ -173,27 +141,30 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('upgrade', (req, stream, head) => {
-  stream.on('error', () => {});
-  const ip = String(req.headers['x-real-ip'] || ''), same = ip ? [...clients].filter((c) => c.ip === ip).length : 0;
-  const full = clients.size >= MAX_CONNECTIONS || same >= MAX_PER_IP;
-  if ((req.url || '').split('?')[0] !== '/ws' || full) return stream.end(`HTTP/1.1 ${full ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
-  const c = { ip, id: '', name: 'GUEST', claims: {}, send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); } };
-  const line = accept(req, stream, { most: LONGEST_MESSAGE, onmessage: (m) => onMessage(c, m), onclose: () => { clients.delete(c); gerald.leave(c); } });
-  if (!line) return;
-  c.line = line;
-  clients.add(c);
-  if (head?.length) stream.unshift(head);
+  try {
+    stream.on('error', () => {});
+    const ip = String(req.headers['x-real-ip'] || ''), same = ip ? [...clients].filter((c) => c.ip === ip).length : 0;
+    const full = clients.size >= MAX_CONNECTIONS || same >= MAX_PER_IP;
+    if ((req.url || '').split('?')[0] !== '/ws' || full) return stream.end(`HTTP/1.1 ${full ? '503 Service Unavailable' : '404 Not Found'}\r\nConnection: close\r\n\r\n`);
+    const c = { ip, id: '', name: 'GUEST', claims: {}, send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); } };
+    const line = accept(req, stream, { most: LONGEST_MESSAGE, onmessage: (m) => onMessage(c, m), onclose: () => { clients.delete(c); } });
+    if (!line) return;
+    c.line = line;
+    clients.add(c);
+    if (head?.length) stream.unshift(head);
+  } catch (err) { console.error('Upgrade failed:', err); stream.destroy(); }
 });
 
 setInterval(() => {
-  const now = Date.now();
-  for (const c of clients) if (now - c.line.heard > 45_000) c.line.end(); else c.line.ping();
+  try {
+    const now = Date.now();
+    for (const c of clients) if (now - c.line.heard > 45_000) c.line.end(); else c.line.ping();
+  } catch (err) { console.error('Tick failed:', err); }
 }, 15_000).unref();
-setInterval(() => { try { gerald.tick(); chase(); } catch (err) { console.error('Tick failed:', err); } }, 1000).unref();
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
 server.listen(port, host, () => {
-  console.log('Gerald is waiting on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  console.log('Ticktown listening on', host + ':' + server.address().port, '| kept in', file || 'memory only');
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { keep?.flush(); process.exit(0); });
   const register = (tries = 0) => platform('game/goal', { goal: GOAL }).catch((err) => {
     console.warn('Goal not registered:', err.message);

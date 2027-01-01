@@ -1,92 +1,55 @@
-# There is one dog
+# Ticktown
 
-Everybody on the internet shares one dog. His name is Gerald. You walk him for up to 90 seconds, then hand him to the next stranger. He remembers all of it.
+You’re the clock in a little town square. It’s 8:59 AM and someone needs your help. The town waits for your first touch. Left to itself after that, it takes about two minutes to reach midnight.
 
-## A turn
+## Playing the clock
 
-1. **The card.** Who walked him last and what happened, what he's still wearing or towing, and his habits. Habits that grew since you last looked are marked "new".
-2. **Hello.** You take the leash and he runs the last few metres to you, faster the more often you've walked him. From the third walk he knocks you over.
-3. **The present.** He arrives carrying what the last walker gave him. Keep it (it goes on your shelf) or let him carry it.
-4. **The walk.** 98 metres of street, 90 seconds.
-5. **The photo.** The most ridiculous moment, with a caption, and a one-line report.
-6. **Your present.** Choose what he takes on: something he picked up, or a stick. He trots off with the next stranger, still wearing everything.
+Drag around the dial in either direction. A full turn of the red hand moves the town one hour. Drag the sun sideways to cover several hours at once. Light follows on a spring, so the shadows can swing past you. The clock winds back as far as 6 AM.
 
-If time runs out, the next stranger comes to fetch him. That walk still counts for everything except the vote.
+Release to let time run. Hold still on the dial to freeze the minute. The barber keeps cutting and the ice cream can still melt. Tap **Chime** to make everyone look up. Ring within six town minutes of the hour and the mayor goes into the fountain.
 
-## Controls
+The wish panel shows the next clue. Tapping the panel opens help. The book opens the town chronicle. Both pause the day. The speaker toggles sound. The music box follows the clock forward and backward, with a tick every three town minutes.
 
-| | Touch | Mouse | Keys |
-|---|---|---|---|
-| Pull | Drag from anywhere | Hold and point | Arrows or WASD |
-| Slack | Lift your finger | Release | Release |
-| Good boy | Tap, or the button | Click, or the button | Space |
-| Let go of the leash | Button | Button | X |
+| Keys | Action |
+| --- | --- |
+| Left and Right | Wind backward and forward |
+| Down | Freeze the clock |
+| Space | Chime |
+| H or ? | Help |
+| B | Chronicle |
+| M | Sound |
+| Enter after success | Advance to midnight |
 
-## Gerald
+## Three wishes
 
-- He trots towards the gate by himself. The bubble over his head shows what he wants.
-- Each thing he wants has some will behind it. Pulling against him wears that down until he gives up.
-- Pulling hard for too long, or towing him along at speed, fills a stone in his bubble. When it's full he sits. Give him slack and he gets up. Sometimes he falls asleep; "good boy" wakes him.
-- Your grip gives way if you keep hauling on him. Then he's loose, runs ahead, and waits for you now and then. Touch the end of the leash or him to catch him.
-- If the leash is wound round a lamppost and nobody can move, he walks back along it after a moment.
+The wishes rotate with the town’s day number. The characters with thought bubbles are the ones to watch.
 
-## The leash
+1. **Love at first toot.** Chime from 10:00 through 10:24 AM to keep the postman at the fountain. The tuba player arrives at 10:35. Going back before 10 cancels his wait.
+2. **The bakery thief.** Ring from 12:10 through 12:39 PM to snag the thief’s coat. Wind back past noon to shut the window before he gets loose at 1 PM.
+3. **Two spoons, one sundae.** Hold still for two real seconds from 2:15 through 2:44 PM. Wind ahead to Grandma’s arrival at 3:15 PM before the cone melts four real seconds later.
 
-A chain of 24 points with a real length (3.4 m, then it stretches). It collides with everything on the street, and leans on it with the actual pull:
+Missed a chance? Wind back and try again. A wish stays granted once it succeeds. **Midnight** on the wish panel then lets you finish early.
 
-- **Lampposts, benches, stalls**: it wraps round.
-- **People**: only when taut. Most fall over; old ladies, the bride, the vicar and the ladder man spin.
-- **Tables**: off comes the cloth, onto Gerald. About one time in five nothing falls over. Pull harder and the table goes.
-- **Chairs, cones, bins, menu boards**: hooked and dragged, up to four.
-- **Bride and groom together**: tied the knot.
+## Trust and trouble
 
-## Habits
+Five hearts represent 100 trust. Winding backward costs about three times as much as winding forward. Chiming costs five points. Holding still starts costing trust after one second. At zero, a repairman climbs a ladder for 18 seconds. Between noon and 1 PM he climbs back down for lunch at half speed. If he reaches the top first, the clock gets replaced and the day ends without a chronicle entry.
 
-Sixteen: pigeons, sausages, old ladies, puddles, umbrellas, lampposts, café tables, hats, flowerbeds, doors, weddings, ladders, singing, walking nicely, sitting down, running off.
+There are two optional pranks. Hold the dial still for four seconds straight to leave the barber’s customer bald. Ring on the hour to dunk the mayor. They count even if they happen before the wish comes true.
 
-- "Good boy" adds one point to whatever he is doing, or did in the last 1.3 seconds. It applies at once to your walk and to everybody's Gerald. Three count per habit per walk, twelve per walk.
-- 2, 5, 10 and 18 points make levels 1 to 4. A higher level means he notices from further away, wants it more, and does more damage: at level 1 he sniffs a door or takes one sausage; at level 2 he opens doors; at level 3 he takes the whole string.
-- All habits together hold at most 90 points. When full, each new point shrinks the rest a little, so old habits fade.
-- The weekday with the most praise (five or more) is the one he "loves". He is a little faster that day.
+## The next morning
 
-## What he carries and wears
+At midnight the town records a page whether the wish succeeded or failed. The postman and musician can share a noisy home, the thief can go to work for the baker, and Grandma can open a sundae stand. An overworked barber brings a wig shop to town.
 
-One thing in his mouth, and one each on head, back and neck. Clothes stay on for three more walkers, then fall off. The first thing hooked on the leash is still attached for the next walker.
+People who play at the same time run independent clocks. Their pages enter the shared book in finishing order. The server keeps the latest 1,000 pages and the lasting changes to the square in `town.json`. The save location comes from `SLOP_TOWN_FILE`, the service state directory, user state storage or temporary storage. The browser keeps a tape of the current day’s inputs to replay after a lost connection while the tab remains open.
 
-## Who hands him over
+## Ballot
 
-The latest stranger whose present nobody has seen yet (within a day), otherwise whoever walked him last, even if that was you. People playing at the same time each get their own walk. All praise and reports go into the one memory. The very first Gerald comes from the dogs' home with a slipper.
+The server plays back the inputs with the same clock simulation as the browser. The progress bar tracks the first wish step, the completed wish and midnight. Finishing with a granted wish earns a vote. Finishing with the wish and both pranks also earns a proposal. Platform cooldowns apply. Guest play works when the ballot service is unavailable.
 
-## Votes and ideas
+## Runtime and checks
 
-- **Deliver him in time → vote** (`gerald_delivered`). The server needs at least 15 seconds between start and finish.
-- **The next walker keeps your present → vote** (`present_kept`). Once per present, and only between two different signed-in players.
-- **Say the "good boy" that takes a habit to level 3 or 4 → idea** (`taught_gerald`). Once a day per habit.
+The game uses Node 22, Canvas 2D and Web Audio. `./run.sh` starts the foreground server with no build step. `/health` reports the number of connected players. The browser loads relative modules and connects to `/ws` for the town and the ballot bridge.
 
-Progress is reported as "Metres to the next gate". Anything the platform won't grant yet stays owed (up to three votes and one idea each) and is asked for again about every two minutes, even if the player has left.
+`node --test test/*.test.mjs` covers the wishes, clock, repairman, server replay, HTTP routes, WebSocket frames, controls, ballot integration and persistence. The integration test connects the actual handlers to an in-memory transport, a simulated browser and a mock ballot service.
 
-Without the server there is still a dog; nothing about that walk is remembered.
-
-## How it is made
-
-Plain Node 22, Canvas 2D and WebAudio. No packages, images or sound files.
-
-| File | What it does |
-|---|---|
-| `public/habits.mjs` | Habits, items, clothes, the report. Shared with the server |
-| `public/street.mjs` | Lays out a street from a seed. The first 17 metres are always the same |
-| `public/sim.mjs` | The leash, Gerald, the people, collisions, choosing the photo. No drawing. 120 steps a second |
-| `public/dog.mjs` | Draws Gerald: hairy balls in 3D, so he can face any way |
-| `public/things.mjs`, `folk.mjs`, `scene.mjs`, `pen.mjs` | Items and furniture; people; the street, camera and particles; brush strokes |
-| `public/sound.mjs` | Noises. The tune advances with Gerald's steps |
-| `public/app.mjs`, `link.mjs`, `index.html` | Running order, input, cards; connection and identity |
-| `gerald.mjs` | The server's rules: memory, diary, who earns what |
-| `server.mjs`, `socket.mjs`, `storage.mjs` | HTTP, WebSocket, ballot calls, saving |
-
-The memory is saved as `gerald.json` in `$STATE_DIRECTORY`, `$XDG_STATE_HOME/slop-raider`, `~/.local/state/slop-raider` or the temp directory, whichever is usable first. `SLOP_GERALD_FILE` overrides that. `SLOP_SOONEST_MS` and `SLOP_CHASE_MS` shorten the two waits for the tests.
-
-## Checking
-
-- `node --test test/*.test.mjs` covers the street and leash, whole walks by bots, the rules, and the real server with the real client in a small stand-in browser (`tools/fakedom.mjs`).
-- `node tools/bots.mjs [walks] [asleep|hauler|sensible]` measures how hard the walk is. The sensible bot usually gets home with about 20 seconds left; the other two usually don't.
-- `node tools/stills.mjs OUT [poses|items|street]` and `node tools/play.mjs OUT [phone|short]` record pictures; `python3 tools/paint.py OUT/*.json` turns them into PNGs. These show canvases only, not the HTML cards.
+`node tools/stills.mjs shots` records sample scenes. `python3 tools/paint.py shots/*.json` renders them to PNG with Cairo.

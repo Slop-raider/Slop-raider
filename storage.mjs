@@ -1,11 +1,11 @@
-// Keeps Gerald's memory on disk, outside the repo, so it survives restarts and deploys.
+// Keeps the town chronicle on disk, outside the repo, so it survives restarts and deploys.
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 
 export function storePath(env = process.env) {
-  if (env.SLOP_GERALD_FILE) return env.SLOP_GERALD_FILE;
+  if (env.SLOP_TOWN_FILE) return env.SLOP_TOWN_FILE;
   let home = '';
   try { home = env.HOME || homedir(); } catch {}
   const places = [
@@ -19,7 +19,7 @@ export function storePath(env = process.env) {
     try {
       mkdirSync(place, { recursive: true, mode: 0o700 });
       accessSync(place, constants.W_OK);
-      return join(place, 'gerald.json');
+      return join(place, 'town.json');
     } catch {}
   }
   return null;
