@@ -11,7 +11,7 @@ function remember(auth) {
   try { window.parent?.SlopBallot?.syncAuth?.(auth); } catch {}
 }
 export class Link {
-  constructor(onmessage) { Object.assign(this, { onmessage, ws: null, tries: 0, taken: false, ready: false }); this.connect(); }
+  constructor(onmessage) { Object.assign(this, { onmessage, ws: null, tries: 0, taken: false }); this.connect(); }
   get live() { return this.ws?.readyState === 1; }
   connect() {
     let ws;
@@ -23,13 +23,12 @@ export class Link {
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'auth' && m.auth?.player_id) remember({ player_id: m.auth.player_id, token: m.auth.token, name: m.auth.name || '' });
       if (m.progress) try { window.parent?.SlopBallot?.syncProgress?.(m.progress); } catch {}
-      if (m.t === 'auth' || m.t === 'guest') { this.ready = true;  }
+      if (m.t === 'auth') this.name = String(m.auth?.name || '').toUpperCase().slice(0, 16);
       this.onmessage(m);
     };
     ws.onclose = (e) => {
       if (ws !== this.ws) return;
       this.ws = null;
-      this.ready = false;
       if (e.code === 4001) { this.taken = true; return this.onmessage({ t: 'taken' }); } // another tab is running
       this.onmessage({ t: 'lost' });
       this.later();

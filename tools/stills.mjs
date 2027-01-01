@@ -1,69 +1,65 @@
-// Renders key gameplay scenes to Canvas JSON so tools/paint.py can turn them into PNGs for inspection.
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { openPage } from './fakedom.mjs';
-import { initialValley, evolveValley, SEA_Y } from '../public/valley.mjs';
-import { createRun, stepRun, summarizeRun, quantizeLean } from '../public/sim.mjs';
-import { computeCamera, drawScene } from '../public/scene.mjs';
+// Draws key moments to Canvas notes so tools/paint.py can turn them into PNGs to look at.
+// node tools/stills.mjs shots && python3 tools/paint.py shots/*.json
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { recorder } from './recorder.mjs';
+import { Night } from '../public/night.mjs';
+import { View } from '../public/view.mjs';
+import { Ending } from '../public/endings.mjs';
+import { freshMemory, layoutOf } from '../public/room.mjs';
 
-const dir = process.argv[2] || 'shots';
+const dir = process.argv[2] || 'shots', only = new RegExp(process.argv[3] || ''); // for example ^0 for the first few
 mkdirSync(dir, { recursive: true });
-
-function steer(valley, wps, stopY = SEA_Y + 100) {
-  const sim = createRun(valley);
-  let idx = 0;
-  while (!sim.finished && sim.y < stopY && sim.tick < 30 * 210) {
-    while (idx < wps.length && sim.y > wps[idx][1] + 25) idx++;
-    let lean = 0;
-    if (idx < wps.length) lean = Math.max(-1, Math.min(1, (wps[idx][0] - (sim.x + sim.vx * 0.45)) / 95));
-    stepRun(sim, quantizeLean(lean));
-  }
-  return sim;
+class El { constructor() { this.width = this.height = 1; this.ctx = recorder(); } getContext() { return this.ctx; } }
+function save(name, el) {
+  const seen = new Map(), layers = [];
+  const pack = (e) => { if (seen.has(e)) return seen.get(e); const i = layers.push(null) - 1; seen.set(e, i); layers[i] = { width: e.width, height: e.height, ops: e.ctx.ops.map((o) => (o[0] === 'drawImage' ? ['drawImage', pack(o[1]), ...o.slice(2)] : o)) }; return i; };
+  pack(el);
+  writeFileSync(`${dir}/${name}.json`, JSON.stringify({ ...layers[0], layers }));
 }
-
-// Evolve a lived-in shared valley with canyons, named bridges, shifted villages & oxbow duck lakes!
-const valley = initialValley();
-const pastNames = ['SILVER GOOSE', 'OLD MILL RUN', 'PIP BEND', 'HIGH THAW', 'FROG CREEK'];
-for (let i = 0; i < 5; i++) {
-  const s = steer(valley, [[780, 2100], [820, 4780], [790, SEA_Y]]);
-  evolveValley(valley, { spine: s.trail, riverName: pastNames[i], playerName: 'PIP', playerId: 'p1', summary: summarizeRun(s) });
+const plain = layoutOf(freshMemory());
+function shot(name, w, h, acts, ticks, { layout = plain, hint = '', hover = null, fresh = {} } = {}) {
+  if (!only.test(name)) return;
+  const n = new Night(layout), v = new View(), el = new El();
+  let i = 0;
+  const go = () => { for (const e of n.events.splice(0)) v.hear(e, n); v.update(1 / 60, n); v.frame(w, h, n, 1 / 60); };
+  go();
+  while (ticks && n.tick < ticks && !n.over) { while (i < acts.length && acts[i][0] <= n.tick) { const [, k, x, y] = acts[i++]; n.act(k, x, y); } n.started = true; n.step(); go(); }
+  v.hint = hint; v.hintK = 1; v.hover = hover; v.fresh = fresh;
+  el.width = w; el.height = h;
+  v.draw(el.ctx, w, h, 1, n, () => new El());
+  save(name, el);
 }
-const sAlt = steer(valley, [[320, 2400], [310, 4600], [360, SEA_Y]]);
-evolveValley(valley, { spine: sAlt.trail, riverName: 'LILY BEND', playerName: 'ZED', playerId: 'p2', summary: summarizeRun(sAlt) });
-
-function snap(name, W, H, sim, reveal = 0, toast = null) {
-  const page = openPage({ width: W, height: H, keep: true });
-  const canvas = page.el('c');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  const cam = computeCamera(sim, W, H, reveal, null);
-  drawScene(ctx, sim, valley, { w: W, h: H, time: 3.4, reveal, cam, toast, showHud: true });
-  writeFileSync(`${dir}/${name}.json`, JSON.stringify(page.snapshot()));
+const drag = (t, x, y, X, Y, n = 30) => { const o = [[t, 'D', x, y]]; for (let i = 1; i <= n; i++) o.push([t + i, 'M', x + (X - x) * i / n | 0, y + (Y - y) * i / n | 0]); return o; };
+shot('01_title', 1280, 720, [], 0, { hint: 'Tap the glass. Go on.' });
+shot('02_phone', 390, 700, [], 0, { hint: 'Tap the glass. Go on.' });
+shot('03_reach', 1280, 720, drag(1, 1003, 290, 1016, 285, 20), 34, { hover: [1100, 500] });
+shot('04_twitch', 1280, 720, [...drag(1, 1003, 290, 1060, 290, 60), [61, 'U'], [62, 'T', 780, 870]], 128, { hint: 'Quick! Somewhere innocent!' });
+const pushed = [...drag(1, 1003, 290, 1060, 290, 60), [61, 'U'], [62, 'T', 780, 870]];
+shot('05_look_cat', 1280, 720, pushed, 255, { hint: 'Don’t move.' });
+shot('06_look_dog', 1280, 720, pushed, 345);
+shot('07_phone_look', 390, 700, pushed, 250, { hint: 'Don’t move.' });
+shot('08_caught', 1280, 720, [...drag(1, 1003, 290, 1080, 290, 8), [200, 'U']], 150);
+shot('13_torch', 1280, 720, [[1, 'T', 600, 210], [60, 'T', 670, 308], [110, 'T', 780, 870]], 430);
+shot('14_old_room_lit', 1280, 720, [[1, 'T', 1340, 420], ...drag(50, 1428, 440, 1540, 440, 40), [95, 'U'], [96, 'T', 780, 870]], 290, { layout: 'edge=glass.1;dresser=vase.2;corner=trophy.0;high=cake.0;sill=gnome.0;lamp=lava.0;clock=rooster.1;tape=shelf;spray=sill', fresh: { high: true } });
+const old = 'edge=glass.1;dresser=vase.2;corner=trophy.0;high=cake.0;sill=gnome.0;lamp=lava.0;clock=rooster.1;tape=shelf;spray=sill';
+shot('09_remembered', 1280, 720, [[1, 'T', 1380, 420]], 60, { layout: old, fresh: { high: true } });
+shot('10_pillow', 1280, 720, [[1, 'T', 700, 700], ...drag(70, 660, 640, 560, 640, 50), [125, 'U'], [150, 'T', 225, 770]], 620);
+shot('11_wind', 1280, 720, [[1, 'T', 200, 400], [60, 'T', 232, 440], [110, 'T', 232, 440], [230, 'T', 75, 860]], 710);
+shot('12_others', 1280, 720, [[1, 'T', 1000, 700]], 60, { layout: 'edge=snowglobe.0;dresser=ship.0;corner=piggy.1;high=teapot.2;sill=cactus.0;lamp=lamp.0;clock=clock.2;tape=;spray=nightstand' });
+function ending(name, w, h, how, t, acts = [], ticks = 1500) {
+  if (!only.test(name)) return;
+  const n = new Night(plain); let i = 0;
+  n.started = true;
+  while (n.tick < ticks && !n.over) { while (i < acts.length && acts[i][0] <= n.tick) { const [, k, x, y] = acts[i++]; n.act(k, x, y); } n.step(); }
+  const e = new Ending(how, n, [{ cat: 'MITTENS' }, { cat: 'PIP' }, { cat: 'SOUP' }]), el = new El();
+  while (e.t < t) { e.update(1 / 30); if (how === 'hallway' && Math.abs(e.t - t + 0.5) < 0.02) e.sing(0.5); }
+  el.width = w; el.height = h; e.draw(el.ctx, w, h, 1); save(name, el);
 }
-
-// 1. Mountain summit snowflake before melting (desktop)
-snap('01_summit', 1280, 720, createRun(valley), 0, null);
-
-// 2. Early alpine trickle passing sheep, boot, pooling near rock (mobile portrait)
-const sEarly = steer(valley, [[530, 420], [565, 740], [645, 920]], 980);
-snap('02_mobile_alpine', 390, 800, sEarly, 0, { text: 'Floating along: Old Boot', alpha: 1 });
-
-// 3. Mid-valley: blooming field, fisherman, watermill, oxbow lake & goose!
-const sMid = steer(valley, [[530, 420], [690, 660], [645, 920], [525, 1710], [345, 2380], [625, 2910], [845, 3200]], 3340);
-snap('03_midvalley_mill', 1280, 720, sMid, 0, { text: 'The old mill wheel turns!', alpha: 1 });
-
-// 4. Lower valley: canyon, village, named bridges, piano & mighty waterfall!
-const sLower = steer(valley, [
-  [530, 420], [690, 660], [470, 1050], [525, 1710], [345, 2380],
-  [625, 2910], [705, 3040], [845, 3200], [690, 3920], [730, 4410],
-  [830, 4680], [685, 5680],
-], 5820);
-snap('04_waterfall_canyon', 1280, 720, sLower, 0, { text: 'A thundering rainbow waterfall!', alpha: 1 });
-
-// 5. The Ending: full-valley aerial camera lift with glowing river, green spread, fisherman on the sea!
-const sEnd = steer(valley, [
-  [530, 420], [690, 660], [470, 1050], [525, 1710], [345, 2380],
-  [625, 2910], [705, 3040], [845, 3200], [690, 3920], [730, 4410],
-  [830, 4680], [685, 5680], [650, SEA_Y],
-]);
-snap('05_ending_overview', 1280, 720, sEnd, 1.0, null);
+ending('20_kitchen_walk', 1280, 720, 'breakfast', 1.6);
+ending('21_kitchen_can', 1280, 720, 'breakfast', 4.5);
+ending('22_kitchen_eat_phone', 390, 700, 'breakfast', 7.5);
+ending('23_hallway', 1280, 720, 'hallway', 3);
+ending('24_alarm', 1280, 720, 'alarm', 2);
+const busy = [[1, 'T', 820, 210], ...drag(60, 670, 308, 740, 300, 30), [92, 'U'], [110, 'T', 780, 870], [700, 'T', 1340, 400], ...drag(760, 1294, 410, 1220, 420, 50), [812, 'U'], [820, 'T', 225, 770]];
+ending('25_ceiling', 1280, 720, 'breakfast', 8.6 + 9.4, busy);
+ending('26_ceiling_phone', 390, 700, 'breakfast', 8.6 + 6, busy);

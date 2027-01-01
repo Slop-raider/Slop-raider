@@ -1,55 +1,61 @@
-# Snowmelt
+# Breakfast Without Blame
 
-You start as a single snowflake resting on a snowy mountain peak. Drag left or right (or press Left/Right) to melt and steer downhill through a soft paper-cut valley all the way to the open sea in about two minutes.
+It's 4 AM. You're the cat. The bowl is empty, or at least you can see the bottom of it. Wake the human three times before the alarm at 6:00 without being blamed, and breakfast comes early. A night lasts at most two minutes: one second is one minute on the clock.
 
 ## How it plays
 
-- **Leaning and carving:** Drag left or right anywhere on the canvas—or hold left/right of center, or press Left/Right (`A`/`D`)—to lean downhill. Soft earth yields immediately and blooms green along your banks. Slate rock outcrops deflect glancing streams or dam head-on flow into an expanding glowing pool until water spills over the top.
-- **Growing heavier:** Touch sparkling hillside trickles to swallow them. As volume rises from Snow Drip to Mighty Torrent, your channel widens, your sound deepens, and your steering gains heavy momentum. A tiny drip is blocked by a sleeping sheep; a brook gently nudges sheep aside; a mighty torrent can uproot and carry the red barn.
-- **Floating treasures:** An old boot, one furious goose, a rowing boat with a man still fishing in it, an upright piano, and the red barn float along behind your river head when picked up. Smooth, sweeping bends keep them centered in the current; sharp yanks sling them outward onto the banks.
+- **Tap furniture** to jump there. **Tap a thing** in reach to pat it away from you. **Drag** from a thing to hook, pull or swipe it, or from empty air to push with the paw. Dragging from far away looks around the room on narrow screens. Tapping the cat makes it blink slowly, which helps a little when the light is on.
+- Keys: Left and Right hop along the furniture, Down goes to the nearest innocent spot, Space pats, M is sound, F is the fridge.
+- The clock doesn't start until the first touch.
 
-## Valley choices
+Everything moves under real weight (`public/phys.mjs`). The cat can't lift. The shelf above the bed hangs crooked, so a marble patted out of its saucer rolls along it by itself. A cactus bites back and hops the other way.
 
-Four valley landmarks and a valley-floor village respond to where you route your water:
+## Noise, warning, light
 
-1. **Farmer's Field:** Parched cracked earth that drinks flow volume to bloom emerald green with swaying golden wheat.
-2. **Dry Mill:** Needs steady volume to spin its waterwheel and puff flour from the chimney.
-3. **Frog Bend:** A wide outer curve full of lily pads; cutting the inside corner is faster, while sweeping the bend sets the frogs hopping and singing.
-4. **Valley Village:** Built right on the natural valley floor. Steering around spares the cottages; running straight through splashes town and encourages it to rebuild slightly away over time.
-5. **Cliff Waterfall:** Reaches a thundering mist-and-rainbow cascade if you arrive with enough volume left.
+Small noises fill a thin bar and make the human mumble; a full bar, or one crash, makes the blanket twitch. Exactly one second later the lamp comes on. A paw in the air, or setting off after that, is an instant strike. If the lamp itself was broken, the human uses a phone as a torch and sees a little less.
 
-## Ending and naming
+The eyes go from the crime to the cat, the dog, and whoever gets the blame. The verdict (`Night.judge`) adds up what they can see:
 
-When you reach the sea, the roaring water hushes to distant waves and a warm chord. Over several seconds the camera lifts to frame the entire valley from summit to ocean, showing your glowing line through blooming green while carried treasures—including the fisherman—drift out onto the waves. You then name your river and let it dry into the shared valley.
+- **Cat:** closeness to the crime, being in mid-jump, sitting where the thing stood, feathers in the mouth, wet fur, earlier strikes, and how awake the human already is. Lying in an innocent spot (rug, laundry, corner, foot of the bed) takes suspicion away, but less each time the same spot is used.
+- **Biscuit the dog:** always looks guilty, more so when close or with feathers in his mouth.
+- **The wind:** for things near the window, just after a draught.
+- **This old house:** blamed when nobody stands out. It works less well each time.
 
-## Shared valley landscape
+A waking without blame removes one Z. A very big pile-up, or a crash while the human is already looking at a resting cat, removes two. Three strikes means the hallway.
 
-Every finished river reshapes the persistent valley stored in `valley.json` (location chosen from `SLOP_VALLEY_FILE`, `SLOP_TOWN_FILE`, `STATE_DIRECTORY`, `XDG_STATE_HOME`, `~/.local/state/slop-raider`, or temp storage):
+## Schemes
 
-- **Pale beds and canyons:** Finished rivers dry into pale grooves that give later drips a faster ride; repeatedly used channels deepen into multi-tiered canyons.
-- **Oxbow duck lakes:** Established bends bypassed by newer rivers turn into calm round ponds with bobbing ducks.
-- **Shifting villages and named bridges:** Settlements gradually drift toward nearby water, and wooden bridges appear across established crossings bearing the names of earlier rivers.
+- The marble reaches the glass about four seconds after a pat, and the glass can take the lamp with it.
+- Every 16 seconds a draught swells the curtain and pushes whatever stands at the right end of the windowsill.
+- Biscuit walks to whatever hits the floor. Bones and pillows keep him longer, and pillows leave feathers on him. Dropping something on him makes him bark.
+- Breaking the alarm clock gives thirty more minutes.
 
-## Controls
+## Endings
 
-| Input | Action |
-| --- | --- |
-| Drag left / right (or hold) | Melt and lean downhill |
-| Left / Right or A / D | Melt and lean downhill |
-| Space / Enter | Melt from summit or confirm river name |
-| M | Toggle sound |
-| H, V, or ? | Open or close the Shared Valley ledger |
+Breakfast: one slipper, a raised tail, and the can. Three strikes: the hallway, where tapping sings. Alarm: breakfast at eight. Each is followed by the night seen from the ceiling in ten seconds, with dotted trails, numbered crimes and who got the blame, and then a card.
 
-## Ballot and runtime
+## What strangers leave behind
 
-The server runs on Node 22 with `./run.sh` (`exec node server.mjs`) and no build step, serving static modules from `public/`, `GET /health`, `GET /ws`, and `POST /internal/rename`. The browser records a run-length-encoded lean tape and sends it on finish; the server replays it deterministically with `public/sim.mjs` against the valley revision captured when the run began.
+Everyone shares one bedroom, kept in `bedroom.json` (`storage.mjs` picks the place; `SLOP_BEDROOM_FILE` overrides it). After each night (`remember` in `public/room.mjs`):
 
-- **Progress bar:** Advances across mid-valley, first awakened landmark, and reaching the sea.
-- **Vote:** Awarded on reaching the sea and naming a river.
-- **Proposal (Idea):** Awarded on reaching the sea after awakening at least 2 landmarks and carrying at least 2 floating treasures all the way to open water.
-- Guest play continues automatically if the Ballot service is unavailable.
+- Each of seven places for breakables counts the nights its object was smashed or knocked down. After 3 it is glued and breaks more easily, after 6 it is wrapped in plastic and only thuds, after 9 the place stays bare for two nights, and then a different object moves in.
+- The perch most used for crimes gets sticky tape, which delays jumping off. The second gets a spray bottle, which goes off when a cat lands there.
+- The fridge lists recent crimes with the cat's name and who was blamed.
 
-## Verification
+## Server and rewards
 
-- `node --test test/*.test.mjs` runs unit tests for river physics, rock pooling, sheep/barn weight scaling, flotsam carry vs. beaching, and shared valley evolution, plus an end-to-end integration test with the HTTP/WebSocket server, simulated browser client, mock Ballot desk, and disk persistence across restarts.
-- `node tools/stills.mjs shots && python3 tools/paint.py shots/*.json` renders gameplay and full-valley overview scenes to PNG via Cairo.
+Node 22, no build step and no dependencies. `run.sh` starts `server.mjs`, which serves `public/`, `/health`, `/ws` and `/internal/rename`.
+
+The room is described by a short layout text. The browser plays locally and sends that text with a packed tape of its touches; `bedroom.mjs` relives the same night in small slices and only then records it. The simulation uses only arithmetic and square roots, so browser and server agree to the last bit.
+
+- **Vote:** breakfast without blame.
+- **Idea:** breakfast with at least one perfect alibi, meaning the cat had been resting for a second when something crashed, or something crashed while the human was watching it rest.
+- The progress bar shows how many times the human was woken without blame.
+
+If the Ballot service is away, people play as guests. Unconfirmed nights are sent again when the connection returns.
+
+## Checking it
+
+- `node --test test/night.test.mjs` covers physics, schemes, suspicion, tapes and memory. `node --test test/server.test.mjs` plays a night through the real client and server with a pretend Ballot desk. They can run side by side.
+- `node tools/bot.mjs 16 fresh` plays whole nights with human-like reaction times and prints how they end. Rooms: `fresh`, `glued`, `plastic`, `bare`.
+- `node tools/stills.mjs shots && python3 tools/paint.py shots/*.json` paints key moments as PNGs.

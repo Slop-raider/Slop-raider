@@ -1,17 +1,17 @@
-// HTTP and WebSocket front door for Snowmelt. See PLATFORM.md for the contract.
+// HTTP and WebSocket front door for Breakfast Without Blame. See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { World } from './world.mjs';
+import { Bedroom } from './bedroom.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL = 'Reach the sea → Vote · Awaken 2 valley landmarks & carry 2 treasures to sea → Idea';
+const GOAL = 'Get breakfast without being blamed → Vote · Be lying down already when something crashes, and still get breakfast → Idea';
 const MAX_CONNECTIONS = 400;
 const MAX_PER_IP = 32;
 const LONGEST_MESSAGE = 32768;
@@ -82,11 +82,11 @@ function broadcast(msg, skip = null) {
 
 let keep = null;
 const file = storePath();
-const world = load(file, (saved) => new World(saved, () => keep?.changed(), report, broadcast));
+const world = load(file, (saved) => new Bedroom(saved, () => keep?.changed(), report, broadcast));
 try {
   keep = keeper(file, () => world.pack());
 } catch (err) {
-  console.warn('Valley in memory only:', err.message);
+  console.warn('Bedroom in memory only:', err.message);
 }
 
 async function authenticate(c) {
@@ -164,7 +164,7 @@ async function onRequest(req, res) {
       return json(res, 400, { error: 'player_id and name needed' });
     }
     const clean = plainName(body.name);
-    for (const c of clients) if (c.id === body.player_id) c.name = clean;
+    for (const c of clients) if (c.id === body.player_id) { c.name = clean; }
     world.rename(body.player_id, clean);
     return json(res, 200, { ok: true });
   }
@@ -193,7 +193,6 @@ server.on('upgrade', (req, stream, head) => {
       id: '',
       name: 'GUEST',
       claims: {},
-      lastStage: 0,
       send(m) { if (c.line.backlog() < 4e6) c.line.send(m); else c.line.end(); },
     };
     const line = accept(req, stream, {
@@ -226,7 +225,7 @@ setInterval(() => {
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
 server.listen(port, host, () => {
-  console.log('Snowmelt listening on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  console.log('Breakfast Without Blame listening on', host + ':' + server.address().port, '| kept in', file || 'memory only');
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, () => { keep?.flush(); process.exit(0); });
   }

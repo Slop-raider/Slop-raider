@@ -1,506 +1,250 @@
-// Browser controller for Snowmelt: leaning controls, fixed-step river sim,
-// input tape recording, camera lift ending, river naming, and shared valley sync.
-
-import { initialValley, clamp } from './valley.mjs';
-import { DT, createRun, stepRun, quantizeLean, summarizeRun } from './sim.mjs';
-import { computeCamera, drawScene } from './scene.mjs';
+// The browser's side: fingers, frames, the card on the table, and the line to the server.
+import { Night, REACH, STRIKES, SLEEP, DECIDE, packTape } from './night.mjs';
+import { SPOTS, freshMemory, layoutOf } from './room.mjs';
+import { View } from './view.mjs';
+import { Ending, BLAMED } from './endings.mjs';
 import { Sound } from './sound.mjs';
 import { Link } from './link.mjs';
 
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-const statusEl = document.getElementById('status');
-const btnSound = document.getElementById('btn-sound');
-const btnValley = document.getElementById('btn-valley');
-const endingEl = document.getElementById('ending');
-const endTitleEl = document.getElementById('end-title');
-const endSummaryEl = document.getElementById('end-summary');
-const endRewardEl = document.getElementById('end-reward');
-const riverNameInput = document.getElementById('river-name');
-const saveRiverBtn = document.getElementById('save-river');
-const playAgainBtn = document.getElementById('play-again');
-const overlayEl = document.getElementById('overlay');
-const sheetTitleEl = document.getElementById('sheet-title');
-const sheetBodyEl = document.getElementById('sheet-body');
-const sheetListEl = document.getElementById('sheet-list');
-const sheetCloseBtn = document.getElementById('sheet-close');
+const el = (id) => document.getElementById(id);
+const canvas = el('c'), c = canvas.getContext('2d');
+const make = () => document.createElement('canvas');
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+const LESSONS = 'breakfast_lessons_v1';
 
+let room = { layout: layoutOf(freshMemory()), crimes: [], nights: 0, breakfasts: 0, framed: 0, fresh: [] };
+let nights = Number(store.get(LESSONS)) || 0;
+let night, view, ending, tape, spare = 0, last = 0, dpr = 1, slow = 0, frames = 0;
+let pending = null;      // a finished night the server hasn't confirmed
+let learnt = {};         // what this night has already taught
 const sound = new Sound();
+const probe = { get night() { return night; }, get view() { return view; }, get ending() { return ending; }, get room() { return room; }, get pending() { return pending; }, get tape() { return tape; }, link: null };
+export { probe };
 
-const state = {
-  valley: initialValley(),
-  runRev: 1,
-  runKey: '',
-  sim: null,
-  tape: [],          // Run-length encoded [[ticks, lean], ...]
-  cam: null,
-  viewW: 1100,
-  viewH: 720,
-  time: 0,
-  accum: 0,
-  lastFrame: 0,
-  reveal: 0,         // 0 -> 1 over the ~7s aerial camera lift at the sea
-  endedCardShown: false,
-  submitted: false,
-  savedResult: null,
-  lastStageSent: 0,
-  paused: false,
-  particles: [],
-  toast: null,
-  // Input state
-  pointer: null,     // { id, anchorX, x, downAt, dragged }
-  keys: { left: false, right: false },
-  currentLean: 0,
-};
-
-function makeRunKey() {
-  return 'r-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-}
-
-function resize() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  state.viewW = Math.max(320, window.innerWidth || 1100);
-  state.viewH = Math.max(320, window.innerHeight || 720);
-  canvas.width = Math.round(state.viewW * dpr);
-  canvas.height = Math.round(state.viewH * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-
-function showToast(text, duration = 2.6) {
-  state.toast = { text, timer: duration, max: duration, alpha: 1 };
-  statusEl.textContent = text;
-}
-
-function spawnParticles(x, y, count, color, spread = 40, size = 3.5) {
-  for (let i = 0; i < count; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const spd = (0.3 + Math.random() * 0.9) * spread;
-    state.particles.push({
-      x,
-      y,
-      vx: Math.cos(a) * spd,
-      vy: Math.sin(a) * spd,
-      r: size * (0.65 + Math.random() * 0.7),
-      color,
-      life: 0.45 + Math.random() * 0.45,
-      maxLife: 0.9,
-    });
-  }
-  if (state.particles.length > 160) state.particles.splice(0, state.particles.length - 160);
-}
-
-function suggestRiverName(sim) {
-  const sum = summarizeRun(sim);
-  if (sum.flotsam.includes('barn')) return 'Barnstorm Run';
-  if (sum.flotsam.includes('piano')) return 'Piano Bend';
-  if (sum.flotsam.includes('goose')) return 'Silver Goose';
-  if (sum.flotsam.includes('fisherman')) return 'Angler Brook';
-  if (sum.landmarks.includes('waterfall')) return 'Rainbow Falls';
-  if (sum.landmarks.includes('frogs')) return 'Frog Chorus';
-  if (sum.landmarks.includes('mill')) return 'Old Mill Run';
-  if (sum.landmarks.includes('field')) return 'Golden Furrow';
-  const names = ['Snowmelt Creek', 'Pale Ribbon', 'High Thaw', 'Whisper Bend', 'Quiet Delta'];
-  return names[(state.valley.runs || 0) % names.length];
-}
-
-function buildEndSummary(sim) {
-  const sum = summarizeRun(sim);
-  const bits = [];
-  if (sum.landmarks.includes('field')) bits.push('bloomed the dry field');
-  if (sum.landmarks.includes('mill')) bits.push('turned the watermill');
-  if (sum.landmarks.includes('frogs')) bits.push('serenaded Frog Bend');
-  if (sum.landmarks.includes('waterfall')) bits.push('thundered over the falls');
-  if (sum.villageSpared) bits.push('spared the village');
-  else if (sum.villageFlooded) bits.push('splashed straight through town');
-
-  const boat = sum.flotsam.includes('fisherman');
-  const names = { boot: 'boot', goose: 'furious goose', fisherman: 'fisherman', piano: 'piano', barn: 'red barn' };
-  const carried = sum.flotsam.map((k) => names[k] || k);
-
-  let line = bits.length ? 'Your river ' + bits.join(', ') + '.' : 'Green spread softly wherever your river ran.';
-  if (boat) line += ' The fisherman drifts out onto the ocean, still fishing.';
-  else if (carried.length) line += ' Carried to open water: ' + carried.join(', ') + '.';
-  return line;
-}
-
-function startFreshRun() {
-  state.runRev = state.valley.rev || 1;
-  state.runKey = makeRunKey();
-  state.sim = createRun(state.valley);
-  state.tape = [];
-  state.reveal = 0;
-  state.endedCardShown = false;
-  state.submitted = false;
-  state.savedResult = null;
-  state.lastStageSent = 0;
-  state.particles.length = 0;
-  state.toast = null;
-  state.cam = computeCamera(state.sim, state.viewW, state.viewH, 0, null);
-  endingEl.hidden = true;
-  playAgainBtn.hidden = true;
-  saveRiverBtn.hidden = false;
-  saveRiverBtn.disabled = false;
-  riverNameInput.disabled = false;
-  endRewardEl.textContent = '';
-}
-
-function recordLean(lean) {
-  const q = quantizeLean(lean);
-  const last = state.tape[state.tape.length - 1];
-  if (last && last[1] === q) last[0] += 1;
-  else state.tape.push([1, q]);
-  return q;
-}
-
-function computeLeanInput() {
-  let kb = 0;
-  if (state.keys.left) kb -= 1;
-  if (state.keys.right) kb += 1;
-  if (kb !== 0) return kb;
-
-  if (state.pointer) {
-    const dx = state.pointer.x - state.pointer.anchorX;
-    if (Math.abs(dx) > 8 || state.pointer.dragged) {
-      state.pointer.dragged = true;
-      return clamp(dx / 78, -1, 1);
-    }
-    // Gentle tap-and-hold steering if held still without dragging
-    if (performance.now() - state.pointer.downAt > 150) {
-      const mid = state.viewW * 0.5;
-      return clamp((state.pointer.x - mid) / (state.viewW * 0.28), -1, 1);
-    }
-  }
-  return 0;
-}
-
-function handleSimEvents(events) {
-  for (const ev of events) {
-    sound.onEvent(ev);
-    switch (ev.type) {
-      case 'melt':
-        spawnParticles(ev.x, ev.y, 14, '#eaffff', 48, 3.2);
-        break;
-      case 'trickle':
-        spawnParticles(ev.x, ev.y, 16, '#8ff6ff', 58, 3.8);
-        break;
-      case 'spill':
-        spawnParticles(ev.x, ev.y, 20, '#d8fbff', 72, 4.2);
-        showToast('Spilled over the rock!', 2.0);
-        break;
-      case 'sheep_block':
-        spawnParticles(ev.x, ev.y, 8, '#f8f4ea', 30, 3.4);
-        showToast('Blocked by a sleeping sheep!', 2.2);
-        break;
-      case 'sheep_nudge':
-        spawnParticles(ev.x, ev.y, 10, '#f8f4ea', 38, 3.6);
-        showToast('Nudged the sheep aside!', 1.8);
-        break;
-      case 'pickup':
-        spawnParticles(ev.x, ev.y, 14, '#fff8dc', 46, 3.6);
-        showToast('Floating along: ' + ev.label, 2.3);
-        break;
-      case 'beach':
-        spawnParticles(ev.x, ev.y, 10, '#c8b28c', 36, 3.2);
-        showToast('Lost on the bank: ' + ev.label, 2.4);
-        break;
-      case 'landmark':
-        spawnParticles(ev.x, ev.y, 24, '#a6e68a', 68, 4.5);
-        if (ev.id === 'field') showToast("Green blooms across the farmer's field!", 2.8);
-        else if (ev.id === 'mill') showToast('The old mill wheel turns!', 2.8);
-        else if (ev.id === 'frogs') showToast('The frogs rejoice at the bend!', 2.8);
-        break;
-      case 'village_flood':
-        spawnParticles(ev.x, ev.y, 22, '#b6f6ff', 65, 4.2);
-        showToast('Splashed right through the village!', 2.5);
-        break;
-      case 'village_spare':
-        showToast('Spared the valley village!', 2.4);
-        break;
-      case 'bridge':
-        showToast('Passed under ' + ev.name + ' Bridge', 2.4);
-        break;
-      case 'waterfall':
-        spawnParticles(ev.x, ev.y, 28, '#e8ffff', 90, 4.8);
-        showToast(ev.mighty ? 'A thundering rainbow waterfall!' : 'A gentle silver cascade over the cliff', 2.8);
-        break;
-      case 'sea':
-        spawnParticles(ev.x, ev.y, 26, '#d8fbff', 75, 4.5);
-        showToast('You reached the open sea.', 3.2);
-        break;
-    }
-  }
-}
-
-function submitRiver() {
-  if (state.submitted || !state.sim?.finished) return;
-  state.submitted = true;
-  const chosen = (riverNameInput.value || suggestRiverName(state.sim)).trim();
-  riverNameInput.value = chosen;
-  riverNameInput.disabled = true;
-  saveRiverBtn.disabled = true;
-  endRewardEl.textContent = 'Carving your river into the shared valley...';
-
-  const sent = link.send({
-    t: 'finish',
-    key: state.runKey,
-    rev: state.runRev,
-    riverName: chosen,
-    tape: state.tape,
-  });
-  if (!sent) {
-    // Offline/guest graceful fallback so players can always replay
-    endRewardEl.textContent = 'Saved locally (reconnecting to valley...)';
-    saveRiverBtn.hidden = true;
-    playAgainBtn.hidden = false;
-  }
-}
-
-function openValleySheet(taken = false) {
-  state.paused = !state.sim?.finished;
-  overlayEl.hidden = false;
-  if (taken) {
-    sheetTitleEl.textContent = 'Another tab is running';
-    sheetBodyEl.textContent = 'Your valley session moved to a newer browser tab.';
-    sheetListEl.textContent = '';
-    sheetCloseBtn.textContent = 'Take Back Here';
-    sheetCloseBtn.onclick = () => {
-      overlayEl.hidden = true;
-      state.paused = false;
-      link.takeBack();
-    };
-    return;
-  }
-  sheetTitleEl.textContent = 'The Shared Valley';
-  sheetBodyEl.textContent =
-    'Drag left or right (or use Left/Right arrows) to lean downhill.\n' +
-    'Swallow trickles to grow wider and heavier. Carry floating things gently round the bends, or lose them on the banks.\n' +
-    'Past rivers dry into pale beds, deepen into canyons, spawn named bridges, and leave unused bends as duck lakes.';
-  const rivers = state.valley.rivers || [];
-  const bridges = state.valley.bridges || [];
-  const lines = [];
-  if (bridges.length) {
-    lines.push('Named Bridges: ' + bridges.slice(0, 6).map((b) => b.riverName).join(' · '));
-  }
-  if (rivers.length) {
-    lines.push('', 'Recent Rivers (' + state.valley.runs + ' total):');
-    for (const r of rivers.slice(0, 10)) {
-      const extras = [
-        ...(r.landmarks || []),
-        ...(r.flotsam || []),
-      ].slice(0, 4).join(', ');
-      lines.push(`#${r.num} ${r.riverName} — ${r.playerName}${extras ? ' (' + extras + ')' : ''}`);
-    }
-  } else {
-    lines.push('', 'No rivers have dried yet. Yours will be the first.');
-  }
-  sheetListEl.textContent = lines.join('\n');
-  sheetCloseBtn.textContent = 'Back to Valley';
-  sheetCloseBtn.onclick = () => {
-    overlayEl.hidden = true;
-    state.paused = false;
-  };
-}
-
-// ---------- WebSocket & Ballot bridge ----------
-const link = new Link((m) => {
-  if (m.t === 'valley') {
-    state.valley = m;
-    // If player hasn't melted off the peak yet, adopt the newest shared valley right away!
-    if (state.sim && !state.sim.started) {
-      startFreshRun();
-    }
-  } else if (m.t === 'saved') {
-    state.savedResult = m;
-    if (m.valley) state.valley = m.valley;
-    saveRiverBtn.hidden = true;
-    playAgainBtn.hidden = false;
-    endTitleEl.textContent = (m.riverName || 'Your river') + ' has dried into the valley';
-    if (!endRewardEl.textContent || endRewardEl.textContent.startsWith('Carving')) {
-      endRewardEl.textContent = 'The next drop can ride your pale bed or cut a new canyon.';
-    }
-  } else if (m.t === 'reward') {
-    if (m.granted && m.kind === 'grant-proposal') {
-      endRewardEl.textContent = 'Earned +1 Proposal Idea for mastering the valley!';
-    } else if (m.granted && m.kind === 'grant-vote') {
-      if (!endRewardEl.textContent.includes('Proposal')) {
-        endRewardEl.textContent = 'Earned +1 Ballot Vote for reaching the sea!';
-      }
-    }
-  } else if (m.t === 'taken') {
-    openValleySheet(true);
-  }
+// ---------- Server ----------
+const link = probe.link = new Link((m) => {
+  if (m.t === 'room') {
+    room = m;
+    // Nobody has touched anything yet: show the room as it is now.
+    if (!night.started && !ending) newNight();
+    if (!el('overlay').hidden) fridge();
+  } else if ((m.t === 'auth' || m.t === 'guest') && pending) link.send(pending.message);
+  else if (m.t === 'saved' && pending && m.key === pending.message.key) { if (m.room) room = m.room; pending = null; }
+  else if (m.t === 'rejected' && pending && m.key === pending.message.key) { pending = null; reward('This night went unrecorded.'); }
+  else if (m.t === 'reward') { if (m.granted) reward(m.kind === 'grant-proposal' ? 'You earned an Idea. Pitch tomorrow’s game in the Ballot.' : 'You earned a Vote. Spend it in the Ballot.', true); }
+  else if (m.t === 'taken') say('This room is open in another tab.');
 });
+function reward(text, add = false) { const p = el('reward'); p.textContent = add && p.textContent && !p.textContent.startsWith('Framing') ? p.textContent + ' ' + text : text; }
+const say = (text) => { el('status').textContent = text; };
 
-// ---------- Input wiring ----------
+// ---------- A night ----------
+function newNight() {
+  night = new Night(room.layout);
+  view = new View();
+  view.fresh = Object.fromEntries((room.fresh || []).map((k) => [k, true]));
+  if (nights < 2) view.teach = 2;
+  ending = null; tape = []; spare = 0; learnt = {};
+  press = null;
+  el('card').hidden = true; el('skip').hidden = true;
+}
+function act(kind, x = 0, y = 0) {
+  if (!night || night.over || ending) return;
+  x = Math.round(Math.max(-400, Math.min(2400, x))); y = Math.round(Math.max(-1400, Math.min(2400, y)));
+  tape.push(kind === 'U' ? [night.tick, kind] : [night.tick, kind, x, y]);
+  night.act(kind, x, y);
+}
+function news(e) {
+  view.hear(e, night); sound.hear(e);
+  if (e.t === 'verdict') {
+    const why = night.look.verdict.why;
+    learnt.why = e.who === 'cat' ? 'Blamed: ' + (why[0] || 'looked like you') + '.' + (night.strikes < STRIKES ? ' ' + (STRIKES - night.strikes) + (STRIKES - night.strikes === 1 ? ' chance left.' : ' chances left.') : '') : '';
+    learnt.calm = (learnt.calm || 0) + (e.who === 'cat' ? 0 : 1);
+    say(e.who === 'cat' ? learnt.why : 'They blame ' + BLAMED[e.who] + '. ' + night.sleep + ' of ' + SLEEP + ' Zs left.');
+    if (e.lost) link.send({ t: 'progress', woken: SLEEP - night.sleep });
+  } else if (e.t === 'twitch') say('The blanket twitches. Somewhere innocent, quick.');
+  else if (e.t === 'bark' || e.t === 'dogfeathers') learnt.dog = true;
+  else if (e.t === 'over') finish(e.how);
+}
+function finish(how) {
+  nights++; store.set(LESSONS, nights);
+  const r = night.result();
+  ending = new Ending(how, night, [...night.crimes.map(() => ({ cat: link.name || 'YOU' })), ...room.crimes]);
+  press = null;
+  const key = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  pending = { message: { t: 'finish', key, layout: night.layout, tape: packTape(tape) } };
+  link.send(pending.message);
+  const mins = 240 + Math.floor(night.tick / 60), at = Math.floor(mins / 60) + ':' + String(mins % 60).padStart(2, '0');
+  const framed = night.looks.filter((l) => l.who === 'dog').length;
+  el('card-title').textContent = { breakfast: 'Breakfast at ' + at, hallway: 'Shut in the hallway', alarm: 'The alarm got there first' }[how];
+  el('card-text').textContent = {
+    breakfast: r.alibis ? 'With a perfect alibi: you were lying down when it crashed.' : 'And nobody suspects a thing.',
+    hallway: 'Three times caught. Tap to sing about it.',
+    alarm: 'They woke up on their own. It doesn’t count.',
+  }[how] + (framed ? ' Sorry, Biscuit.' : '');
+  const list = el('card-list'); list.replaceChildren(...night.crimes.slice(0, 6).map((k) => crimeLine('You', k)));
+  el('reward').textContent = how === 'breakfast' ? (r.alibis ? '' : 'Framing the night for an Idea? Be lying down already when it crashes.') : 'Wake them three times without being blamed.';
+  el('skip').hidden = false;
+  say(el('card-title').textContent);
+}
+const clockOf = (s) => Math.floor((240 + s) / 60) + ':' + String((240 + s) % 60).padStart(2, '0');
+function crimeLine(who, k) {
+  const li = document.createElement('li'), b = document.createElement('b'), em = document.createElement('em');
+  b.textContent = who; em.textContent = 'Blamed: ' + (BLAMED[k.blamed] || k.blamed); if (k.blamed === 'cat') em.className = 'cat';
+  li.append(b, ' ' + k.did + ' at ' + clockOf(k.at || 0) + '. ', em);
+  return li;
+}
+function fridge() {
+  el('tally').textContent = room.nights ? `${room.nights} ${room.nights === 1 ? 'night' : 'nights'}, ${room.breakfasts} early ${room.breakfasts === 1 ? 'breakfast' : 'breakfasts'}, ${room.framed} ${room.framed === 1 ? 'crime' : 'crimes'} pinned on somebody else` : 'A clean record. For now.';
+  el('crimes').replaceChildren(...room.crimes.slice(0, 14).map((k) => crimeLine(k.cat, k)));
+  el('overlay').hidden = false;
+  el('sheet-close').focus();
+}
+
+// ---------- What to say, and when ----------
+function advise() {
+  const n = night, l = n.look, innocent = SPOTS[n.cat.spot].innocent && !n.cat.jump, green = nights < 3;
+  view.hintHot = false;
+  if (!n.started) return green ? (n.items.some((b) => b.slot === 'edge') ? 'Tap the glass. Or drag your paw.' : 'Tap the marble, or jump to something breakable.') : '';
+  if (n.human.state === 'twitch') { view.hintHot = true; return n.cat.jump ? '' : innocent ? 'Stay there. You’ve been asleep for hours.' : 'Quick! Tap a glowing spot!'; }
+  if (l && l.t < DECIDE) { view.hintHot = true; return 'Don’t move.'; }
+  if (learnt.why && (l || n.human.state === 'settle' || n.human.t < 200)) return learnt.why;
+  if (!green || l || n.cat.jump || n.paw.on) return '';
+  if (n.tick < 200) return n.items.some((b) => b.slot === 'edge' && !b.gone) ? 'A bit closer to the edge…' : '';
+  if (!learnt.calm) return n.tick > 1500 ? 'Nothing broken yet. Tap furniture to jump there.' : '';
+  const marble = n.items.find((b) => b.item === 'marble' && !b.gone);
+  if (learnt.calm === 1 && marble && marble.x < 690 && marble.y < 330) return 'The shelf is crooked. Pat the marble, then go and lie down.';
+  if (!learnt.dog) return 'Biscuit trots over to whatever hits the floor. Use that.';
+  return n.gustIn() < 360 ? 'A draught is coming. What’s near the curtain?' : '';
+}
+
+// ---------- Fingers ----------
+let press = null;
+const at = (e) => view.toRoom(e.clientX, e.clientY);
+const reachable = (x, y) => Math.hypot(x - night.cat.x, y - night.cat.y + 48) < REACH * 1.3;
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button && e.button !== 0) return;
+  e.preventDefault?.();
   sound.wake();
-  canvas.setPointerCapture?.(e.pointerId);
-  state.pointer = {
-    id: e.pointerId,
-    anchorX: e.clientX,
-    x: e.clientX,
-    downAt: performance.now(),
-    dragged: false,
-  };
-  if (state.sim && !state.sim.started) {
-    stepRun(state.sim, recordLean(0));
-    handleSimEvents(state.sim.events);
-  }
+  if (press || (e.button && e.button > 0)) return;
+  if (ending) { if (ending.how === 'hallway' && ending.part !== 'rewind') { const p = 1 - e.clientY / window.innerHeight; ending.sing(p); if (sound.on) sound.meow(p); } return; }
+  const [x, y] = at(e);
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+  press = { id: e.pointerId, px: e.clientX, py: e.clientY, x, y, t: performance.now(), mode: '', to: null, on: !!night.under(x, y) };
 });
-
 canvas.addEventListener('pointermove', (e) => {
-  if (!state.pointer || state.pointer.id !== e.pointerId) return;
-  state.pointer.x = e.clientX;
+  if (ending || !view.cam) return;
+  const [x, y] = at(e);
+  if (!press) { if (e.pointerType === 'mouse') view.hover = [x, y]; return; }
+  if (e.pointerId !== press.id) return;
+  const far = Math.hypot(e.clientX - press.px, e.clientY - press.py);
+  if (!press.mode && far > 8) {
+    if (!night.cat.jump && (press.on || reachable(press.x, press.y))) grab();
+    else press.mode = 'peek';
+  }
+  if (press.mode === 'paw') press.to = [x, y];
+  else if (press.mode === 'peek') { view.pan -= (e.clientX - press.px) / view.cam.s; view.pan = Math.max(-1200, Math.min(1200, view.pan)); press.px = e.clientX; press.py = e.clientY; }
 });
-
-function releasePointer(e) {
-  if (!state.pointer || state.pointer.id !== e.pointerId) return;
-  state.pointer = null;
+function grab() { press.mode = 'paw'; view.pan = 0; view.hover = null; act('D', press.x, press.y); }
+function lift(e) {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press; press = null;
+  if (ending) return;
+  if (p.mode === 'paw') { if (p.to) act('M', ...p.to); act('U'); }
+  else if (!p.mode && e.type !== 'pointercancel') { view.pan = 0; act('T', p.x, p.y); }
 }
-canvas.addEventListener('pointerup', releasePointer);
-canvas.addEventListener('pointercancel', releasePointer);
+canvas.addEventListener('pointerup', lift);
+canvas.addEventListener('pointercancel', lift);
+canvas.addEventListener('pointerleave', () => { if (view) view.hover = null; });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+// Keys: arrows hop along the furniture, down lies low, space pats.
+const ROUND = ['corner', 'basket', 'sill', 'foot', 'shelf', 'rug', 'nightstand', 'high', 'dresser', 'floor'];
 window.addEventListener('keydown', (e) => {
-  if (e.target === riverNameInput) {
-    if (e.key === 'Enter') { e.preventDefault(); submitRiver(); }
-    return;
-  }
-  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-    e.preventDefault?.();
-    sound.wake();
-    state.keys.left = true;
-    if (state.sim && !state.sim.started) {
-      stepRun(state.sim, recordLean(-1));
-      handleSimEvents(state.sim.events);
-    }
-  } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-    e.preventDefault?.();
-    sound.wake();
-    state.keys.right = true;
-    if (state.sim && !state.sim.started) {
-      stepRun(state.sim, recordLean(1));
-      handleSimEvents(state.sim.events);
-    }
-  } else if (e.key === ' ' || e.key === 'Enter') {
-    if (state.sim && !state.sim.started) {
-      e.preventDefault?.();
-      sound.wake();
-      stepRun(state.sim, recordLean(0));
-      handleSimEvents(state.sim.events);
-    }
-  } else if (e.key === 'm' || e.key === 'M') {
-    const muted = sound.toggleMute();
-    btnSound.textContent = muted ? 'Sound: Off' : 'Sound: On';
-  } else if (e.key === 'h' || e.key === 'H' || e.key === 'v' || e.key === 'V' || e.key === '?') {
-    if (overlayEl.hidden) openValleySheet(false);
-    else { overlayEl.hidden = true; state.paused = false; }
-  } else if (e.key === 'Escape' && !overlayEl.hidden) {
-    overlayEl.hidden = true;
-    state.paused = false;
+  if (e.repeat && e.key !== ' ') return;
+  const typing = !el('overlay').hidden;
+  if (e.key === 'Escape') { el('overlay').hidden = true; return; }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'm') return el('btn-sound').click();
+  if (k === 'f') return fridge();
+  if (ending || (e.target && e.target.tagName === 'BUTTON' && (k === ' ' || k === 'enter'))) return;
+  if (!['arrowleft', 'arrowright', 'arrowdown', ' '].includes(k)) return;
+  e.preventDefault?.(); sound.wake();
+  const { cat } = night, centre = (s) => [(SPOTS[s].box[0] + SPOTS[s].box[2]) / 2, s === 'foot' ? 700 : s === 'dresser' ? 440 : (SPOTS[s].box[1] + SPOTS[s].box[3]) / 2];
+  if (k === ' ') {
+    let best = null, low = 1e9;
+    for (const b of night.items) if (!b.gone) { const d = Math.abs(b.x - cat.x) + Math.abs(b.y - cat.y + 30); if (d < low && night.under(b.x, b.y)) { low = d; best = b; } }
+    if (best) act('T', best.x, best.y);
+  } else if (k === 'arrowdown') {
+    const s = Object.entries(SPOTS).filter(([n, v]) => v.innocent && n !== cat.spot).sort((a, b) => Math.abs(a[1].x0 - cat.x) - Math.abs(b[1].x0 - cat.x))[0][0];
+    act('T', ...centre(s));
+  } else {
+    const order = ROUND.slice(0, -1).sort((a, b) => centre(a)[0] - centre(b)[0]), here = order.indexOf(cat.spot), step = k === 'arrowleft' ? -1 : 1;
+    const to = order[Math.max(0, Math.min(order.length - 1, (here < 0 ? 4 : here) + step))];
+    if (to !== cat.spot) leapTo(to, centre(to));
   }
 });
-
-window.addEventListener('keyup', (e) => {
-  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') state.keys.left = false;
-  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') state.keys.right = false;
-});
-
-btnSound.onclick = () => {
-  sound.wake();
-  const muted = sound.toggleMute();
-  btnSound.textContent = muted ? 'Sound: Off' : 'Sound: On';
-};
-
-btnValley.onclick = () => {
-  if (overlayEl.hidden) openValleySheet(false);
-  else { overlayEl.hidden = true; state.paused = false; }
-};
-
-saveRiverBtn.onclick = () => submitRiver();
-playAgainBtn.onclick = () => startFreshRun();
-window.addEventListener('resize', resize);
-
-// ---------- Main Animation Loop ----------
-function frame(ts) {
-  requestAnimationFrame(frame);
-  if (!state.lastFrame) state.lastFrame = ts;
-  const dt = Math.min(0.1, Math.max(0, (ts - state.lastFrame) / 1000));
-  state.lastFrame = ts;
-  state.time += dt;
-
-  const sim = state.sim;
-  if (sim && !state.paused) {
-    if (sim.started && !sim.finished) {
-      state.accum += dt;
-      while (state.accum >= DT && !sim.finished) {
-        state.accum -= DT;
-        const lean = recordLean(computeLeanInput());
-        state.currentLean = lean;
-        stepRun(sim, lean);
-        handleSimEvents(sim.events);
-        // Gentle splash droplets when fast or wide
-        if (sim.tick % 4 === 0 && sim.speed > 55) {
-          spawnParticles(sim.x, sim.y, 1, '#c8faff', 26, 2.4);
-        }
-      }
-      // Report intermediate progress to platform Ballot bar
-      const sum = summarizeRun(sim);
-      if (sum.progressStage > state.lastStageSent && sum.progressStage < 3) {
-        state.lastStageSent = sum.progressStage;
-        link.send({ t: 'progress', stage: sum.progressStage });
-      }
-    } else if (sim.finished) {
-      // Smooth 7-second camera lift from ocean shore up to the full-valley aerial panorama!
-      state.reveal = Math.min(1, state.reveal + dt / 6.8);
-      if (state.reveal >= 0.62 && !state.endedCardShown) {
-        state.endedCardShown = true;
-        endTitleEl.textContent = 'You reached the sea';
-        endSummaryEl.textContent = buildEndSummary(sim);
-        riverNameInput.value = suggestRiverName(sim);
-        endingEl.hidden = false;
-      }
-    }
-    sound.update(sim, dt);
-  }
-
-  // Update particles & toast
-  for (let i = state.particles.length - 1; i >= 0; i--) {
-    const p = state.particles[i];
-    p.life -= dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    if (p.life <= 0) state.particles.splice(i, 1);
-  }
-  if (state.toast) {
-    state.toast.timer -= dt;
-    state.toast.alpha = clamp(state.toast.timer / 0.55, 0, 1);
-    if (state.toast.timer <= 0) state.toast = null;
-  }
-
-  state.cam = computeCamera(sim, state.viewW, state.viewH, state.reveal, state.cam);
-  drawScene(ctx, sim, state.valley, {
-    w: state.viewW,
-    h: state.viewH,
-    time: state.time,
-    reveal: state.reveal,
-    cam: state.cam,
-    particles: state.particles,
-    toast: state.toast,
-    muted: sound.muted,
-    showHud: true,
-  });
+function leapTo(spot, [x, y]) {
+  // Aim at a bare bit of the furniture, so the tap means the furniture and not a thing on it.
+  const s = SPOTS[spot];
+  for (let i = 0; i < 12; i++) { const X = s.box[0] + 8 + ((s.box[2] - s.box[0] - 16) * ((i * 5) % 12)) / 11; if (night.spotAt(X, y) === spot && !night.items.some((b) => !b.gone && X > b.x0 - 16 && X < b.x1 + 16 && y > b.y0 - 16 && y < b.y1 + 16) && !night.under(X, y)) return act('T', X, y); }
+  act('T', x, y);
 }
 
-resize();
-startFreshRun();
-requestAnimationFrame(frame);
+// ---------- Buttons ----------
+el('btn-sound').onclick = () => { el('btn-sound').textContent = sound.toggle() ? 'Sound off' : 'Sound on'; };
+el('btn-fridge').onclick = el('card-fridge').onclick = fridge;
+el('sheet-close').onclick = () => { el('overlay').hidden = true; };
+el('overlay').addEventListener('pointerdown', (e) => { if (e.target === el('overlay')) el('overlay').hidden = true; });
+el('skip').onclick = () => { if (ending) ending.skip(); };
+el('again').onclick = () => { sound.wake(); newNight(); };
+document.addEventListener('visibilitychange', () => { last = 0; if (document.hidden) { if (press?.mode === 'paw') act('U'); press = null; sound.ctx?.suspend?.(); } else if (!sound.muted) sound.ctx?.resume?.(); });
 
-export const probe = {
-  get state() { return state; },
-  get sim() { return state.sim; },
-  get valley() { return state.valley; },
-  get link() { return link; },
-  submitRiver,
-  startFreshRun,
-};
+// ---------- Frames ----------
+function resize(w, h) {
+  const W = Math.round(w * dpr), H = Math.round(h * dpr);
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  try {
+    const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
+    last = now;
+    const w = window.innerWidth, h = window.innerHeight;
+    if (!w || !h) return;
+    // A phone that can't keep up gets fewer pixels, never slower paws.
+    slow = slow * 0.96 + dt * 0.04;
+    if (++frames > 90 && slow > 0.026 && dpr > 1) { dpr = Math.max(1, dpr * 0.75); frames = 0; slow = 0; }
+    resize(w, h);
+    if (ending) {
+      if (el('overlay').hidden || ending.part === 'card') ending.update(dt);
+      for (const q of ending.cue()) { if (q === 'sing') ending.sing(); sound.cue(q); }
+      sound.tick(dt, null);
+      ending.draw(c, w, h, dpr);
+      if (ending.part === 'card' && el('card').hidden) { el('card').hidden = false; el('skip').hidden = true; el('again').focus(); }
+      return;
+    }
+    if (el('overlay').hidden) {
+      if (press && !press.mode && press.on && !night.cat.jump && performance.now() - press.t > 170) grab();
+      spare = Math.min(spare + dt * 60, 6);
+      while (spare >= 1 && !night.over) {
+        spare--;
+        if (press?.to && night.tick % 2 === 0) { act('M', ...press.to); press.to = null; }
+        night.step();
+        for (const e of night.events.splice(0)) news(e);
+      }
+    }
+    for (const e of night.events.splice(0)) news(e);
+    if (ending) return;
+    view.hint = advise();
+    view.update(dt, night);
+    view.frame(w, h, night, dt);
+    sound.tick(dt, night);
+    view.draw(c, w, h, dpr, night, make);
+  } catch (err) {
+    console.error(err);
+    probe.error = err;
+  }
+}
+dpr = Math.min(2, window.devicePixelRatio || 1);
+newNight();
+requestAnimationFrame(frame);
