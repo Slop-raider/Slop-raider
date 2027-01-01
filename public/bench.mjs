@@ -76,7 +76,7 @@ export class Bench {
   }
   tap(b) {
     if (!b.kind.opens || this.open.has(b.thing.id)) { b.vy -= 190; b.w += (this.roll() - 0.5) * 3; this.tell('nudge', b.thing, b); return; }
-    if (b.kind.opens === 'shake') { b.shaken += 0.5; b.vy -= 240; b.w += this.roll() < 0.5 ? -4 : 4; this.tell('shake', b.thing, b); if (b.shaken >= 1) this.unpack(b, 'shake'); } else this.unpack(b, b.kind.opens);
+    if (b.kind.opens === 'shake') { b.shaken += 0.6; b.vy -= 240; b.w += this.roll() < 0.5 ? -4 : 4; this.tell('shake', b.thing, b); if (b.shaken >= 1) this.unpack(b, 'shake'); } else this.unpack(b, b.kind.opens);
   }
   unpack(b, how) {
     if (!b.kind.opens || this.open.has(b.thing.id)) { b.shaken = 0; return; }
@@ -115,7 +115,7 @@ export class Bench {
     while (this.coming.length && this.coming[0].at <= this.t) { const { o } = this.coming.shift(), k = KINDS[o.kind], m = Math.hypot(k.w, k.h) / 2, b = this.spawn(o, clamp(L.cl + (L.cr - L.cl) * this.roll(), L.cl + m, L.cr - m), L.floor + 90, (this.roll() - 0.5) * 0.6); b.home = [b.x, L.rim + 50]; this.tell('rise', o, b); }
     // A full tray empties through the hatch onto the mountain.
     const pile = this.world.bodies.filter((b) => !b.held && !b.home && this.side(b) === 'tray');
-    if (pile.length > 3 && Math.min(...pile.map((b) => b.t)) < L.rim - 60 && pile.every((b) => b.still > 0.3)) { const b = pile.filter((o) => !o.thing.heart).sort((p, q) => q.b - p.b)[0]; if (b) { this.world.remove(b); this.bodies.delete(b.thing.id); this.gone.add(b.thing.id); this.tell('hatch', b.thing, b); } }
+    if (pile.length > 3 && Math.min(...pile.map((b) => b.t)) < L.rim - 60 && pile.every((b) => b.still > 0.3)) { const b = pile.filter((o) => !o.thing.heart && !this.things.some(i => i.heart && i.within === o.thing.id)).sort((p, q) => q.b - p.b)[0]; if (b) { this.world.remove(b); this.bodies.delete(b.thing.id); this.gone.add(b.thing.id); this.tell('hatch', b.thing, b); } }
   }
   draw(p, side, t) {
     const tie = (b) => { const { c } = p; if (b.thing.stranger) { c.save(); c.rotate(-b.a + 0.25); p.line('M0 0 L16 24', '#d8c39a', 3); p.d('M6 24 L28 20 L34 50 L12 54 Z', '#a8e0d8', 3); c.restore(); } };

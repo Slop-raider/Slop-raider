@@ -2,15 +2,17 @@
 import { Pen, clamp, ease } from './ink.mjs';
 import { KINDS, SHELF } from './kinds.mjs';
 import { PEOPLE } from './people.mjs';
-import { deal, plan, verdict, LIMIT, EARS } from './shift.mjs';
+import { deal, plan, fullCase, LIMIT, EARS } from './shift.mjs';
 import { Bench } from './bench.mjs';
-import { Link } from './link.mjs';
+import { Link, whoAmI } from './link.mjs';
 import { Sound } from './sound.mjs';
 import * as B from './booth.mjs';
-import { postcard } from './cards.mjs';
+import { readCard } from './cards.mjs';
+import { letter, restore, snapshot } from './mail.mjs';
+import { besideWindow, board, boardBox, arrangement } from './board.mjs';
 
 const el = (id) => document.getElementById(id), canvas = el('c'), ctx = canvas.getContext('2d'), pen = new Pen(ctx), sound = new Sound();
-const store = { get(k) { try { return JSON.parse(window.localStorage.getItem('sevenkilos_' + k)); } catch { return null; } }, set(k, v) { try { window.localStorage.setItem('sevenkilos_' + k, JSON.stringify(v)); } catch {} } };
+const store = { get(k) { try { return JSON.parse(window.localStorage.getItem('sevenkilos_' + k)); } catch { return null; } }, set(k, v) { try { window.localStorage.setItem('sevenkilos_' + k, JSON.stringify(v)); return true; } catch { return false; } } };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const RELIEF = { grudge: ['Oh. …Oh, that’s much cooler.', 'I’ve had that so long I thought it was me.'], argument: ['Is that what that noise was?', 'I was just about to win. …Never mind.'], secret: ['It wasn’t mine to carry, was it.', 'Thank goodness. My ears were ringing.'] };
 const NOT_MINE = ['That’s not mine, you know.', 'I’ve never seen that before in my life. Or since.', 'Who put that in there?'];
@@ -24,7 +26,9 @@ const steady = !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matche
 const behind = document.createElement('canvas'), front = document.createElement('canvas');
 
 // ---------- server ----------
+loadBoard(whoAmI().player_id);
 const link = probe.link = new Link((m) => {
+  if (m.t === 'auth' && m.auth?.player_id && S.pinKey !== 'pins_officer_' + m.auth.player_id) loadBoard(m.auth.player_id);
   if (m.t === 'desk') { S.heap = m.heap; dirty = true; S.shifts = Math.max(S.shifts, m.shifts); S.note = m.note; showNote(); }
   if (m.t === 'auth' || m.t === 'guest') { const late = store.get('pending'); if (late) link.send({ t: 'finish', ...late }); }
   if (m.t === 'night' && S.mode === 'waiting') begin(m.key, m.night);
@@ -34,7 +38,7 @@ const link = probe.link = new Link((m) => {
   if (m.t === 'reward' && m.granted) { S.reward = [S.reward, m.kind === 'grant-vote' ? 'You earned a Vote.' : 'All five: you earned an Idea.'].filter(Boolean).join(' '); el('reward').textContent = S.reward; }
 });
 function showNote() {
-  const n = S.note, on = S.mode === 'title' && !!n; el('note').hidden = !on; if (!on) return;
+  const n = S.note, on = S.mode === 'title' && !S.gallery && !!n; el('note').hidden = !on; if (!on) return;
   const thing = KINDS[n.kind].label.toLowerCase(); el('note-head').textContent = n.fresh > 0 ? 'While you were away' : 'The ' + thing + ' you packed'; el('note-line').textContent = '“' + n.line + '”';
   el('note-text').textContent = !n.seen ? 'It’s in a stranger’s suitcase now. Nobody has opened that one yet.' : `${n.seen} ${n.seen === 1 ? 'officer' : 'officers'} found your ${thing}. ${n.passed === n.seen ? (n.seen === 1 ? 'They let it pass.' : 'Every one of them let it pass.') : n.passed ? n.passed + ' let it pass.' : 'It’s on the mountain.'}` + (n.others && n.all > n.passed ? ` In all, ${n.all} of your things have gone through.` : '');
   if (n.fresh > 0) link.send({ t: 'read' });
@@ -47,12 +51,12 @@ function open() {
   S.asked = link.send({ t: 'start', met: store.get('met') || [] });
 }
 function begin(key, night) {
-  Object.assign(S, { key, night, trips: deal(night), bags: [], i: -1, looked: false, filed: false, dawn: 0, rain: 1, heat: 0, verdicts: [], began: S.t });
+  Object.assign(S, { key, night, pinned: null, pageCards: null, trips: deal(night), bags: [], i: -1, looked: false, filed: false, dawn: 0, rain: 1, heat: 0, verdicts: [], began: S.t });
   next();
 }
 function next() {
   S.i++; const trip = S.trip = S.trips[S.i]; if (!trip) return dawn();
-  Object.assign(S, { mode: 'arrive', clock: 0, zip: 0, open: 0, arrive: 0, stamp: 0, ink: 0, lean: 0, warned: false, tried: false, ears: EARS, says: [], story: null, heard: new Set(), mood: {}, pokes: 0, mine: trip.mine ? 'waiting' : '', lifted: 0, tapped: 0 });
+  Object.assign(S, { mode: 'arrive', clock: 0, warmth: 0, zip: 0, open: 0, arrive: 0, stamp: 0, ink: 0, lean: 0, warned: false, tried: false, ears: EARS, says: [], story: null, heard: new Set(), mood: {}, pokes: 0, mine: trip.mine ? 'waiting' : '', lifted: 0, tapped: 0 });
   S.bench = new Bench(trip, L, tell); S.total = S.bench.weight; S.spoken = 0;
 }
 function say(text, more = {}) {
@@ -88,13 +92,13 @@ function tell(what, o, b, ...more) {
 function stampIt() {
   const { bench, trip } = S, q = trip.person, kg = bench.weight; if (S.stamp || bench.held) return;
   if (kg > LIMIT && !S.lean) { sound.refuse(); S.spin += 2.4; S.shake = 3; S.tried = true; if (q.last) { feel('flat', 1, 3); say(q.hello[1], { now: true }); } else { plate(`${(kg - LIMIT).toFixed(1)} kg too much. Something stays behind.`, 3.4); if (!S.says.length) speak(q.two ? ['You’re the heavy one.', 'You packed it.'] : q.dog ? '' : pick(HEAVY)); } return; }
-  S.stamp = 0.001; S.bags[S.i] = [...bench.kept()]; if (S.lean && !q.last) S.looked = true;
+  S.sealedKg = kg; S.stamp = 0.001; S.bags[S.i] = [...bench.kept()]; if (S.lean && !q.last) S.looked = true;
   S.gone = bench.world.bodies.filter((b) => bench.side(b) === 'case').sort((a, b) => b.thing.heart - a.thing.heart).map((b) => ({ kind: b.thing.kind, hue: b.thing.hue, word: b.thing.word, open: bench.open.has(b.thing.id) }));
   if (q.belly && !bench.burped) S.gone = S.gone.slice(0, 8);
 }
 function leanOn() {
   const { bench, trip } = S; sound.tap(); S.spin += 0.8;
-  if (S.lean) { S.lean = 0; return; } if (bench.weight <= LIMIT) return plate('Under seven. Nothing to see here.', 2);
+  if (S.lean) { S.lean = 0; S.slip = null; return; } if (bench.weight <= LIMIT) return plate(fullCase(bench.weight) ? 'Snug as a glove. Mind the hidden things.' : 'Room for ' + (LIMIT - bench.weight).toFixed(1) + ' kg more.', 2);
   if (trip.person.last) { S.lean = 1; return plate('You lean on the needle. Nobody is counting tonight.', 60); }
   if (S.looked) return plate('You’ve already looked the other way once tonight.', 2.6);
   if (!S.warned) { S.warned = true; return plate('Once a night, you may lean on the needle. Tap it again if this is the one.', 4); }
@@ -117,16 +121,117 @@ function listen(b) {
 }
 function dawn() {
   S.mode = 'dawn'; S.clock = 0; S.card = 0; S.cardAge = 0; S.bench = null; S.says = [];
-  S.verdicts = S.trips.map((t, i) => ({ person: t.person, ...verdict(t, new Set(S.bags[i])) }));
+  S.verdicts = S.trips.map((t, i) => letter(t, new Set(S.bags[i])));
   store.set('met', [...(store.get('met') || []), ...S.night.who].slice(-40)); S.shifts++; store.set('shifts', S.shifts);
   if (S.key) { const late = { key: S.key, bags: S.bags }; store.set('pending', late); link.send({ t: 'finish', ...late }); }
   showCard();
 }
-function showCard() { const v = S.verdicts[S.card]; S.cardAge = 0; sound.card(v.how); el('status').textContent = 'Postcard from ' + v.person.name + '. ' + v.text; el('next').hidden = false; el('next').textContent = S.card < 4 ? 'Next postcard' : 'Put them on the wall'; }
-function turn() {
-  if (S.mode === 'dawn') { if (S.cardAge < 0.25) return; S.card++; if (S.card < 5) return showCard(); S.mode = 'wall'; S.clock = 0; el('next').textContent = S.key ? 'Pack something of your own' : 'End the shift'; return; }
-  if (S.mode === 'wall') { el('next').hidden = true; if (S.key) packing(); else finish('The line to the border office is down, so tonight stays between you and them.'); }
+function announce(v) {
+  el('status').textContent = 'Postcard from ' + v.person.name + '. ' + v.text + (v.ps ? ' P.S. ' + v.ps : '');
 }
+function showCard() {
+  const v = S.verdicts[S.card];
+  S.cardAge = 0; sound.card(v.how); announce(v);
+  el('next').hidden = false;
+  el('next').textContent = S.card < 4 ? 'Next postcard' : 'Choose a postcard';
+}
+function turn() {
+  if (S.preview) return dismissCard();
+  if (S.gallery) return closeBoard();
+  if (S.mode === 'dawn') {
+    if (S.cardAge < 0.25) return;
+    if (++S.card < 5) return showCard();
+    S.mode = 'wall'; S.clock = 0;
+    showBoard();
+  } else if (S.mode === 'wall') {
+    clearBoard();
+    if (S.key) packing();
+    else finish('The line to the border office is down, so tonight stays between you and them.');
+  }
+}
+
+// ---------- the corkboard ----------
+function loadBoard(player) {
+  S.pinKey = 'pins_' + (player ? 'officer_' + player : 'guest');
+  S.pins = restore(store.get(S.pinKey));
+  dirty = true;
+  if (S.gallery && !S.preview) showBoard();
+}
+function position(button, x, y, w, h) {
+  Object.assign(button.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+}
+function alignButtons() {
+  const box = boardBox(L);
+  position(el('board-button'), L.ox + box.x * L.scale, L.oy + box.y * L.scale, box.w * L.scale, box.h * L.scale);
+  if (!S.pageCards) return;
+  arrangement(L, S.pageCards.length).slots.forEach(({ x, y, w, h }, i) => {
+    const button = el('photos').children[i];
+    if (button) position(button, x, y, w, h);
+  });
+}
+function clearBoard() {
+  S.focus = -1; S.preview = null;
+  el('photos').replaceChildren();
+  for (const id of ['next', 'pin', 'back', 'older']) el(id).hidden = true;
+}
+function showBoard() {
+  clearBoard();
+  const gallery = S.gallery;
+  S.pageCards = gallery ? S.pins.slice(S.page, S.page + 5) : S.verdicts;
+  S.boardTitle = gallery ? 'Your postcards' : S.pinned == null ? 'Choose one postcard to pin'
+    : S.unsaved ? 'Pinned for this visit' : 'Pinned beside the window';
+  el('status').textContent = S.boardTitle;
+  S.pageCards.forEach((v, i) => {
+    const b = document.createElement('button');
+    b.className = 'photo'; b.type = 'button';
+    b.setAttribute('aria-label', 'Read postcard from ' + v.person.name);
+    b.onpointerenter = b.onfocus = () => { S.focus = i; };
+    b.onpointerleave = b.onblur = () => { S.focus = -1; };
+    b.onclick = () => {
+      clearBoard();
+      S.preview = v; S.cardAge = 0;
+      announce(v); sound.card(v.how);
+      el('back').textContent = 'Back to cards'; el('back').hidden = false;
+      el('pin').hidden = gallery || S.pinned != null;
+      el(el('pin').hidden ? 'back' : 'pin').focus();
+    };
+    el('photos').append(b);
+  });
+  alignButtons();
+  el('back').textContent = 'Newer'; el('back').hidden = !gallery || !S.page;
+  el('older').hidden = !gallery || S.page + 5 >= S.pins.length;
+  el('next').hidden = false;
+  el('next').textContent = gallery ? 'Back to booth' : S.key ? 'Pack something of your own' : 'End the shift';
+  el('photos').children[0]?.focus();
+}
+function dismissCard() {
+  const i = S.pageCards.indexOf(S.preview);
+  showBoard(); el('photos').children[i]?.focus();
+}
+function openBoard() {
+  if (!['title', 'arrive', 'work'].includes(S.mode) || S.bench?.held || S.zipping || S.stamp || S.gallery) return;
+  sound.wake(); sound.tap();
+  S.gallery = true; S.page = 0; S.noteWasOpen = !el('note').hidden;
+  el('title').hidden = el('board-button').hidden = el('note').hidden = el('report').hidden = true;
+  showBoard();
+}
+function closeBoard() {
+  clearBoard(); S.gallery = false; S.pageCards = null;
+  el('title').hidden = S.mode !== 'title';
+  if (S.noteWasOpen) showNote();
+  el('board-button').hidden = false;
+  canvas.focus();
+}
+el('board-button').onclick = openBoard;
+el('older').onclick = () => { S.page += 5; showBoard(); };
+el('back').onclick = () => { if (S.preview) return dismissCard(); S.page -= 5; showBoard(); };
+el('pin').onclick = () => {
+  if (S.mode !== 'wall' || S.gallery || !S.preview || S.pinned != null) return;
+  S.pinned = S.verdicts.indexOf(S.preview);
+  S.pins.unshift(S.preview);
+  S.unsaved = !store.set(S.pinKey, S.pins.map(snapshot));
+  dirty = true; sound.clasp(); showBoard(); el('next').focus();
+};
 // ---------- what you leave behind ----------
 const shelf = [];
 function packing() {
@@ -155,10 +260,11 @@ const near = ([x, y], [u, v], r, s = r) => Math.abs(x - u) < r && Math.abs(y - v
 let finger = null;
 canvas.addEventListener('pointerdown', (e) => {
   if (!L || finger !== null || e.button > 0) return; sound.wake(); const q = world(e); S.point = q;
+  if (S.gallery || S.mode === 'wall') return;
   if (S.story && S.story.age > 0.4) { S.story = null; }
   if (S.mode === 'arrive' && S.clock > 0.5) { if (q[1] > L.rim - 30 && q[1] < L.floor + 20 && q[0] > L.cl - 30 && q[0] < L.cr + 30) { finger = e.pointerId; canvas.setPointerCapture?.(e.pointerId); S.zipping = { x: q[0], from: S.zip, moved: 0 }; } return; }
   if (S.mode === 'gate') { if (S.clock > 0.8) S.hurry = true; return; }
-  if ((S.mode === 'dawn' && S.cardAge > 0.8) || (S.mode === 'wall' && S.clock > 1.5)) return turn();
+  if (S.mode === 'dawn' && S.cardAge > 0.8) return turn();
   if (S.mode !== 'work' || S.stamp) return;
   const b = S.bench.down(...q);
   if (b) { finger = e.pointerId; canvas.setPointerCapture?.(e.pointerId); S.deaf = null; S.earT = 0; return; }
@@ -182,23 +288,33 @@ canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel
 function unzip() { if (S.mode !== 'arrive') return; S.zip = 1; S.zipping = null; S.autoZip = false; finger = null; S.mode = 'work'; S.clock = 0; S.mood.until = 0; sound.clasp(); setTimeout(() => sound.lid(), 160); }
 window.addEventListener('keydown', (e) => {
   if (e.target?.tagName === 'INPUT' || e.repeat) return; const act = e.key === 'Enter' || e.key === ' ';
+  if (e.key === 'Escape' && (S.preview || S.gallery)) return turn();
   if (e.key === 'm' || e.key === 'M') return el('sound').onclick(); if (!act || e.target?.tagName === 'BUTTON') return; sound.wake();
+  if (S.gallery) return turn();
   if (S.mode === 'arrive' && S.clock > 0.5) S.autoZip = true; else if (S.mode === 'work') stampIt(); else if (S.mode === 'gate') S.hurry = true; else if (S.mode === 'dawn' || S.mode === 'wall') turn();
 });
 
 // ---------- every frame ----------
 function tip() {
-  if (S.slip && S.slip.until > S.clock) return S.slip.text;
+  if (S.slip && S.slip.until > S.clock && !S.bench?.held) return S.slip.text;
   if (S.mode === 'arrive') return S.clock > 1.2 ? 'Pull the zip across.' : '';
   if (S.mode !== 'work') return '';
   const { bench, trip } = S, kg = bench.weight, held = bench.held, q = trip.person;
   if (q.last) return S.lean ? 'Stamp it.' : S.tried ? 'The scale says no. It’s only a scale. You could lean on the needle.' : S.heard.size ? 'Seven kilos, says the sign.' : S.lifted ? 'Hold it to your ear.' : 'It’s nearly empty.';
-  if (S.mine === 'asked') return 'They’ve seen something of theirs on the mountain. Tap it if you want to fetch it.';
-  if (S.heat >= 1) return 'The kettle’s boiling. Pour the tea, and there’s time for one more story.';
+  if (!held && S.mine === 'asked') return 'They’ve seen something of theirs on the mountain. Tap it if you want to fetch it.';
+  if (!held && S.heat >= 1) return 'The kettle’s boiling. Pour the tea, and there’s time for one more story.';
+  if (held) {
+    const withItem = Math.round((kg + bench.mass(held.thing)) * 10) / 10;
+    const hint = !S.heard.size && S.lifted === 1 && S.shifts < 2 ? 'Hold it to the ear to hear its story.'
+      : withItem > LIMIT ? 'Too much? Use the left tray.' : 'It fits in the case.';
+    return `With this, ${withItem.toFixed(1)} kg. ` + hint;
+  }
+  if (kg <= LIMIT && !q.dog && !S.stamp && S.lifted && (S.tapped || S.shifts >= 2 || !bench.world.bodies.some(b => b.kind.opens))) {
+    if (fullCase(kg)) return 'A snug fit. Check for hidden things, then stamp.';
+    return `${(LIMIT - kg).toFixed(1)} kg to spare. Pack a comfort or stamp the passport.`;
+  }
   if (S.shifts < 2) {
-    if (!S.lifted) return S.i ? 'Seven kilos may go. The rest stays here.' : 'Have a rummage. Pick something up.';
-    if (held && !S.heard.size && S.ears) return 'Hold it to your ear, on the right, to hear its story. You have time for three.';
-    if (held) return 'Too much? It goes in the tray on the left. Watch their face.';
+    if (!S.lifted) return S.i ? 'What goes through turns up on their postcard.' : 'Pick something up. Watch their face.';
     if (!S.tapped && bench.world.bodies.some((b) => b.kind.opens) && S.lifted > 1) return 'Tap socks, boots and tins. People hide grudges, arguments and other people’s secrets.';
     if (kg > LIMIT) return `${(kg - LIMIT).toFixed(1)} kg over. Something has to stay behind.`;
     return 'Seven or under. Stamp the passport when you’re sure.';
@@ -206,13 +322,18 @@ function tip() {
   return kg > LIMIT ? `${(kg - LIMIT).toFixed(1)} kg over the limit.` : 'Ready when you are. No grudges, no arguments, no secrets.';
 }
 function update(dt) {
-  S.t += dt; S.clock += dt; const calm = S.trip?.person.last && S.mode !== 'title' && S.mode !== 'over';
+  S.t += dt; S.cardAge += dt;
+  if (S.gallery) {
+    sound.room(dt, { rain: S.rain });
+    return;
+  }
+  S.clock += dt; const calm = S.trip?.person.last && S.mode !== 'title' && S.mode !== 'over';
   S.rain += ((S.mode === 'dawn' || S.mode === 'wall' || S.mode === 'pack' || S.mode === 'over' ? 0 : calm ? 0.25 : 1) - S.rain) * Math.min(1, dt * 0.7);
   const want = { dawn: 1, wall: 1, pack: 1, over: 1 }[S.mode] ?? (S.i > 0 ? S.i * 0.05 : 0); const was = Math.round(S.dawn * 20); S.dawn += clamp(want - S.dawn, -dt * 0.6, dt * 0.6); if (Math.round(S.dawn * 20) !== was) dirty = true;
   S.shake *= Math.exp(-dt * 11); S.zipV = (S.zipV || 0) * Math.exp(-dt * 12);
   if (S.says[0]) { const s = S.says[0]; if (!s.age && !s.hush) { sound.babble(s.text, s.voice * (s.twin === 1 ? 0.88 : 1), s.text[0] === '('); el('status').textContent = s.text; } s.age += dt; if (s.age > s.long) S.says.shift(); }
   if (S.story) { S.story.age += dt; if (S.story.age > S.story.long) S.story = null; }
-  el('report').hidden = !(S.reportUntil > S.t && S.mode === 'work' && !S.bench?.held); S.cardAge += dt;
+  el('report').hidden = !(S.reportUntil > S.t && S.mode === 'work' && !S.bench?.held);
   if (S.mode === 'waiting') { S.waited += dt; S.asked ||= link.send({ t: 'start', met: store.get('met') || [] }); if (S.waited > (S.asked ? 5 : 2)) begin('', plan({ met: store.get('met') || [], lost: S.heap.top })); }
   const { bench, trip } = S;
   if (S.mode === 'arrive') {
@@ -222,7 +343,9 @@ function update(dt) {
   }
   if (S.mode === 'work') {
     S.open = clamp(S.open + dt * 3.4); bench.update(dt); const held = bench.held, kg = bench.weight;
-    if (S.lean && kg <= LIMIT) S.lean = 0;
+    if (S.lean && kg <= LIMIT) { S.lean = 0; S.slip = null; }
+    const full = !held && !S.lean && fullCase(S.stamp ? S.sealedKg : kg);
+    S.warmth = full ? clamp(S.warmth + dt * 2.4) : 0;
     const aim = S.lean ? B.needleAngle(7) : B.needleAngle(kg); S.spin += (aim - S.needle) * dt * 150; S.spin *= Math.exp(-dt * 7.5); S.needle = clamp(S.needle + S.spin * dt, -2.3, 2.2);
     if (!trip.person.last) { const was3 = S.heat; S.heat = Math.min(1, S.heat + dt / 70); if (was3 < 1 && S.heat === 1) S.shake = 2; }
     if (S.spoken < trip.person.hello.length && !S.says.length && S.clock < 9) speak(trip.person.hello[S.spoken++]);
@@ -231,7 +354,7 @@ function update(dt) {
     if (held) { const at = [bench.world.hand.x, bench.world.hand.y], close = near(at, L.ear, 120, 150) || near([held.x, held.y], L.ear, 96, 120); S.close = close; S.earT = close ? (S.earT || 0) + dt : 0; if (S.earT > 0.22 && S.story?.id !== held.thing.id && S.deaf !== held.thing.id) { listen(held); S.deaf = held.thing.id; } if (!close && S.ears) S.deaf = null; } else S.close = false;
     if (S.mine === 'waiting' && S.clock > 9 && !held && !S.says.length && !S.story) { S.mine = 'asked'; feel('o', 1, 3, { out: 1 }); say('Oh. That’s mine.', { now: true }); sound.breath(); }
     if (trip.person.belly && !bench.burped && !S.says.length && !S.stamp && Math.random() < dt * 0.3) { sound.hic(); feel('o', 0.6, 0.5, { puff: 1 }); S.shake = 1.5; }
-    if (S.stamp) { const was4 = S.stamp; S.stamp += dt * 2.1; if (was4 < 1 && S.stamp >= 1) { sound.thunk(); S.shake = 13; S.ink = 1; S.slip = null; feel('smile', 0.3, 3); S.story = null; } if (S.stamp > 2) { S.open = clamp(2.9 - S.stamp, 0, 1); S.zip = S.open; if (was4 <= 2) { sound.lid(); speak(trip.person.bye, { now: true }); } } if (S.stamp > (trip.person.last ? 5.4 : 4.4)) { S.mode = 'gate'; S.clock = 0; S.hurry = false; S.says = []; sound.gate(); } }
+    if (S.stamp) { const was4 = S.stamp; S.stamp += dt * 2.1; if (was4 < 1 && S.stamp >= 1) { sound.thunk(); S.shake = 13; S.ink = 1; S.slip = null; feel('smile', 0.3, 3); S.story = null; } if (S.stamp > 2) { S.open = clamp(2.9 - S.stamp, 0, 1); S.zip = S.open; if (was4 <= 2) { sound.closeCase(fullCase(S.sealedKg)); speak(trip.person.bye, { now: true }); } } if (S.stamp > (trip.person.last ? 5.4 : 4.4)) { S.mode = 'gate'; S.clock = 0; S.hurry = false; S.says = []; sound.gate(); } }
   }
   if (S.mode === 'gate') { if (S.hurry) S.clock += dt * 1.6; if (S.clock > (trip.person.last ? 9 : 5.2)) next(); }
   const ticks = (S.mode === 'arrive' || S.mode === 'work') && bench && bench.things.some((o) => KINDS[o.kind].noise === 'tick' && !bench.gone.has(o.id));
@@ -247,13 +370,15 @@ function mood(twin) {
 function backdrop() {
   for (const cv of [behind, front]) { cv.width = canvas.width; cv.height = canvas.height; }
   const k = L.scale * dpr, a = behind.getContext('2d'), b = front.getContext('2d');
-  for (const c of [a, b]) c.setTransform(k, 0, 0, k, L.ox * dpr, L.oy * dpr); B.outside(new Pen(a), L, S.heap, S.dawn); B.inside(new Pen(b), L);
+  for (const c of [a, b]) c.setTransform(k, 0, 0, k, L.ox * dpr, L.oy * dpr); B.outside(new Pen(a), L, S.heap, S.dawn); B.inside(new Pen(b), L); besideWindow(new Pen(b), L, S.pins);
   const { spots } = B.heapSpots(S.heap, L), want = S.trip?.mine?.kind, spot = spots.filter((s) => s.kind === want).sort((m, n) => m.y - n.y)[0]; S.mineAt = spot ? [spot.x, spot.y] : [L.peak[0], L.peak[1] - 120]; dirty = false;
 }
 function draw() {
   const c = ctx, k = L.scale * dpr, p = pen, { bench, trip } = S; if (dirty) backdrop();
   c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#2b1a30'; c.fillRect(0, 0, canvas.width, canvas.height);
   const sh = S.shake > 0.3 && !steady ? S.shake : 0; c.setTransform(k, 0, 0, k, (L.ox + Math.sin(S.t * 71) * sh * 0.5 * L.scale) * dpr, (L.oy + Math.cos(S.t * 63) * sh * L.scale) * dpr);
+  el('board-button').hidden = S.gallery || !['title', 'arrive', 'work'].includes(S.mode) || !!S.stamp;
+  el('sound').className = S.gallery || S.mode === 'wall' || S.mode === 'dawn' ? 'reading' : '';
   if (S.mode === 'gate') { B.gate(p, L, trip.person, S.clock, trip.person.last ? 8.6 : 4.9, S.gone, S.dawn); return; }
   const whole = (cv) => { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(cv, 0, 0, canvas.width, canvas.height); c.restore(); };
   whole(behind); const there = bench && trip, later = S.mode === 'dawn' || S.mode === 'wall' || S.mode === 'pack' || S.mode === 'over';
@@ -264,23 +389,35 @@ function draw() {
   whole(front); B.trayBack(p, L);
   if (there) {
     const kg = bench.weight, slide = (1 - ease(S.arrive)) * (L.W - L.cl + 60);
-    B.dial(p, L, S.needle, S.mode === 'arrive' ? 0 : S.lean ? Math.min(LIMIT, kg) : kg, S.lean, (trip.person.last && S.tried && !S.lean) || S.warned && !S.lean, S.t); B.desk(p, L, S.arrive > 0.9 ? trip.person : null, 0, clamp(S.stamp), S.ink, S.mode === 'work' && !S.stamp && (kg <= LIMIT || S.lean) && S.lifted > 0, S.t); B.kettle(p, L, S.heat, S.t);
+    B.dial(p, L, S.needle, S.mode === 'arrive' ? 0 : S.lean ? Math.min(LIMIT, kg) : kg, S.lean, (trip.person.last && S.tried && !S.lean) || S.warned && !S.lean && kg > LIMIT, S.t, ease(S.warmth)); B.desk(p, L, S.arrive > 0.9 ? trip.person : null, 0, clamp(S.stamp), S.ink, S.mode === 'work' && !S.stamp && (kg <= LIMIT || S.lean) && S.lifted > 0, S.t); B.kettle(p, L, S.heat, S.t);
     c.save(); c.translate(slide, 0); B.caseBack(p, L, trip.person, S.open); if (S.open > 0.02) bench.draw(p, 'case', S.t); B.caseFront(p, L, trip.person, S.zip, S.open, S.t); c.restore();
     bench.draw(p, 'tray', S.t);
-  } else { B.dial(p, L, B.needleAngle(0), 0, 0, false, S.t); B.desk(p, L, null, 0, 0, 0, false, S.t); B.kettle(p, L, 0, S.t); }
+  } else {
+    const display = S.mode === 'title' ? LIMIT : 0;
+    B.dial(p, L, B.needleAngle(display), display, 0, false, S.t, display ? 1 : 0);
+    if (display) B.titleCase(p, L, S.t);
+    B.desk(p, L, null, 0, 0, 0, false, S.t); B.kettle(p, L, 0, S.t);
+  }
   B.trayFront(p, L, bench?.held && bench.held.x < L.tr + 20 ? 1 : 0);
   B.ear(p, L, S.ear, S.ears, S.close && !!bench?.held, S.t); if (there) bench.draw(p, 'held', S.t);
   B.lampLight(p, L, S.t, S.dawn); const text = tip(); if (text !== S.tip && S.tipK > 0) S.tipK = Math.max(0, S.tipK - 0.14); if (S.tipK <= 0) S.tip = text; if (text === S.tip) S.tipK = Math.min(1, S.tipK + 0.1);
   if (S.mode === 'arrive' || S.mode === 'work') B.plate(p, L, S.tip, S.tipK);
   if (S.says[0] && !S.story) B.bubble(p, L, { ...S.says[0] }, S.says[0].twin);
   if (S.story) { const b = bench?.held; B.story(p, L, S.story, () => b && bench.draw(p, 'held', S.t)); } else if (bench?.held) { const b = bench.held; B.label(p, L, b.x, b.t - 30 < 40 ? b.b + 34 : b.t - 30, `${b.thing.name}  ${bench.mass(b.thing).toFixed(1)} kg`, !!b.thing.ban); }
-  if (S.mode === 'dawn') { const v = S.verdicts[S.card], a = ease(S.cardAge / 0.45), fit = Math.min(1.1, (L.W - 40) / 680, (L.H - (L.tall ? 300 : L.scale < 0.7 ? 220 : 130)) / 640); c.fillStyle = 'rgba(40,16,48,.45)'; c.fillRect(-20, -20, L.W + 40, L.H + 40); if (S.card) p.at(L.W / 2 - 14, L.H * 0.46 + 10, -0.05, () => p.box(-334, -280, 668, 560, 10, '#e4d6b4', 4), fit); p.at(L.W / 2, L.H * (L.tall ? 0.45 : 0.46) + (1 - a) * 500, -0.012 + (1 - a) * 0.3, () => postcard(p, L, v, S.t), fit); }
-  if (S.mode === 'wall' || S.mode === 'pack' || S.mode === 'over') { c.fillStyle = 'rgba(40,16,48,.35)'; c.fillRect(-20, -20, L.W + 40, L.H + 40); S.verdicts.forEach((v, i) => { const a = ease((S.mode === 'wall' ? S.clock : 9) * 1.6 - i * 0.22), s = L.tall ? 0.5 : Math.min(0.4, (L.W - 40) / 5 / 700), x = L.tall ? (i === 4 ? L.W / 2 : L.W * (i % 2 ? 0.74 : 0.26)) : L.W / 2 + (i - 2) * (700 * s), y = L.tall ? 210 + Math.floor(i / 2) * 340 : L.H * 0.4 + (i % 2 ? 26 : -14); if (a > 0) p.at(x, y - (1 - a) * 90, [-0.05, 0.04, -0.02, 0.05, -0.03][i], () => { postcard(p, L, v, S.t, { small: true }); p.oval(0, -262, 13, 13, '#c8453b', 4); }, s * (0.6 + 0.4 * a)); }); }
+  if (S.gallery || later) {
+    c.fillStyle = 'rgba(40,16,48,.50)';
+    c.fillRect(-L.ox / L.scale, -L.oy / L.scale, L.w / L.scale, L.h / L.scale);
+    if (S.preview || S.mode === 'dawn') {
+      readCard(p, L, S.preview || S.verdicts[S.card], S.t, steady ? 1 : S.cardAge);
+    } else {
+      board(p, L, S.pageCards, S.boardTitle, S.gallery ? 'all' : S.pinned, S.focus);
+    }
+  }
 }
 const Q = ['finch', 'aldous', 'dog'].map((id) => PEOPLE[id]);
 function size() {
   const w = window.innerWidth || 800, h = window.innerHeight || 600; dpr = clamp(window.devicePixelRatio || 1, 1, 2); const key = `${w}x${h}@${dpr}`; if (key === screen) return; screen = key;
-  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); ctx.lineJoin = ctx.lineCap = 'round'; L = B.layout(w, h); S.bench?.move(L); finger = null; dirty = true;
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); ctx.lineJoin = ctx.lineCap = 'round'; L = B.layout(w, h); alignButtons(); S.bench?.move(L); finger = null; dirty = true;
 }
 let last = 0, was = -1;
 function frame(now) {

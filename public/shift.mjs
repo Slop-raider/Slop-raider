@@ -5,6 +5,8 @@ import { KINDS, SHELF } from './kinds.mjs';
 import { PEOPLE, HOUSE, FIRST, LASTS, REGULARS } from './people.mjs';
 
 export const LIMIT = 7;
+export const FULL = LIMIT - 0.5;
+export const fullCase = kg => kg >= FULL && kg <= LIMIT;
 export const EARS = 3;
 const tidy = (kg) => Math.round(kg * 10) / 10;
 

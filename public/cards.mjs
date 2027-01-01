@@ -1,5 +1,5 @@
 // Postcards from the other side. If things went well you see the thing in use; if not, a very nice view.
-import { INK, light, dark, mix, clamp, ease, wrap, trace } from './ink.mjs';
+import { INK, light, wrap, ease } from './ink.mjs';
 import { KINDS } from './kinds.mjs';
 import { bust, dogBust, CALM } from './faces.mjs';
 import { SERIF, SANS } from './booth.mjs';
@@ -15,7 +15,7 @@ function hills(p, far, near, sky, sun = true) {
 const flowers = (p, n, y0) => { for (let i = 0; i < n; i++) { const x = (i * 97 + 30) % W, y = y0 + (i * 53) % 60; p.line(`M${x} ${y} L${x} ${y + 16}`, '#4a7a4a', 3); p.oval(x, y, 6, 6, ['#f2b6c0', '#fff3d6', '#f0c050', '#c0a0e0'][i % 4], 2.5); } };
 function room(p, wall, view) { const { c } = p; c.fillStyle = wall; c.fillRect(0, 0, W, H); p.box(222, 24, 176, 150, 4, view); p.oval(350, 74, 22, 22, '#fff2b8', 0); p.d('M224 132 Q300 100 396 140 L396 172 L224 172 Z', '#8fb87a', 0); p.line('M310 26 L310 172 M224 98 L396 98', '#fff8e4', 7, 2); p.d('M206 16 L240 16 Q244 100 212 182 L200 182 Z', '#d8705c'); p.d('M414 16 L380 16 Q376 100 408 182 L420 182 Z', '#d8705c'); }
 const PLACES = {
-  table: (p) => room(p, '#f0cf94', '#bfe3ee'), kitchen: (p) => { room(p, '#e8b88a', '#bfe3ee'); for (const [x, k] of [[60, 'ladle'], [150, 'pan'], [540, 'ladle']]) p.at(x, 52, 1.5, () => KINDS[k].draw(p, KINDS[k].hue, {}), 0.42); },
+  table: (p) => room(p, '#f0cf94', '#bfe3ee'), kitchen: (p) => room(p, '#e8b88a', '#bfe3ee'),
   desk: (p) => { room(p, '#c9d6c4', '#bfe3ee'); }, window: (p) => { room(p, '#d8b8a4', '#c8dcf0'); for (let i = 0; i < 12; i++) p.oval(236 + (i * 47) % 150, 34 + (i * 31) % 130, 3.5, 3.5, '#ffffff', 0); },
   stage: (p) => { const { c } = p; c.fillStyle = '#4a2340'; c.fillRect(0, 0, W, H); const g = c.createRadialGradient(310, 150, 20, 310, 150, 270); g.addColorStop(0, 'rgba(255,226,150,.75)'); g.addColorStop(1, 'rgba(255,226,150,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H); for (const s of [0, 1]) for (let i = 0; i < 3; i++) { const x = s ? W - 34 * i : 34 * i; p.d(`M${x} 0 L${x + (s ? -46 : 46)} 0 Q${x + (s ? -30 : 30)} 170 ${x + (s ? -40 : 40)} ${H} L${x} ${H} Z`, i % 2 ? '#a8323c' : '#c8453b', 3); } p.d(`M0 0 L${W} 0 L${W} 34 ${Array.from({ length: 8 }, (_, i) => `Q${W - (i + 0.5) * 77.5} 72 ${W - (i + 1) * 77.5} 34`).join(' ')} Z`, '#c8453b', 3); },
   garden: (p) => { hills(p, '#9cc48a', '#7fb06c', ['#8fd0e8', '#fdf0cc']); flowers(p, 18, 244); }, field: (p) => { hills(p, '#a8cc88', '#86b868', ['#8fd0e8', '#fdf0cc']); flowers(p, 8, 250); },
@@ -29,7 +29,7 @@ const chair = (p, x, y) => p.at(x, y, 0, () => { p.box(-44, -96, 88, 92, 10, '#a
 const put = (p, kind, hue, x, y, k = 1, a = 0, t = 0, more = {}) => p.at(x, y, a, () => KINDS[kind].draw(p, hue || KINDS[kind].hue, { t, ...more }), k);
 const table = (p, y, color) => { p.box(-10, y, W + 20, 120, 6, color); p.line(`M0 ${y + 12} L${W} ${y + 12}`, light(color, 0.35), 5); };
 
-export function picture(p, trip, t) {
+function reunion(p, trip, t) {
   const { person, how } = trip, s = person.scene, good = how === 'good', { c } = p, heart = person.things.find((o) => o[5]?.heart), hue = heart[5].hue, kind = heart[0], me = (x, y, k = 0.62, m = good ? HAPPY : CALM) => p.at(x, y, 0, () => (person.dog ? dogBust(p, m, t) : bust(p, person.look, m, t)), k), them = (x, y, k = 0.62, m = HAPPY) => s.who && p.at(x, y, 0, () => bust(p, s.who, m, t + 2), k);
   const toward = good ? { ...HAPPY, gx: 0.9 } : { ...CALM, gx: 0.8 }, reply = { ...HAPPY, gx: -0.9 };
   PLACES[s.at](p);
@@ -49,20 +49,131 @@ function flames(p, w, h, t, k) {
   for (let i = 0; i < 12; i++) { const x = (i + 0.5) / 12 * w, tall = (28 + 26 * Math.abs(Math.sin(i * 1.9 + t * 6))) * k; p.d(`M${x - 18} ${h + 6} Q${x - 16} ${h - tall * 0.5} ${x} ${h - tall} Q${x + 16} ${h - tall * 0.5} ${x + 18} ${h + 6} Z`, '#ffd35a', 0); }
   for (const s of [0, 1]) for (let i = 0; i < 7; i++) { const y = h * (0.1 + i * 0.13), reach = (22 + 20 * Math.abs(Math.sin(i * 3 + t * 6 + s))) * k, x = s ? w : 0, q = s ? -1 : 1; p.d(`M${x} ${y - 22} Q${x + q * reach * 0.5} ${y - 30} ${x + q * reach} ${y - 46} Q${x + q * reach * 0.8} ${y + 10} ${x} ${y + 26} Z`, i % 2 ? '#f08a3a' : '#e0562e', 0); }
 }
-// One card, centred on 0,0. age is seconds since it landed on the desk.
-export function postcard(p, L, trip, t, { small = false } = {}) {
-  const { c } = p, { person, how } = trip, cw = 668, text = trip.text, px = small ? 21 : L.tall ? 26 : 22, font = `italic 500 ${px}px ${SERIF}`, lines = wrap(c, text, 590, font), ch = Math.max(560, 358 + lines.length * px * 1.34 + 78);
-  p.at(-cw / 2, -ch / 2, 0, () => {
-    p.box(8, 12, cw, ch, 10, 'rgba(20,8,36,.4)', 0);
-    if (how === 'row') { p.d(`M0 0 L${cw} 0 L${cw} ${ch * 0.5} L${cw * 0.86} ${ch * 0.54} L${cw * 0.7} ${ch * 0.49} L${cw * 0.52} ${ch * 0.545} L${cw * 0.33} ${ch * 0.5} L${cw * 0.15} ${ch * 0.55} L0 ${ch * 0.5} Z`, '#fbf3dc'); p.at(10, 10, 0.018, () => p.d(`M0 ${ch * 0.51} L${cw * 0.15} ${ch * 0.56} L${cw * 0.33} ${ch * 0.51} L${cw * 0.52} ${ch * 0.555} L${cw * 0.7} ${ch * 0.5} L${cw * 0.86} ${ch * 0.55} L${cw} ${ch * 0.51} L${cw} ${ch} L0 ${ch} Z`, '#fbf3dc')); } else p.box(0, 0, cw, ch, 10, how === 'fire' ? '#e8cfa0' : '#fbf3dc');
-    c.save(); c.beginPath(); c.rect(24, 22, W, how === 'row' ? H * 0.78 : H); c.clip(); c.translate(24, 22); picture(p, trip, t);
-    if (how === 'fire') { c.fillStyle = 'rgba(190,60,20,.42)'; c.fillRect(0, 0, W, H); } if (how === 'hush') for (let i = 0; i < 3; i++) p.box(70 + i * 110, 120 + i * 46, 260, 34, 2, '#1a1220', 0); c.restore();
-    if (how !== 'row') p.line(`M24 22 L${24 + W} 22 L${24 + W} ${22 + H} L24 ${22 + H} Z`, INK, 4);
-    lines.forEach((l, i) => p.text(l, 40, 388 + i * px * 1.34, px, how === 'fire' ? '#4a1a14' : '#3a3050', { align: 'left', italic: true, weight: 500, face: SERIF }));
-    p.text('— ' + (person.dog ? '(paw)' : person.name.split(' ').map((w) => (w[0] + w.slice(1).toLowerCase())).join(' ')), cw - 40, ch - 32, px * 0.95, '#a8443c', { align: 'right', face: SERIF });
-    p.at(cw - 66, 62, 0.06, () => { p.box(-32, -38, 64, 76, 2, '#d8ecd8', 3); p.at(0, 4, 0, () => p.d('M-16 26 L-16 -4 Q-14 -24 0 -24 Q14 -24 16 -4 L16 26 Z', '#fff6cf', 3)); p.text('ONE WAY', 0, -30, 8, INK, { face: SANS }); });
-    if (how === 'fire') flames(p, cw, ch, t, 1);
+// Lay out the first two belongings beside the people, then bring the table,
+// grass, boards or apron of the stage forward for the rest.
+export const sceneHeight = v => v.props?.length > 2 ? 409 : H;
+function belongings(p, { person, props = [] }, t) {
+  if (!props.length) return;
+  const place = person.scene.at, grass = ['garden', 'field', 'bench', 'fence', 'hills'].includes(place);
+  const surface = { harbour: '#8a5a3a', desk: '#8a6a5c', hills: '#c8a878', stage: '#b46944', garden: '#7fb06c', bench: '#8ab86c', fence: '#86b070' }[place] || '#b8764a';
+  const base = place === 'stage' || place === 'fence' ? 300 : 328;
+  if (base < H || props.length > 2) {
+    p.c.fillStyle = surface;
+    p.c.fillRect(0, base, W, 410 - base);
+    if (base < H) p.line(`M0 ${base} L620 ${base}`, INK, 4);
+    if (grass) {
+      for (let x = 14; x < W; x += 53) {
+        const y = 340 + x * 7 % 62;
+        p.line(`M${x - 6} ${y - 7} L${x} ${y} L${x + 4} ${y - 10}`, 'rgba(58,54,32,.26)', 3);
+      }
+    } else {
+      for (let x = 12; x < W; x += 154) p.line(`M${x} 353 Q${x + 64} 348 ${x + 110} 354 M${x + 40} 397 L${x + 116} 397`, 'rgba(68,31,34,.22)', 3);
+      if (place === 'harbour') for (let x = 32; x < W; x += 74) p.line(`M${x} 330 L${x - 14} 410`, '#5c3a30', 3);
+    }
+  }
+  props.forEach((o, i) => {
+    const k = KINDS[o.kind], side = i < 2;
+    const slot = side ? 142 : Math.min(154, (W - 20) / (props.length - 2));
+    const x = side ? i ? 540 : 80 : W / 2 + (i - 2 - (props.length - 3) / 2) * slot;
+    const bottom = side ? 302 : i % 2 ? 396 : 390;
+    const scale = Math.min(1.02, (slot - 9) / k.w, (side ? 95 : 78) / k.h);
+    p.oval(x, bottom, k.w * scale * 0.47, 7, 'rgba(38,18,40,.28)', 0);
+    put(p, o.kind, o.hue, x, bottom - k.h * scale / 2, scale, i % 2 ? 0.035 : -0.048, t, { word: o.word });
+    if (o.stranger) p.at(x + k.w * scale * 0.28, bottom - 12, 0.24, () => {
+      p.line('M-7 -16 L0 0', CREAM, 3); p.box(-10, -5, 20, 24, 3, '#a8e0d8', 2.5); p.oval(0, 0, 2, 2, INK, 0);
+    });
   });
-  return ch;
 }
-export { ease, clamp, mix, dark };
+
+export function picture(p, v, t) {
+  const { c } = p, h = sceneHeight(v);
+  c.save(); c.beginPath(); c.rect(0, 0, W, h); c.clip();
+  reunion(p, v, t);
+  belongings(p, v, t);
+  if (v.how === 'fire') {
+    c.fillStyle = 'rgba(190,60,20,.36)'; c.fillRect(0, 0, W, h);
+    flames(p, W, h, t, 0.56);
+  }
+  if (v.how === 'hush') for (let i = 0; i < 3; i++) p.box(70 + i * 110, 108 + i * 40, 260, 30, 2, '#1a1220', 0);
+  c.restore();
+  p.box(0, 0, W, h, 0, null, 4);
+  if (v.how === 'row') {
+    p.d(`M299 -25 L330 40 L310 80 L340 148 L310 202 L322 258 L301 ${h + 26} L286 ${h + 26} L305 258 L294 202 L324 148 L294 80 L314 40 L284 -25`, '#533444', 0);
+    p.line(`M299 -24 L330 40 L310 80 L340 148 L310 202 L322 258 L301 ${h + 24}`, '#fff3d6', 5);
+  }
+}
+
+export const signature = person => person.dog ? '(paw)' : person.name.split(' ').map(w => w[0] + w.slice(1).toLowerCase()).join(' ');
+function postage(p, x, y, v) {
+  p.at(x, y, 0.078, () => {
+    p.box(-33, -39, 66, 78, 2, '#fff3d6', 2);
+    p.box(-27, -33, 54, 66, 1, '#85b9b1', 2);
+    p.oval(9, -18, 8, 8, '#ffe29e', 0);
+    p.d('M-16 16 L-16 -2 Q-13 -21 0 -21 Q13 -21 16 -2 L16 16 Z', '#fff6cf', 3);
+    p.text('ONE WAY', 0, 24, 8.5, INK, { face: SANS });
+  });
+  if (v.kg == null) return;
+  p.at(x - 64, y + 9, -0.18, () => {
+    const ink = '#743a3a';
+    for (const y of [-7, 0, 7]) p.line(`M32 ${y} Q46 ${y - 9} 60 ${y} Q74 ${y + 9} 88 ${y}`, ink, 2);
+    p.oval(0, 0, 36, 36, 'rgba(255,244,215,.88)', 0);
+    p.c.strokeStyle = ink; p.c.lineWidth = 3; p.c.stroke();
+    p.text('PASSED', 0, -17, 10, ink, { face: SANS });
+    p.text(v.kg.toFixed(1), 0, 0, 21, ink, { face: SANS });
+    p.text('KG', 0, 19, 11, ink, { face: SANS });
+  });
+}
+
+function measure(c, v, spread, px) {
+  const ph = sceneHeight(v), w = spread ? 1250 : 668, wide = spread ? 528 : 588;
+  const lines = wrap(c, v.text, wide, `italic 500 ${px}px ${SERIF}`);
+  const notes = v.ps ? wrap(c, 'P.S. ' + v.ps, wide, `italic 500 ${px - 1}px ${SERIF}`) : [];
+  const textH = lines.length * px * 1.26 + 46 + (notes.length ? 28 + notes.length * (px - 1) * 1.24 : 0);
+  const h = spread ? Math.max(ph + 60, textH + 58) : ph + 78 + textH;
+  return { w, h, ph, px, lines, notes, textH, wide, spread };
+}
+
+function paper(p, v, t, m) {
+  const { w, h, ph, px, lines, notes, textH, wide, spread } = m;
+  p.box(8, 12, w, h, 10, 'rgba(20,8,36,.4)', 0);
+  p.box(0, 0, w, h, 10, v.how === 'fire' ? '#e8cfa0' : '#fbf3dc');
+  for (let x = 34; x < w - 24; x += 38) {
+    const color = x % 76 === 34 ? '#c36552' : '#487975';
+    for (const y of [10, h - 10]) p.line(`M${x - 5} ${y + 3} L${x + 4} ${y - 3}`, color, 6);
+  }
+  const py = spread ? (h - ph) / 2 : 27;
+  p.at(24, py, 0, () => picture(p, v, t));
+  postage(p, 589, py + 52, v);
+  const left = spread ? 687 : 40, top = spread ? (h - textH) / 2 : ph + 49;
+  if (spread) p.line(`M665 34 L665 ${h - 34}`, '#ccae87', 2);
+  const font = { align: 'left', italic: true, weight: 500, face: SERIF };
+  let y = top + px * 0.6;
+  for (const l of lines) { p.text(l, left, y, px, '#3a3050', font); y += px * 1.26; }
+  p.text('— ' + signature(v.person), left + wide, y + 5, px, '#a8443c', { align: 'right', face: SERIF });
+  if (notes.length) {
+    p.line(`M${left} ${y + 33} L${left + wide} ${y + 33}`, '#d8bc93', 2);
+    y += 63;
+    for (const l of notes) { p.text(l, left, y, px - 1, '#235854', font); y += (px - 1) * 1.24; }
+  }
+}
+
+// Full-size reading view. Pick the fold that leaves the type largest.
+export function readCard(p, L, v, t, age) {
+  const room = (L.h - (L.h < 460 ? 72 : 106)) / L.scale;
+  const options = [false, true].map(spread => {
+    const m = measure(p.c, v, spread, spread ? 27 : 29);
+    const scale = Math.min(1.18 / L.scale, (L.w / L.scale - 44) / m.w, room / m.h);
+    return { m, scale };
+  });
+  const { m, scale } = options.sort((a, b) => b.scale * b.m.px - a.scale * a.m.px)[0];
+  const a = ease(age / 0.42), y = L.H / 2 - (L.h < 460 ? 24 : 33) / L.scale;
+  p.at(L.W / 2, y + (1 - a) * L.H * 0.52, -0.012 + (1 - a) * 0.15, () => {
+    p.at(-m.w / 2, -m.h / 2, 0, () => paper(p, v, t, m));
+  }, scale);
+}
+
+export function postcard(p, L, v, t) {
+  const m = measure(p.c, v, false, 22);
+  p.at(-m.w / 2, -m.h / 2, 0, () => paper(p, v, t, m));
+  return m.h;
+}

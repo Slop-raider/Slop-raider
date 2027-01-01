@@ -76,7 +76,16 @@ test('server, Ballot desk and page together', async (t) => {
     await until(() => granted('grateful_postcards').includes('pip') && granted('perfect_dawn').includes('pip'), 'rewards'); assert.ok(calls.some((c) => c.path === 'game/goal-progress' && c.body.current === 3));
   });
   await t.test('postcards, the shelf, and a sentence', async () => {
-    for (let i = 0; i < 5; i++) { await page.pump(30); assert.ok(page.el('status').textContent.includes(S.verdicts[i].text)); page.el('next').click(); } assert.equal(S.mode, 'wall'); await page.pump(60); page.el('next').click(); await page.pump(5);
+    for (let i = 0; i < 5; i++) { await page.pump(30); assert.ok(page.el('status').textContent.includes(S.verdicts[i].text)); page.el('next').click(); } assert.equal(S.mode, 'wall'); await page.pump(60);
+    page.el('photos').children[0].click(); await page.pump(30);
+    assert.equal(S.preview.id, 'finch');
+    assert.ok(page.el('status').textContent.includes(S.verdicts[0].ps));
+    page.el('pin').click();
+    const [post] = JSON.parse(page.store.get('sevenkilos_pins_officer_pip'));
+    assert.equal(post.ps, S.verdicts[0].ps);
+    assert.equal(post.how, 'good');
+    assert.ok(!page.store.has('sevenkilos_pins_guest'));
+    page.el('next').click(); await page.pump(5);
     assert.equal(page.el('pack').hidden, false); assert.equal(page.el('shelf').children.length, 12); page.el('shelf').children[0].click(); page.el('tuck').click(); assert.match(page.el('why').textContent, /sentence/);
     page.el('line').value = 'look at www.spam.com'; page.el('tuck').click(); await page.until(() => /addresses/.test(page.el('why').textContent), 3000, 'a polite no');
     page.el('line').value = 'It opened the shed, and the shed was ours.'; page.el('tuck').click(); await page.until(() => S.mode === 'over', 3000, 'packed'); assert.match(page.el('reward').textContent, /Vote.*Idea/); assert.match(page.el('end-title').textContent, /^Five/);

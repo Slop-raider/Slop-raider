@@ -66,6 +66,19 @@ export class Sound {
   open(how) { if (!this.on) return; if (how === 'lid') { this.tone(900, { to: 1500, long: 0.06, vol: 0.14, type: 'triangle' }); this.tone(520, { at: 0.05, long: 0.25, vol: 0.09, type: 'triangle' }); } else if (how === 'cork') { this.tone(300, { to: 900, long: 0.07, vol: 0.3 }); } else this.hiss({ f: 900, to: 1900, long: 0.18, vol: 0.13 }); }
   clasp() { if (!this.on) return; for (const at of [0, 0.13]) { this.tone(1700, { at, to: 900, long: 0.05, vol: 0.16, type: 'triangle' }); this.hiss({ at, f: 3200, long: 0.03, vol: 0.14 }); } }
   lid() { if (!this.on) return; this.hiss({ f: 500, to: 180, long: 0.2, vol: 0.18, type: 'lowpass' }); this.tone(120, { to: 60, long: 0.16, vol: 0.2, at: 0.05 }); }
+  closeCase(full) {
+    if (!this.on) return;
+    this.lid();
+    // Teeth catch as the zip crosses the lid, then the pull drops on the case.
+    const f = full ? 1540 : 2950;
+    this.hiss({ at: 0.16, f, to: f * 0.56, long: 0.29, rise: 0.14, q: 4, vol: full ? 0.26 : 0.1 });
+    for (let i = 0; i < 9; i++) this.hiss({ at: 0.21 + i * 0.025, f: f * 1.4, long: 0.028, vol: full ? 0.13 : 0.055 });
+    this.tone(full ? 360 : 740, { at: 0.43, to: 150, type: 'triangle', long: 0.09, vol: 0.12 });
+    if (full) {
+      this.tone(138, { at: 0.42, to: 48, long: 0.35, vol: 0.38 });
+      this.hiss({ at: 0.42, f: 420, to: 120, type: 'lowpass', long: 0.32, vol: 0.26 });
+    }
+  }
   arrive(kg) { if (!this.on) return; const d = Math.min(1, kg / 14); this.tone(110 - d * 40, { to: 38, long: 0.28, vol: 0.2 + d * 0.22 }); this.hiss({ f: 420, to: 120, long: 0.2, vol: 0.16, type: 'lowpass' }); }
   thunk() { if (!this.on) return; this.tone(150, { to: 34, long: 0.42, vol: 0.6 }); this.tone(74, { to: 40, long: 0.3, vol: 0.4, type: 'triangle' }); this.hiss({ f: 1100, to: 240, long: 0.09, vol: 0.45 }); this.tone(1240, { long: 0.5, vol: 0.05, type: 'triangle', at: 0.02 }); this.hiss({ at: 0.24, f: 1800, long: 0.05, vol: 0.06 }); }
   refuse() { if (!this.on) return; this.tone(180, { long: 0.16, vol: 0.14, type: 'square' }); this.tone(150, { at: 0.18, long: 0.24, vol: 0.14, type: 'square' }); }

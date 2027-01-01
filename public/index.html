@@ -13,20 +13,31 @@ button{font:inherit;cursor:pointer;border:0;color:inherit}
 button:focus-visible,input:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
 #sound{position:fixed;top:10px;right:10px;z-index:5;min-height:36px;border-radius:18px;padding:0 14px;background:rgba(43,26,48,.72);color:#ffe9c2;font-size:13px}
 #sound:hover{background:rgba(74,46,80,.95)}
+#sound.reading{top:auto;bottom:19px;right:8px;z-index:7}
+@media (max-width:640px){#sound.reading{display:none}}
 .btn{min-height:50px;border-radius:12px;padding:0 24px;background:#a8423a;color:#fff3d6;font-size:17px;font-weight:700;border:3px solid #2b1a30;box-shadow:0 5px 0 #2b1a30}
 .btn:hover{background:#c04f44}
 .btn:active{transform:translateY(4px);box-shadow:0 1px 0 #2b1a30}
 .btn.quiet{background:#e9d3a2;color:#2b1a30}
 .btn.quiet:hover{background:#f6e5bd}
 .btn:disabled{opacity:.55;cursor:default}
-#title{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);z-index:4;text-align:center;width:min(92vw,520px);color:#fff3d6;text-shadow:0 2px 0 #2b1a30,0 0 22px rgba(20,10,40,.75)}
-#title h1{margin:0;font:700 clamp(44px,11vmin,84px)/1 Georgia,"Times New Roman",serif;letter-spacing:-.01em}
-#title p{margin:12px auto 22px;font-size:17px;max-width:25em}
+#title{position:fixed;left:50%;top:25%;transform:translate(-50%,-50%);z-index:4;text-align:center;width:min(92vw,520px);color:#fff3d6;text-shadow:0 2px 0 #2b1a30,0 0 22px rgba(20,10,40,.75)}
+#title h1{margin:0;font:700 clamp(36px,10.5vmin,84px)/1 Georgia,"Times New Roman",serif;letter-spacing:-.01em}
+#title p{margin:10px auto 15px;font-size:clamp(15px,2.5vmin,18px);max-width:23em;text-shadow:0 1px 3px #201631,0 0 10px #201631}
+@media(max-aspect-ratio:1/1){#title{top:28%}#title h1{font-size:clamp(38px,12vw,66px)}}
+@media(max-width:600px) and (max-height:740px){#title{top:28%}#title p{margin:6px auto 10px;font-size:14px}}
+@media(min-aspect-ratio:1/1) and (max-height:580px){#title h1{font-size:9vmin}#title{top:26%}#title p{font-size:13px;max-width:30em}#title .btn{min-height:37px;font-size:15px}}
 #note{position:fixed;left:16px;bottom:18px;z-index:5;width:min(290px,calc(100vw - 32px));text-align:left;background:#fbf3dc;border:3px solid #2b1a30;border-radius:4px;padding:14px 16px;transform:rotate(-1.5deg);box-shadow:0 8px 20px rgba(20,8,36,.45);font:500 15px/1.4 Georgia,serif}
 #note b{display:block;font:700 13px "Trebuchet MS",sans-serif;color:#a8423a;margin-bottom:4px}
 #note em{display:block;margin:4px 0}
-#next{position:fixed;left:50%;bottom:max(16px,2.6vh);transform:translateX(-50%);z-index:6;white-space:nowrap}
-#next:active{transform:translate(-50%,4px)}
+#mail-actions{position:fixed;left:0;right:0;bottom:max(16px,2.6vh);display:flex;justify-content:center;gap:12px;z-index:6}
+#mail-actions .btn{padding:0 16px}
+#board-button,.photo{position:fixed;background:transparent;border-radius:6px;z-index:3}
+#board-button{z-index:5}
+#board-button:hover{outline:2px solid #ffe090}
+.photo{z-index:6}
+@media (max-width:480px){#mail-actions{gap:6px}#mail-actions .btn{font-size:15px;padding:0 10px}}
+@media (max-height:460px){#mail-actions{bottom:9px}#mail-actions .btn{min-height:38px;font-size:15px}}
 #report{position:fixed;left:10px;top:10px;z-index:6;min-height:38px;border-radius:19px;padding:0 16px;background:#26404e;color:#d8f4ee;font-size:13px;white-space:nowrap}
 .sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:min(94vw,520px);max-height:94vh;overflow:auto;background:#fbf3dc;border:4px solid #2b1a30;border-radius:12px;padding:20px 22px;box-shadow:0 16px 44px rgba(20,8,36,.6)}
 .sheet h2{margin:0;font:700 26px/1.15 Georgia,serif;color:#a8423a}
@@ -41,8 +52,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffe08a;outline-offse
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .row .btn{flex:1 1 auto}
 #reward{font-weight:700;color:#2f6a5c}
-@media (max-width:520px){#shelf{grid-template-columns:repeat(4,1fr)}#title{top:38%}}
-@media (max-height:460px){#title p{margin:6px auto 12px}.sheet{padding:12px 16px}#shelf{grid-template-columns:repeat(12,1fr);gap:3px;padding:4px}#note{bottom:8px}}
+@media (max-width:520px){#shelf{grid-template-columns:repeat(4,1fr)}}
+@media (max-height:460px){#title p{margin:5px auto 8px}.sheet{padding:12px 16px}#shelf{grid-template-columns:repeat(12,1fr);gap:3px;padding:4px}#note{bottom:8px}}
 #status{position:fixed;left:-9999px}
 </style>
 </head>
@@ -50,9 +61,16 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffe08a;outline-offse
 <canvas id="c" tabindex="0" aria-label="A customs desk at night. Drag things out of the suitcase to the tray on the left, hold them to the ear on the right to hear their story, tap containers to open them, and tap the stamp when the case is seven kilos or less."></canvas>
 <div id="status" role="status" aria-live="polite"></div>
 <button id="sound" type="button">Sound on</button>
-<section id="title"><h1>Seven Kilos</h1><p>You are the last customs officer before the afterlife. Everybody gets one suitcase, and nobody has packed sensibly.</p><button id="go" class="btn" type="button">Open the shutter</button></section>
+<section id="title"><h1>Seven Kilos</h1><p>You’re the last customs officer before the afterlife. Pack what matters and a few small comforts. Five travellers will write at dawn.</p><button id="go" class="btn" type="button">Open the shutter</button></section>
 <button id="note" type="button" hidden><b id="note-head"></b><em id="note-line"></em><span id="note-text"></span></button>
-<button id="next" class="btn" type="button" hidden>Next postcard</button>
+<button id="board-button" type="button" aria-label="Read your pinned postcards" title="Your postcards"></button>
+<div id="photos"></div>
+<div id="mail-actions">
+  <button id="back" class="btn quiet" type="button" hidden>Back</button>
+  <button id="pin" class="btn" type="button" hidden>Pin to board</button>
+  <button id="next" class="btn" type="button" hidden>Next postcard</button>
+  <button id="older" class="btn quiet" type="button" hidden>Older</button>
+</div>
 <button id="report" type="button" hidden>Unkind? Take this line off the border</button>
 <section id="pack" class="sheet" hidden aria-labelledby="pack-title">
   <h2 id="pack-title">Now you. One thing.</h2>

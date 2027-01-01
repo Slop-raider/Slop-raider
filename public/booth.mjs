@@ -1,6 +1,7 @@
 // The booth, the fog, the mountain and the gate. Draws what it is told; decides nothing.
 import { Pen, INK, light, dark, mix, fade, clamp, ease, wrap, dice } from './ink.mjs';
 import { KINDS } from './kinds.mjs';
+import { FULL } from './shift.mjs';
 import { traveller, back, bust, CALM } from './faces.mjs';
 export const SERIF = 'Georgia, "Times New Roman", serif', SANS = '"Trebuchet MS", "Nunito", sans-serif';
 const CREAM = '#fff3d6', BRASS = '#d9a441', WOOD = '#8a5638', PLUM = '#3b2438';
@@ -104,15 +105,30 @@ export function trayFront(p, L, k) { const { tl, tr, floor } = L; p.box(tl - 14,
 
 // ---------- instruments ----------
 export const needleAngle = (kg) => (kg <= 7 ? -2.05 + kg / 7 * 2.45 : 0.4 + 1.6 * (1 - Math.exp(-(kg - 7) / 9)));
-export function dial(p, L, needle, kg, lean, glow, t) {
+export function dial(p, L, needle, kg, lean, glow, t, warmth = 0) {
   const [x, y] = L.dial, r = L.dialR, { c } = p, over = kg > 7.04;
+  if (warmth) {
+    const halo = c.createRadialGradient(x, y, r * 0.85, x, y, r * 1.94);
+    halo.addColorStop(0, fade('#fff2a1', warmth));
+    halo.addColorStop(0.48, fade('#ffb344', warmth * 0.56));
+    halo.addColorStop(1, fade('#ff9f3c', 0));
+    c.fillStyle = halo; c.fillRect(x - r * 2, y - r * 2, r * 4, r * 4);
+    for (const [dx, dy, size] of [[-1.42, -0.5, 1], [-1.6, -0.13, 0.5], [1.32, 0.31, 0.8]]) {
+      p.at(x + r * dx, y + r * dy, 0.08, () => p.d('M0 -14 Q2 -2 10 0 Q2 2 0 14 Q-2 2 -10 0 Q-2 -2 0 -14 Z', '#fff4af', 0), size * warmth);
+    }
+  }
   if (glow) { const g = c.createRadialGradient(x, y, r * 0.8, x, y, r * 1.9); g.addColorStop(0, `rgba(255,226,140,${0.5 + Math.sin(t * 3) * 0.2})`); g.addColorStop(1, 'rgba(255,226,140,0)'); c.fillStyle = g; c.fillRect(x - r * 2, y - r * 2, r * 4, r * 4); }
-  p.oval(x, y, r + 9, r + 9, BRASS, 5); p.oval(x, y, r, r, '#fbf3dc', 4);
+  p.oval(x, y, r + 9, r + 9, mix(BRASS, '#ffef92', warmth), 5); p.oval(x, y, r, r, mix('#fbf3dc', '#ffdf8a', warmth), 4);
+  c.beginPath(); c.arc(x, y, r * 0.84, needleAngle(FULL) - Math.PI / 2, 0.4 - Math.PI / 2);
+  c.strokeStyle = '#eda527'; c.lineWidth = r * 0.2; c.lineCap = 'butt'; c.stroke();
   c.beginPath(); c.arc(x, y, r * 0.84, 0.4 - Math.PI / 2, 2 - Math.PI / 2); c.strokeStyle = '#d8584a'; c.lineWidth = r * 0.2; c.lineCap = 'butt'; c.stroke(); c.lineCap = 'round';
   for (let k = 0; k <= 7; k++) { const a = needleAngle(k); p.line(`M${x + Math.sin(a) * r * 0.9} ${y - Math.cos(a) * r * 0.9} L${x + Math.sin(a) * r * 0.74} ${y - Math.cos(a) * r * 0.74}`, INK, k === 7 ? 6 : 3); }
   const s = needleAngle(7); p.text('7', x + Math.sin(s) * r * 0.55, y - Math.cos(s) * r * 0.55, r * 0.3);
   p.text(kg.toFixed(1), x, y + r * 0.52, r * 0.36, over ? '#b8342c' : INK, { face: SANS }); p.text('KG', x, y + r * 0.8, r * 0.17, '#7a6a66', { face: SANS });
-  p.at(x, y, needle, () => p.d(`M-5 12 L0 ${-r * 0.82} L5 12 Z`, '#2b1a30', 0)); p.oval(x, y, r * 0.1, r * 0.1, BRASS, 3);
+  p.at(x, y, needle, () => {
+    p.d(`M-5 12 L0 ${-r * 0.82} L5 12 Z`, mix(INK, '#a4421e', warmth), 0);
+    if (warmth) p.line(`M0 0 L0 ${-r * 0.82}`, fade('#fffccc', warmth), 3);
+  }); p.oval(x, y, r * 0.1, r * 0.1, BRASS, 3);
   if (lean > 0) { const a = needle, hx = x + Math.sin(a) * r * 0.8, hy = y - Math.cos(a) * r * 0.8; c.save(); c.globalAlpha = lean; p.at(hx, hy, 0.5, () => p.d('M-8 -4 Q0 -18 16 -14 L90 20 L78 62 L10 20 Q-10 12 -8 -4 Z', '#e0ac88')); c.restore(); }
   const on = over && !lean; p.oval(x + r + 24, y - r + 8, 10, 10, on ? '#ff5a48' : '#5a3038', 3); if (on) { const g = c.createRadialGradient(x + r + 24, y - r + 8, 2, x + r + 24, y - r + 8, 34); g.addColorStop(0, 'rgba(255,110,80,.6)'); g.addColorStop(1, 'rgba(255,110,80,0)'); c.fillStyle = g; c.fillRect(x + r - 12, y - r - 28, 72, 72); }
 }
@@ -199,3 +215,21 @@ export function gate(p, L, person, t, long, kept, dawn) {
   const white = clamp((t - long + 0.7) / 0.5); if (white > 0) { c.fillStyle = `rgba(255,250,228,${white})`; c.fillRect(-20, -20, W + 40, H + 40); }
 }
 export { traveller, bust, CALM };
+
+// A seven-kilo still life before the shutter opens.
+export function titleCase(p, L, t) {
+  const sample = { bag: '#397778' };
+  caseBack(p, L, sample, 1);
+  p.at(L.cx, L.floor, 0, () => {
+    const item = (kind, x, y, a, hue = KINDS[kind].hue) =>
+      p.at(x, y, a, () => KINDS[kind].draw(p, hue, { t }));
+    item('tin', -160, -56, -0.035);
+    item('teapot', -163, -135, -0.08);
+    item('photo', -40, -180, -0.15);
+    item('cardigan', -5, -46, 0.045, '#ae78ad');
+    item('cardigan', -3, -102, 0.045, '#e1a94a');
+    item('clock', 148, -70, 0.075);
+    item('socks', 112, -152, -0.35);
+  });
+  caseFront(p, L, sample, 1, 1, t);
+}
