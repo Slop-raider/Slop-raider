@@ -1,207 +1,119 @@
-// Procedural Web Audio sound engine for Going Up!
-// Includes dynamic elevator muzak that slows & warps under strain, brass ding,
-// interaction SFX, screaming drop, and all 10 custom floor door-open sounds.
-
-const MELODY = [
-  523.25, 659.25, 783.99, 659.25, 698.46, 587.33, 659.25, 523.25,
-  440.00, 523.25, 659.25, 587.33, 523.25, 493.88, 523.25, 0,
-];
-const BASS = [130.81, 196.00, 146.83, 196.00, 174.61, 130.81, 146.83, 196.00];
+// All the noises, made on the spot. The tune is walked rather than played: every few
+// centimetres of Gerald is another note, so it runs when he runs and stops when he sits.
+const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+// Two eight-bar halves; 0 is a rest.
+const TUNE = [67, 0, 72, 71, 72, 0, 76, 0, 74, 0, 71, 0, 67, 0, 0, 0, 69, 0, 74, 73, 74, 0, 77, 0, 76, 0, 72, 0, 67, 0, 0, 0, 76, 0, 79, 0, 81, 79, 76, 0, 77, 0, 81, 0, 79, 0, 0, 0, 74, 73, 74, 76, 77, 0, 71, 0, 72, 0, 67, 0, 72, 0, 0, 0];
+const BASS = [48, 55, 48, 55, 43, 50, 43, 50, 50, 57, 50, 57, 48, 55, 48, 52, 48, 55, 48, 55, 53, 60, 53, 60, 43, 50, 43, 50, 48, 55, 48, 0];
 
 export class Sound {
-  constructor() {
-    this.ctx = null;
-    this.muted = false;
-    this.muzakOn = false;
-    this.strain = 0; // 0..1 slows & detunes elevator music
-    this.step = 0;
-    this.timer = null;
-  }
-
-  ensure() {
-    if (this.muted) return null;
-    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!AC) return null;
-    if (!this.ctx) this.ctx = new AC();
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    return this.ctx;
-  }
-
-  toggleMute() {
-    this.muted = !this.muted;
-    if (this.muted) this.stopMuzak();
-    return this.muted;
-  }
-
-  tone(freq, dur = 0.14, { type = 'sine', gain = 0.12, at = 0, slideTo = null } = {}) {
-    const c = this.ensure();
-    if (!c || !freq) return;
-    const now = c.currentTime + at;
-    const o = c.createOscillator();
-    const g = c.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, now);
-    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + dur);
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(gain, now + Math.min(0.02, dur * 0.25));
-    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-    o.connect(g);
-    g.connect(c.destination);
-    o.start(now);
-    o.stop(now + dur + 0.02);
-  }
-
-  noise(dur = 0.2, { gain = 0.08, at = 0, freq = 800, q = 1.2 } = {}) {
-    const c = this.ensure();
-    if (!c) return;
-    const now = c.currentTime + at;
-    const len = Math.max(1, Math.floor(c.sampleRate * dur));
-    const buf = c.createBuffer(1, len, c.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    const src = c.createBufferSource();
-    src.buffer = buf;
-    const filt = c.createBiquadFilter();
-    filt.type = 'bandpass';
-    filt.frequency.setValueAtTime(freq, now);
-    filt.Q.setValueAtTime(q, now);
-    const g = c.createGain();
-    g.gain.setValueAtTime(gain, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-    src.connect(filt);
-    filt.connect(g);
-    g.connect(c.destination);
-    src.start(now);
-  }
-
-  setStrain(s) {
-    this.strain = Math.max(0, Math.min(1, s));
-  }
-
-  startMuzak() {
-    if (this.muzakOn || this.muted || !(globalThis.AudioContext || globalThis.webkitAudioContext)) return;
-    this.muzakOn = true;
-    const loop = () => {
-      if (!this.muzakOn || this.muted) return;
-      const slow = 1 + this.strain * 0.95; // up to 2x slower when strained!
-      const detune = 1 - this.strain * 0.14 + Math.sin(this.step * 0.9) * this.strain * 0.03;
-      const note = MELODY[this.step % MELODY.length];
-      const bass = BASS[Math.floor(this.step / 2) % BASS.length];
-      if (note) this.tone(note * detune, 0.24 * slow, { type: 'triangle', gain: 0.045 });
-      if (this.step % 2 === 0 && bass) this.tone(bass * detune, 0.32 * slow, { type: 'sine', gain: 0.05 });
-      if (this.strain > 0.65 && this.step % 4 === 0) {
-        // Cable creak!
-        this.tone(180 + Math.random() * 40, 0.25, { type: 'sawtooth', gain: 0.035, slideTo: 115 });
+  constructor(on = true) { Object.assign(this, { on, ctx: null, last: {}, step: 0, foot: 0 }); }
+  wake() {
+    if (!this.on) return;
+    try {
+      if (!this.ctx) {
+        const c = (this.ctx = new (window.AudioContext || globalThis.AudioContext || window.webkitAudioContext)()), squash = c.createDynamicsCompressor();
+        this.out = c.createGain(); this.out.gain.value = 0.5;
+        this.out.connect(squash); squash.connect(c.destination);
+        this.hiss = c.createBuffer(1, c.sampleRate, c.sampleRate);
+        const d = this.hiss.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       }
-      this.step++;
-      this.timer = setTimeout(loop, Math.round(290 * slow));
-    };
-    loop();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    } catch { this.on = false; }
   }
-
-  stopMuzak() {
-    this.muzakOn = false;
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+  toggle() { this.on = !this.on; if (this.on) this.wake(); else this.ctx?.suspend(); return this.on; }
+  get ready() { return this.on && this.ctx && this.ctx.state === 'running'; }
+  // one note: pitch from and to, how long, how loud
+  tone(type, f0, f1, dur, vol, when = 0, soft = 0) {
+    const c = this.ctx, t = c.currentTime + when, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006 + soft); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    let end = g;
+    if (type !== 'sine' && type !== 'triangle') { end = c.createBiquadFilter(); end.type = 'lowpass'; end.frequency.value = Math.min(5200, f0 * 6 + 500); g.connect(end); }
+    o.connect(g); end.connect(this.out);
+    o.start(t); o.stop(t + dur + 0.03);
   }
-
-  ding() {
-    this.tone(1318.5, 0.55, { type: 'sine', gain: 0.14 });
-    this.tone(2637.0, 0.35, { type: 'sine', gain: 0.06, at: 0.01 });
+  puff(freq, q, dur, vol, when = 0, type = 'bandpass', to = freq) {
+    const c = this.ctx, t = c.currentTime + when, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.hiss; s.loop = true;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.out);
+    s.start(t); s.stop(t + dur + 0.03);
   }
-
-  click(high = true) {
-    this.tone(high ? 640 : 420, 0.05, { type: 'square', gain: 0.05, slideTo: high ? 500 : 280 });
+  // A mouth: a buzz pushed through two resonances.
+  vowel(f0, f1, dur, a, b, vol, when = 0) {
+    const c = this.ctx, t = c.currentTime + when, o = c.createOscillator();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    for (const [f, v] of [[a, 1], [b, 0.5]]) {
+      const q = c.createBiquadFilter(), g = c.createGain();
+      q.type = 'bandpass'; q.Q.value = 7; q.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * v, t + 0.03); g.gain.setValueAtTime(vol * v, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(q); q.connect(g); g.connect(this.out);
+    }
+    o.start(t); o.stop(t + dur + 0.03);
   }
-
-  slam() {
-    this.tone(130, 0.18, { type: 'triangle', gain: 0.16, slideTo: 48 });
-    this.noise(0.14, { gain: 0.12, freq: 320, q: 0.8 });
+  bark(low = 1, mouth = null) {
+    if (mouth === 'trumpet') { this.tone('sawtooth', 392, 392, 0.12, 0.22); this.tone('sawtooth', 523, 510, 0.3, 0.24, 0.13); return; }
+    if (mouth === 'duck') { this.tone('square', 900, 1500, 0.08, 0.14); this.tone('square', 1400, 800, 0.12, 0.12, 0.09); return; }
+    if (mouth === 'clock') { for (let i = 0; i < 10; i++) this.tone('square', 2100, 2050, 0.03, 0.08, i * 0.045); return; }
+    this.vowel(190 * low, 115 * low, 0.17, 620, 1250, mouth ? 0.5 : 1.1); this.puff(700, 1, 0.09, mouth ? 0.08 : 0.2);
   }
-
-  swap() {
-    this.tone(420, 0.09, { type: 'triangle', gain: 0.09, slideTo: 620 });
-  }
-
-  board() {
-    this.tone(440, 0.09, { type: 'triangle', gain: 0.1 });
-    this.tone(554.4, 0.12, { type: 'triangle', gain: 0.1, at: 0.07 });
-  }
-
-  deliver() {
-    this.tone(587.3, 0.1, { type: 'triangle', gain: 0.11, at: 0 });
-    this.tone(783.9, 0.1, { type: 'triangle', gain: 0.11, at: 0.08 });
-    this.tone(1046.5, 0.22, { type: 'sine', gain: 0.12, at: 0.16 });
-  }
-
-  drop() {
-    this.stopMuzak();
-    // Cable snap + descending scream sweep!
-    this.noise(0.16, { gain: 0.2, freq: 1400, q: 0.6 });
-    this.tone(880, 1.9, { type: 'sawtooth', gain: 0.09, at: 0.1, slideTo: 120 });
-    this.tone(660, 1.9, { type: 'triangle', gain: 0.09, at: 0.15, slideTo: 95 });
-    // Boing crash at bottom
-    this.tone(95, 0.45, { type: 'triangle', gain: 0.18, at: 2.3, slideTo: 185 });
-  }
-
-  sfx(kind) {
-    if (kind === 'chomp') {
-      this.noise(0.08, { gain: 0.13, freq: 700 });
-      this.noise(0.08, { gain: 0.13, freq: 950, at: 0.11 });
-    } else if (kind === 'tuba') {
-      this.tone(92, 0.36, { type: 'sawtooth', gain: 0.13, slideTo: 82 });
-      this.tone(138, 0.26, { type: 'sawtooth', gain: 0.09, at: 0.22, slideTo: 110 });
-    } else if (kind === 'cry') {
-      this.tone(740, 0.18, { type: 'triangle', gain: 0.09, slideTo: 520 });
-      this.tone(700, 0.22, { type: 'triangle', gain: 0.09, at: 0.22, slideTo: 460 });
-    } else if (kind === 'sizzle') {
-      this.noise(0.45, { gain: 0.12, freq: 2800, q: 1.5 });
-    } else if (kind === 'honk') {
-      this.tone(360, 0.16, { type: 'sawtooth', gain: 0.11, slideTo: 480 });
-      this.tone(310, 0.18, { type: 'sawtooth', gain: 0.11, at: 0.18, slideTo: 240 });
-    } else if (kind === 'awkward') {
-      this.tone(320, 0.18, { type: 'sine', gain: 0.08, slideTo: 295 });
-      this.tone(285, 0.25, { type: 'sine', gain: 0.08, at: 0.22, slideTo: 250 });
-    } else if (kind === 'sparkle') {
-      this.tone(784, 0.1, { type: 'sine', gain: 0.09 });
-      this.tone(988, 0.1, { type: 'sine', gain: 0.09, at: 0.07 });
-      this.tone(1175, 0.18, { type: 'sine', gain: 0.1, at: 0.14 });
+  play(e, w, near = 1) {
+    if (!this.ready || near <= 0.03) return;
+    const now = this.ctx.currentTime, gap = { splash: 0.1, soil: 0.1, scrape: 0.12, bump: 0.15, flutter: 0.2 }[e.type] ?? 0.05;
+    if (now - (this.last[e.type] ?? -9) < gap) return;
+    this.last[e.type] = now;
+    const v = near, P = (...a) => this.puff(...a), T = (...a) => this.tone(...a), mouth = w.dog.mouth;
+    switch (e.type) {
+      case 'crash': for (let i = 0; i < 9; i++) { T('triangle', 1700 + Math.random() * 2600, 1500 + Math.random() * 900, 0.14 + Math.random() * 0.25, 0.13 * v, i * 0.045 + Math.random() * 0.05); } P(3000, 0.7, 0.35, 0.4 * v); break;
+      case 'splash': P(900, 0.8, e.big ? 0.45 : 0.18, (e.big ? 0.6 : 0.22) * v, 0, 'bandpass', 2600); if (e.big) T('sine', 180, 70, 0.2, 0.4 * v); break;
+      case 'shake': for (let i = 0; i < 9; i++) P(1900, 1.2, 0.07, 0.24 * v, i * 0.085); break;
+      case 'flutter': for (let i = 0; i < 12; i++) P(1100 + i * 40, 1.6, 0.045, 0.26 * v * (1 - i / 14), i * 0.05); T('sine', 520, 380, 0.2, 0.12 * v); break;
+      case 'soil': P(420, 1, 0.09, 0.3 * v); break;
+      case 'munch': for (let i = 0; i < 4; i++) P(800, 2, 0.06, 0.4 * v, i * 0.14); T('sine', 220, 90, 0.18, 0.25 * v, 0.6); break;
+      case 'friend': [72, 76, 79, 84].forEach((m, i) => T('triangle', hz(m), hz(m), 0.25, 0.14 * v, i * 0.07)); break;
+      case 'praise': this.vowel(230, 262, 0.2, 430, 1000, 0.8); this.vowel(330, 205, 0.36, 520, 900, 0.9, 0.22); if (e.counted) T('triangle', hz(84), hz(84), 0.4, 0.1, 0.45); if (e.up) [79, 84, 88, 91].forEach((m, i) => T('triangle', hz(m), hz(m), 0.4, 0.14, 0.6 + i * 0.09)); break;
+      case 'fall': T('sine', 330, 70, 0.32, 0.4 * v); P(200, 0.8, 0.14, 0.7 * v, 0.24, 'lowpass'); break;
+      case 'twirl': T('triangle', 420, 1200, 0.55, 0.16 * v); T('triangle', 1200, 560, 0.4, 0.12 * v, 0.55); break;
+      case 'whack': T('square', 190, 140, 0.3, 0.26 * v); T('sine', 520, 500, 0.6, 0.3 * v); break;
+      case 'bonk': T('sine', 640, 610, 0.9, 0.34 * v); T('triangle', 160, 90, 0.1, 0.5 * v); break;
+      case 'slide': this.vowel(420, 700, 0.8, 800, 1300, 0.5 * v); break;
+      case 'howl': { const n = Math.max(1, Math.round(e.dur / 1.1)); for (let i = 0; i < n; i++) this.vowel(270 + i * 28, 410 + i * 28, 0.95, 480, 860, 0.8 * v, i * 1.05); break; }
+      case 'sat': P(150, 0.7, 0.2, 0.9 * v, 0, 'lowpass'); T('triangle', 110, 65, 0.24, 0.4 * v); break;
+      case 'scared': this.vowel(700, 1100, 0.18, 1000, 1900, 0.4 * v); break;
+      case 'tied': [67, 72, 76, 79, 84, 79, 84].forEach((m, i) => { T('sine', hz(m), hz(m), 0.9, 0.22 * v, i * 0.15); T('sine', hz(m) * 2.76, hz(m) * 2.76, 0.4, 0.06 * v, i * 0.15); }); break;
+      case 'trick': [72, 76, 79, 84].forEach((m, i) => T('triangle', hz(m), hz(m), 0.3, 0.15 * v, 0.1 + i * 0.09)); break;
+      case 'cloth': P(1500, 0.6, 0.22, 0.4 * v, 0, 'bandpass', 420); break;
+      case 'knock': case 'in': for (let i = 0; i < 2; i++) T('triangle', 210, 120, 0.09, 0.5 * v, i * 0.16); if (e.type === 'in') T('sawtooth', 130, 250, 0.6, 0.07 * v, 0.3); break;
+      case 'out': case 'found': case 'caught': case 'grab': T('triangle', 330, 660, 0.12, 0.26 * v); P(1300, 1, 0.08, 0.2 * v); break;
+      case 'passenger': T('sine', 480, 380, 0.3, 0.3 * v); T('sine', 520, 380, 0.35, 0.3 * v, 0.32); break;
+      case 'hatoff': T('sine', 380, 900, 0.16, 0.2 * v); break;
+      case 'scrape': P(2300 + Math.random() * 900, 5, 0.1, 0.17 * v); break;
+      case 'bump': T('triangle', 170, 90, 0.09, 0.3 * v); break;
+      case 'leg': P(2600, 1, 0.55, 0.13 * v); break;
+      case 'loose': T('triangle', 900, 240, 0.35, 0.26); P(1800, 1, 0.14, 0.3); break;
+      case 'grabbed': T('triangle', 260, 520, 0.12, 0.32); break;
+      case 'off': case 'bark': this.bark(1, mouth); this.bark(1.05, mouth); break;
+      case 'met': case 'fetched': this.bark(1.2, mouth); break;
+      case 'notice': if (e.habit === 'pigeon' || Math.random() < 0.35) this.bark(1.1, mouth); else this.vowel(150, 210, 0.16, 500, 900, 0.35); break;
+      case 'fine': this.vowel(230, 120, 0.4, 420, 800, 0.32); break;
+      case 'home': [60, 64, 67, 72, 76, 79, 84].forEach((m, i) => T('triangle', hz(m), hz(m), 0.6, 0.18, i * 0.08)); this.bark(1.1, mouth); break;
+      case 'late': [67, 66, 65, 64].forEach((m, i) => T('triangle', hz(m), hz(m) * (i === 3 ? 0.94 : 1), i === 3 ? 0.9 : 0.25, 0.22, i * 0.28)); break;
+      case 'snap': P(3500, 2, 0.04, 0.4); P(2400, 2, 0.05, 0.4, 0.09); break;
+      case 'tick': T('triangle', 1500, 1400, 0.05, 0.14); break;
+      default:
     }
   }
-
-  // The 10 custom door-open room soundscapes!
-  floorSound(id) {
-    if (id === 'frogs') {
-      this.tone(150, 0.12, { type: 'sawtooth', gain: 0.07, at: 0.12, slideTo: 210 });
-      this.tone(135, 0.14, { type: 'sawtooth', gain: 0.07, at: 0.34, slideTo: 195 });
-    } else if (id === 'copier') {
-      this.tone(220, 0.42, { type: 'sawtooth', gain: 0.05, at: 0.1, slideTo: 320 });
-      this.noise(0.35, { gain: 0.06, at: 0.15, freq: 1600 });
-    } else if (id === 'disco_bass') {
-      this.tone(98, 0.14, { type: 'square', gain: 0.07, at: 0.12 });
-      this.tone(110, 0.14, { type: 'square', gain: 0.07, at: 0.28 });
-      this.tone(130.8, 0.16, { type: 'square', gain: 0.07, at: 0.44 });
-    } else if (id === 'breathing') {
-      this.noise(0.45, { gain: 0.09, at: 0.14, freq: 420, q: 2.2 });
-      this.noise(0.45, { gain: 0.07, at: 0.72, freq: 340, q: 2.2 });
-    } else if (id === 'waves') {
-      this.noise(0.75, { gain: 0.08, at: 0.1, freq: 520, q: 0.9 });
-    } else if (id === 'phone') {
-      this.tone(880, 0.12, { type: 'square', gain: 0.05, at: 0.12 });
-      this.tone(960, 0.12, { type: 'square', gain: 0.05, at: 0.26 });
-      this.tone(880, 0.12, { type: 'square', gain: 0.05, at: 0.4 });
-    } else if (id === 'organ') {
-      this.tone(220, 0.55, { type: 'sawtooth', gain: 0.05, at: 0.1 });
-      this.tone(261.6, 0.55, { type: 'sawtooth', gain: 0.05, at: 0.1 });
-      this.tone(329.6, 0.55, { type: 'sawtooth', gain: 0.05, at: 0.1 });
-    } else if (id === 'jazz') {
-      this.tone(392, 0.16, { type: 'triangle', gain: 0.08, at: 0.12 });
-      this.tone(466.16, 0.16, { type: 'triangle', gain: 0.08, at: 0.26 });
-      this.tone(587.33, 0.24, { type: 'triangle', gain: 0.08, at: 0.4 });
-    } else if (id === 'ducks') {
-      this.tone(520, 0.11, { type: 'sawtooth', gain: 0.08, at: 0.14, slideTo: 340 });
-      this.tone(500, 0.12, { type: 'sawtooth', gain: 0.08, at: 0.32, slideTo: 320 });
-    } else if (id === 'crickets') {
-      for (let i = 0; i < 4; i++) this.tone(3200, 0.04, { type: 'sine', gain: 0.035, at: 0.12 + i * 0.08 });
-    }
+  // Called every frame. The accordion takes over the tune when he's near the busker.
+  walk(w, reed) {
+    if (!this.ready) return;
+    const n = Math.floor(w.dog.stride * 2.05), now = this.ctx.currentTime;
+    if (n === this.foot && !(reed > 0.1 && now - (this.beat || 0) > 0.2)) return;
+    if (now - (this.beat || 0) < 0.1) { this.foot = n; return; }
+    this.foot = n; this.beat = now;
+    const i = this.step++ % TUNE.length, m = TUNE[i], quiet = w.phase === 'walk' ? 1 : 0.5;
+    if (m) { this.tone('triangle', hz(m), hz(m), 0.2, 0.12 * quiet * (1 - reed * 0.7)); if (reed > 0.1) for (const d of [1, 1.006, 2]) this.tone('sawtooth', hz(m) * d, hz(m) * d, 0.24, 0.05 * reed, 0, 0.02); }
+    if (i % 2 === 0 && BASS[i / 2]) this.tone('triangle', hz(BASS[i / 2]), hz(BASS[i / 2]) * 0.99, 0.2, 0.2 * quiet);
   }
 }
