@@ -1,7 +1,8 @@
 // What the player sees of a night: camera, light, eased poses, sparks, gazes and words.
 import { W, FLOOR, H, SPOTS, topAt } from './room.mjs';
 import { EYES, GRACE, DECIDE, TWITCH, REACH, STRIKES, SLEEP } from './night.mjs';
-import { EDGE, paintRoom, drawNight, feather } from './scene.mjs';
+import { HOUSE_COAT, HOUSE_NAME, WIGGLE } from './visitor.mjs';
+import { EDGE, paintRoom, drawNight, feather, COATS } from './scene.mjs';
 import { ink, setLamp, round, oval, shape, line, bitOf } from './things.mjs';
 
 const TAU = Math.PI * 2;
@@ -14,10 +15,16 @@ const SAYS = {
   dog: ['Biscuit! Bad dog!', 'Biscuit, no…', 'Oh, Biscuit.'],
   wind: ['That window again.', 'Just the wind.'],
   house: ['…this old house.', 'The pipes. Surely.', 'Hm. Ghosts.'],
+  guest: ['You. Whose cat ARE you?', 'YOU again. Not my cat.', 'Right. Out you go.'],
 };
 
+const blink0 = (t) => ((t + 2.1) % 5.1 < 0.13 ? 1 : 0);
+
 export class View {
-  constructor() {
+  // visitor: { name, coat } of tonight's other cat.
+  constructor(visitor = null) {
+    const { name = HOUSE_NAME, coat = HOUSE_COAT } = visitor || {};
+    this.other = { name, pose: { pose: 'sit', face: 1, t: 0, look: [0, 0], wide: 0.4, shut: 0, ears: 0, vx: 0, vy: 0, lean: 0, squash: 0, wiggle: 0, coat: COATS[coat] || COATS[0] }, squash: 0, arm: null, tag: 0 };
     this.t = 0; this.light = 0; this.sit = 0; this.eyes = 0; this.gaze = [0, 0]; this.cross = 0; this.mouth = 0;
     this.sparks = []; this.rings = []; this.words = []; this.shake = 0; this.squash = 0; this.drip = 0;
     this.pose = { pose: 'sit', face: 1, t: 0, look: [0, 0], wide: 0.4, shut: 0, ears: 0, vx: 0, vy: 0, lean: 0 };
@@ -61,10 +68,12 @@ export class View {
     else if (e.t === 'mumble') { if (!this.words.some((w) => w.who === 'human')) word(pick(MUMBLES, n.tick), EYES.x - 10, 560, { who: 'human', soft: true }); }
     else if (e.t === 'verdict') {
       this.talk = 1.4;
-      const text = n.look?.red === 'thread' ? 'Red yarn. In your MOUTH. OUT.' : e.who === 'cat' ? SAYS.cat[Math.min(2, n.strikes - 1)] : e.lost && n.sleep <= 0 ? 'Fine. FINE. I’m up.' : pick(SAYS[e.who], n.crimes.length);
+      const text = n.look?.red === 'thread' ? 'Red yarn. In your MOUTH. OUT.' : e.who === 'cat' ? SAYS.cat[Math.min(2, n.strikes - 1)] : e.who === 'guest' && n.sleep > 0 ? SAYS.guest[Math.min(2, n.guest.strikes - 1)] : e.lost && n.sleep <= 0 ? 'Fine. FINE. I’m up.' : pick(SAYS[e.who], n.crimes.length);
       word(text, EYES.x - 20, EYES.y - 62, { who: 'human', long: 2.2, loud: true });
       for (let i = 0; i < e.lost; i++) this.lost.push({ i: n.sleep + i, t: -i * 0.25 });
       if (e.alibi && e.who !== 'cat') word('Perfect alibi', n.cat.x, n.cat.y - 150, { long: 2, gold: true });
+      if (e.framed && !e.alibi) word('You framed ' + this.other.name, n.cat.x, n.cat.y - 150, { long: 2, gold: true });
+      if (e.held) word('The last Z has to be your own work', n.cat.x, n.cat.y - 150, { long: 2.6, gold: true });
     } else if (e.t === 'bark') word('WOOF', e.x - 30, FLOOR - 130, { loud: true });
     else if (e.t === 'squeak') word('squeak', n.dog.x, FLOOR - 150, { soft: true });
     else if (e.t === 'ouch') word('ow', e.x, e.y - 40, { soft: true });
@@ -73,9 +82,13 @@ export class View {
     else if (e.t === 'redthread') word('…what’s that red string?', EYES.x - 20, EYES.y - 68, { who: 'human', soft: true, long: 1.5 });
     else if (e.t === 'time') word('You broke time. +30 min', n.cat.x, n.cat.y - 170, { gold: true, long: 2.2 });
     else if (e.t === 'sticky') word('sticky!', e.x, e.y - 120, { soft: true, long: 0.8 });
-    else if (e.t === 'spritz') { word('psst!', e.x, e.y - 40, { soft: true }); for (let i = 0; i < 16; i++) this.sparks.push({ x: e.x, y: e.y, vx: (n.cat.x - e.x) * 2 + (Math.random() - 0.5) * 200, vy: -Math.random() * 200, a: 0, w: 0, r: 2.5, col: '#9fd8ea', kind: 'drop', t: 0, long: 0.7 }); }
+    else if (e.t === 'spritz') { word('psst!', e.x, e.y - 40, { soft: true }); for (let i = 0; i < 16; i++) this.sparks.push({ x: e.x, y: e.y, vx: ((e.to ?? n.cat.x) - e.x) * 2 + (Math.random() - 0.5) * 200, vy: -Math.random() * 200, a: 0, w: 0, r: 2.5, col: '#9fd8ea', kind: 'drop', t: 0, long: 0.7 }); }
     else if (e.t === 'feathers' || e.t === 'dogfeathers') for (let i = 0; i < 14; i++) this.sparks.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 260, vy: -Math.random() * 260, a: Math.random() * 6, w: (Math.random() - 0.5) * 5, r: 1, kind: 'feather', t: 0, long: 2.6 });
-    else if (e.t === 'land') this.squash = 1;
+    else if (e.t === 'land') { if (e.guest) this.other.squash = 1; else this.squash = 1; }
+    else if (e.t === 'huff') word('excuse me', e.x, e.y - 128, { soft: true, long: 1 });
+    else if (e.t === 'air') { if (n.guest.at % 3 !== 1) word('…meant to do that', n.guest.x, n.guest.y - 128, { soft: true, long: 1.2 }); }
+    else if (e.t === 'arrive') word('mrrp?', e.x, e.y - 128, { soft: true, long: 1.5 });
+    else if (e.t === 'sing') for (let i = 0; i < 3; i++) word(i % 2 ? '♪' : '♫', e.x - 20 + i * 24, e.y + 30 - i * 34, { soft: true, long: 2.2, t: -i * 0.3 });
     else if (e.t === 'proof') word('…couldn’t have been the cat', EYES.x - 60, EYES.y - 100, { soft: true, long: 1.6 });
   }
 
@@ -99,9 +112,9 @@ export class View {
         want -= segs[k];
       }
     }
-    const at = { crime: [i.x, i.y], cat: [n.cat.x, n.cat.y - 50], dog: [n.dog.x, FLOOR - 40], wind: [190, 330], house: [EYES.x - 130, 250] };
+    const at = { crime: [i.x, i.y], cat: [n.cat.x, n.cat.y - 50], dog: [n.dog.x, FLOOR - 40], wind: [190, 330], house: [EYES.x - 130, 250], guest: n.guest ? [n.guest.x, n.guest.y - 50] : [0, 0] };
     const who = l.verdict?.who;
-    const now = who || (l.t < 62 ? 'crime' : l.t < 106 ? 'cat' : l.t < 144 ? 'dog' : l.seen?.who === 'house' ? 'house' : l.seen?.who || 'cat');
+    const now = who || (n.guest?.here ? (l.t < 50 ? 'crime' : l.t < 80 ? 'cat' : l.t < 104 ? 'dog' : l.t < 142 ? 'guest' : '') : l.t < 62 ? 'crime' : l.t < 106 ? 'cat' : l.t < 144 ? 'dog' : '') || ( l.seen?.who || 'cat');
     this.watching = now;
     return at[now];
   }
@@ -113,12 +126,12 @@ export class View {
     this.light = go(this.light, up ? 1 : 0, up ? 22 : 7);
     if (up && l.t < 12) this.light *= Math.random() < 0.3 ? 0.75 : 1;
     this.sit = go(this.sit, up ? 1 : 0, 9);
-    this.eyes = go(this.eyes, up ? (l.t < 24 ? 0.25 : l.verdict ? (l.verdict.who === 'cat' ? 0.9 : 0.4) : 0.62) : 0, 9);
+    this.eyes = go(this.eyes, up ? (l.t < 24 ? 0.25 : l.verdict ? (l.verdict.who === 'cat' || l.verdict.who === 'guest' ? 0.9 : 0.4) : 0.62) : 0, 9);
     const [gx, gy] = this.target(n), dx = gx - EYES.x, dy = gy - EYES.y, d = Math.hypot(dx, dy) || 1;
     this.gaze = [go(this.gaze[0], dx / d, 7), go(this.gaze[1], dy / d, 7)];
     this.beam = this.beam ? [go(this.beam[0], gx, 7), go(this.beam[1], gy, 7)] : [gx, gy];
-    this.cross = l?.verdict?.who === 'cat' ? 1 : 0;
-    this.point = l && (n.human.torch || (l.verdict && (l.verdict.who === 'cat' || l.verdict.who === 'dog'))) && l.t > 20 ? [this.beam[0], this.beam[1]] : null;
+    this.cross = ['cat', 'guest'].includes(l?.verdict?.who) ? 1 : 0;
+    this.point = l && (n.human.torch || (l.verdict && ['cat', 'dog', 'guest'].includes(l.verdict.who))) && l.t > 20 ? [this.beam[0], this.beam[1]] : null;
     this.talk = Math.max(0, this.talk - dt); this.mouth = this.talk ? Math.abs(Math.sin(this.t * 14)) : 0;
     this.drip = Math.max(0, this.drip - dt);
     this.shake = Math.max(0, this.shake - dt * 3); this.squash = Math.max(0, this.squash - dt * 5);
@@ -132,7 +145,8 @@ export class View {
     p.pose = k.jump && k.jump.t > 0 && !k.jump.walk ? 'jump' : k.jump ? 'sit' : spot.innocent || (k.rest > 300 && k.spot === 'floor' ? 'loaf' : 'sit');
     if (k.jump?.t > 0) { const j = k.jump, q = j.t / j.long; p.vx = j.x1 - j.x0; p.vy = j.y1 - j.y0 - 4 * j.up * (1 - 2 * q); }
     p.lean = go(p.lean, out ? 1 : 0, 14);
-    p.feathers = !!k.feathers; p.wet = !!k.wet;
+    p.feathers = !!k.feathers; p.wet = !!k.wet; p.moonlit = n.guest ? 1 - this.light : 0;
+    if (n.guest) this.company(dt, n, go, blink0(this.t));
     let tx = Math.sin(this.t * 0.4), ty = 0.1;
     if (out) { tx = (paw.x - k.x) / 90; ty = (paw.y - k.y + 90) / 90; } else if (up) { tx = (EYES.x - k.x) / 300; ty = (EYES.y - k.y) / 400; } else if (this.hover) { tx = (this.hover[0] - k.x) / 200; ty = (this.hover[1] - k.y + 80) / 200; }
     p.look = [go(p.look[0], clamp(tx, -1, 1), 10), go(p.look[1], clamp(ty, -1, 1), 10)];
@@ -158,6 +172,28 @@ export class View {
     for (const r of this.rings) r.t += dt; this.rings = this.rings.filter((r) => r.t < 0.8);
     for (const w of this.words) w.t += dt; this.words = this.words.filter((w) => w.t < w.long);
     for (const z of this.lost) z.t += dt; this.lost = this.lost.filter((z) => z.t < 1.4);
+  }
+
+  // The other cat, eased the same way.
+  company(dt, n, go, blink) {
+    const o = this.other, g = n.guest, p = o.pose, spot = SPOTS[g.spot], { paw } = g, out = paw.on || paw.pat > 0, up = n.human.state === 'look', j = g.jump, l = n.look;
+    o.squash = Math.max(0, o.squash - dt * 5);
+    p.t = this.t + 1.7; p.face = g.face; p.feathers = !!g.feathers; p.wet = !!g.wet;
+    p.pose = j && j.t > 0 && !j.walk ? 'jump' : j || g.aim || g.huff ? 'sit' : spot.innocent || (g.rest > 300 && g.spot === 'floor' ? 'loaf' : 'sit');
+    if (j?.t > 0) { const q = j.t / j.long; p.vx = j.x1 - j.x0; p.vy = j.y1 - j.y0 - 4 * j.up * (1 - 2 * q); }
+    p.lean = go(p.lean, out ? 1 : 0, 14);
+    p.wiggle = go(p.wiggle, g.aim ? 1 : 0, 10);
+    p.squash = Math.max(o.squash, p.wiggle * 0.75);
+    let tx = Math.sin(this.t * 0.33), ty = 0.1;
+    if (g.aim) { tx = (g.aim.x - g.x) / 120; ty = (g.aim.y - g.y) / 160; } else if (g.huff) { tx = (n.cat.x - g.x) / 30; ty = 0; } else if (out) { tx = (paw.x - g.x) / 90; ty = (paw.y - g.y + 90) / 90; } else if (up) { tx = (EYES.x - g.x) / 300; ty = (EYES.y - g.y) / 400; }
+    p.look = [go(p.look[0], clamp(tx, -1, 1), 10), go(p.look[1], clamp(ty, -1, 1), 10)];
+    p.wide = go(p.wide, out || g.aim ? 1 : up ? 0.9 : 0.45, 9);
+    p.shut = go(p.shut, g.huff ? 0.5 : up && spot.innocent ? 0.85 : Math.max(blink, spot.innocent && !up && g.rest > 90 ? 0.45 : 0), 18);
+    p.ears = go(p.ears, g.huff || l?.verdict?.who === 'guest' ? 1 : 0, 10);
+    if (out) {
+      const want = paw.pat ? Math.sin((1 - paw.pat / 16) * Math.PI) : 1, sx = g.x + g.face * 20, sy = g.y - 46;
+      o.arm = [sx + (paw.x - sx) * (0.25 + want * 0.75), sy + (paw.y - sy) * (0.25 + want * 0.75), paw.grab ? 2 : 0];
+    } else o.arm = null;
   }
 
   // ---------- Painting ----------
@@ -212,6 +248,19 @@ export class View {
       const pulse = 0.5 + 0.5 * Math.sin(t * 12), yy = k === 'basket' ? 745 : k === 'foot' ? 648 : s.y;
       oval(c, s.x0, yy, 66 + pulse * 10, 17 + pulse * 3); c.lineWidth = 4; c.strokeStyle = `rgba(255,236,160,${0.35 + pulse * 0.5})`; c.stroke();
     }
+    // Whose cat that is, and where it is looking.
+    const o = n.guest;
+    if (o?.here) {
+      const a = o.aim;
+      if (a) {
+        const k = Math.min(1, a.t / 12), x0 = o.x, y0 = o.y - 70, mx = (x0 + a.x) / 2, my = Math.min(y0, a.y) - 60;
+        c.setLineDash([2, 12]); c.lineDashOffset = -t * 50; c.lineCap = 'round'; c.lineWidth = 4; c.strokeStyle = `rgba(255,226,170,${0.6 * k})`;
+        c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(mx, my, a.x, a.y - 10); c.stroke(); c.setLineDash([]);
+        oval(c, a.x, a.y - 6, 40, 10); c.lineWidth = 3; c.strokeStyle = `rgba(255,226,170,${(0.35 + 0.35 * Math.sin(t * 10)) * k})`; c.stroke();
+      }
+      const jump = o.jump && !o.jump.walk, top = o.y - (jump ? 96 : SPOTS[o.spot].innocent === 'curl' ? 86 : SPOTS[o.spot].innocent === 'stare' ? 140 : SPOTS[o.spot].innocent ? 110 : 134);
+      if (!l || l.t < 66) this.nametag(c, this.other.name, o.x, top);
+    }
     // Warn the cat to drop the red yarn before the light catches it!
     if (state === 'twitch' && n.string?.state === 'paying') {
       const pulse = 0.5 + 0.5 * Math.sin(t * 18);
@@ -224,7 +273,7 @@ export class View {
     }
     if (state === 'twitch') { const k = n.human.t / TWITCH; this.text(c, '!', 930, 520 - Math.abs(Math.sin(k * 12)) * 14, 62, '#ffe08a', true); }
     // The line of sight, and what it notices.
-    if (l && l.t > 20 && n.incident) {
+    if (l && l.t > 20 && n.incident && o?.state !== 'carried') {
       const [gx, gy] = this.beam, now = this.watching, sx = EYES.x + this.gaze[0] * 30, sy = EYES.y + this.gaze[1] * 30;
       if (now !== 'house') {
         c.setLineDash([3, 13]); c.lineDashOffset = -t * 60; line(c, [[sx, sy], [gx, gy]], 4, 'rgba(255,246,214,.85)'); c.setLineDash([]);
@@ -232,9 +281,19 @@ export class View {
       }
       const say = l.verdict || l.seen;
       if (say && l.t > 66) this.tags(c, say.why, n.cat.x, n.cat.y - 142, '#ffb39a');
-      if (say && l.t > 110) this.tags(c, say.dogWhy, n.dog.x, FLOOR - 142, '#ffe08a');
+      if (say && o?.here && l.t > 104) this.tags(c, say.guestWhy, o.x, o.y - 142, '#ffe08a');
+      if (say && l.t > (o?.here ? 80 : 110)) this.tags(c, say.dogWhy, n.dog.x, FLOOR - 142, '#ffe08a');
     }
-    for (const w of this.words) this.bubble(c, w);
+    for (const w of this.words) if (w.t >= 0) this.bubble(c, w);
+  }
+  nametag(c, name, x, y) {
+    c.font = `900 17px ${SANS}`;
+    const w = c.measureText(name).width + 20, half = this.size[0] / this.cam.s / 2, at = x;
+    // Out of sight is not out of the room: the tag waits at the edge and points.
+    x = clamp(x, this.cam.x - half + w / 2 + 16, this.cam.x + half - w / 2 - 16);
+    if (Math.abs(at - x) > 30) { const d = at < x ? -1 : 1, e = x + d * (w / 2 + 2); shape(c, [[e, y - 8], [e + d * 11, y], [e, y + 8]]); c.fillStyle = 'rgba(244,199,82,.94)'; c.fill(); }
+    round(c, x - w / 2, y - 12, w, 24, 7); c.fillStyle = 'rgba(244,199,82,.94)'; c.fill();
+    this.text(c, name, x, y + 1, 17, '#3a2b18', true);
   }
   tags(c, list, x, y, col) { (list || []).forEach((s, i) => { c.font = `800 19px ${SANS}`; const w = c.measureText(s).width + 22, half = this.size[0] / this.cam.s / 2; x = clamp(x, this.cam.x - half + w / 2 + 6, this.cam.x + half - w / 2 - 6); round(c, x - w / 2, y - 15 - i * 33, w, 29, 14); c.fillStyle = 'rgba(22,15,34,.86)'; c.fill(); this.text(c, s, x, y - i * 33, 19, col); }); }
   text(c, s, x, y, size, col, heavy) { c.font = `${heavy ? 900 : 800} ${size}px ${SANS}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(s, x, y); }
@@ -255,6 +314,8 @@ export class View {
     c.save(); c.translate(14, 12); c.scale(u, u);
     round(c, 0, 0, 132, 46, 23); c.fillStyle = 'rgba(8,10,34,.62)'; c.fill();
     for (let i = 0; i < SLEEP; i++) { const on = i < n.sleep, wob = on ? Math.sin(t * 2 + i) * 1.5 + (n.stir > 20 ? Math.sin(t * 30 + i) * n.stir * 0.02 : 0) : 0; this.text(c, 'Z', 28 + i * 38, 23 + wob, 29, on ? '#cfe2ff' : 'rgba(207,226,255,.16)', true); }
+    // With company, the last Z is yours to take: a small paw until you've done some of the work.
+    if (n.guest && !n.mine && n.sleep > 0) { c.fillStyle = '#ffe08a'; oval(c, 39, 34, 4, 3.4); c.fill(); for (const q of [-4, 0, 4]) { oval(c, 39 + q, 28.5 - (q ? 0 : 1.5), 1.7, 2); c.fill(); } }
     if (n.stir > 2) { c.fillStyle = 'rgba(207,226,255,.18)'; c.fillRect(18, 41, 96, 2.5); c.fillStyle = '#ffce7a'; c.fillRect(18, 41, 96 * Math.min(1, n.stir / 100), 2.5); }
     for (const z of this.lost) if (z.t > 0) { c.globalAlpha = Math.max(0, 1 - z.t / 1.4); this.text(c, 'Z', 28 + z.i * 38, 23 + z.t * 60, 29 + z.t * 34, '#ffe08a', true); c.globalAlpha = 1; }
     // Strikes: three cats, each crossed out in turn.
@@ -275,8 +336,8 @@ export class View {
   }
   wrap(c, s, most) { const out = ['']; for (const word of s.split(' ')) { const next = (out[out.length - 1] + ' ' + word).trim(); if (c.measureText(next).width > most && out[out.length - 1]) out.push(word); else out[out.length - 1] = next; } return out; }
   title(c, w, h) {
-    const tall = w < 620, size = tall ? Math.min(44, w / 9.5) : Math.min(58, h / 11), sub = Math.min(19, w / 20);
-    const x = tall ? w / 2 : w * 0.42, y = tall ? Math.max(112, h * 0.165) : h * 0.45;
+    const tall = w < 620, size = tall ? Math.min(44, w / 9.5) : Math.min(48, h / 13, w / 24), sub = Math.min(19, w / 20);
+    const x = tall ? w / 2 : w * 0.51, y = tall ? Math.max(112, h * 0.165) : h * 0.45;
     const big = tall ? ['Breakfast', 'Without Blame'] : ['Breakfast Without Blame'];
     const write = (s, yy, px, col) => { c.font = `900 ${px}px ${SANS}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = px * 0.2; c.strokeStyle = 'rgba(8,10,34,.72)'; c.strokeText(s, x, yy); this.text(c, s, x, yy, px, col, true); };
     big.forEach((s, i) => write(s, y + i * size * 1.05, size, '#f4f7ff'));

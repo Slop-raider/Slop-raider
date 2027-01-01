@@ -125,8 +125,8 @@ export function readLayout(text) {
   return out;
 }
 
-// One finished night changes the room for whoever plays next.
-export function remember(m, result, cat, id = '') {
+// One finished night changes the room for whoever plays next. visitor: { cat, id } of the other cat, if there was one.
+export function remember(m, result, cat, id = '', visitor = null) {
   m.nights++;
   if (result.over === 'breakfast') m.breakfasts++;
   for (const k of Object.keys(SLOTS)) {
@@ -142,8 +142,9 @@ export function remember(m, result, cat, id = '') {
     m.perches[k] = Math.round((m.perches[k] * 0.9 + (result.perches[k] || 0)) * 1000) / 1000;
   }
   for (const c of result.crimes) {
-    if (c.blamed !== 'cat') m.framed++;
-    m.crimes.unshift({ cat, id, did: c.did, blamed: c.blamed, at: c.at });
+    const me = { cat, id }, doer = c.by === 'guest' && visitor ? visitor : me, on = c.blamed === 'cat' ? me : c.blamed === 'guest' && visitor ? visitor : null;
+    if (on !== doer) m.framed++;
+    m.crimes.unshift({ cat: doer.cat, id: doer.id, did: c.did, blamed: c.blamed, at: c.at, ...(on ? { on: on.cat, onId: on.id } : {}) });
   }
   m.crimes.length = Math.min(m.crimes.length, 40);
   return m;

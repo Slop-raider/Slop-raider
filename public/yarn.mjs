@@ -276,14 +276,14 @@ export function solveString(n, s, h) {
       b.vx += j * uAx * b.im;
       b.vy += j * uAy * b.im;
       b.w += j * A.rc * b.ii;
-      b.near = Math.max(b.near, s.nearTick || 0);
+      b.near = Math.max(b.near, s.nearTick || 0); b.who = 'me';
     }
     if (s.b.kind === 'item' && !s.b.b.gone) {
       const b = s.b.b;
       b.vx += j * uBx * b.im;
       b.vy += j * uBy * b.im;
       b.w += j * B.rc * b.ii;
-      b.near = Math.max(b.near, s.nearTick || 0);
+      b.near = Math.max(b.near, s.nearTick || 0); b.who = 'me';
     }
     if (s.a.kind === 'curtain') { n.curtain.x += j * uAx * 0.015; n.curtain.y += j * uAy * 0.01; }
     if (s.b.kind === 'curtain') { n.curtain.x += j * uBx * 0.015; n.curtain.y += j * uBy * 0.01; }

@@ -77,6 +77,13 @@ export class Sound {
   hear(e) {
     if (!this.on) return;
     switch (e.t) {
+      case 'aim': for (let i = 0; i < 5; i++) this.hiss({ at: i * 0.11, f: 700, long: 0.05, vol: 0.035, type: 'lowpass' }); break;
+      case 'air': this.hiss({ f: 700, to: 1800, long: 0.13, vol: 0.07 }); break;
+      case 'huff': this.voice(300, 210, { long: 0.3, vol: 0.13, mouth: [900, 600, 400], type: 'triangle' }); break;
+      case 'arrive': this.hiss({ f: 1500, to: 500, long: 0.4, vol: 0.09 }); this.voice(520, 700, { at: 0.25, long: 0.3, vol: 0.13, mouth: [800, 1500, 900] }); break;
+      case 'carried': for (let i = 0; i < 6; i++) this.tone(i % 2 ? 95 : 80, { at: 0.1 + i * 0.35, to: 50, long: 0.1, vol: 0.2 }); this.tone(90, { at: 2.3, to: 50, long: 0.3, vol: 0.35 }); break;
+      // Through a closed door.
+      case 'sing': { const f = 400 + Math.random() * 220; this.voice(f, f * 0.72, { long: 1.1, vol: 0.13, mouth: [420, 620, 380], type: 'triangle' }); break; }
       case 'knock': if (e.v > 45) this.knock(e.item, e.v, e.soft); break;
       case 'smash': this.smash(e.item); break;
       case 'touch': this.hiss({ f: 500, long: 0.05, vol: 0.05, type: 'lowpass' }); break;

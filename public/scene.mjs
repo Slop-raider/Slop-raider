@@ -1,6 +1,7 @@
 // The bedroom at night: walls, human, dog, and the cat with its two glowing eyes.
 import { W, FLOOR, H, SPOTS, TILT, topAt } from './room.mjs';
 import { DECIDE, GRACE, TWITCH, EYES, DONE, HOME } from './night.mjs';
+import { CARRY, DOOR } from './visitor.mjs';
 import { SPOOL, anchorPos, ropePoints, ropeLength } from './yarn.mjs';
 import { ink, setLamp, lampNow, round, oval, blob, shape, line, drawThing, drawMess } from './things.mjs';
 
@@ -171,15 +172,14 @@ function human(c, n, v) {
   const roll = h.mumble ? Math.sin((h.mumble / 50) * Math.PI) * 7 : 0;
   const skin = ink('#dca07c'), hair = ink('#4a2f3c');
   const hx = 1000 + (EYES.x - 1000) * s + roll * 0.6, hy = 618 + (EYES.y - 618) * s + breath * 0.2, turn = 1.18 * (1 - s) + (v.nod || 0);
-  if (s > 0.02) {
+  const out = n.guest?.state === 'carried' && n.guest.t < CARRY;
+  if (s > 0.02 && !out) {
     // Pyjamas.
     const top = 640 + (hy + 20 - 640) * s;
     blob(c, [[948, 700], [946, top + 46], [964, top + 8], [1000, top], [1034, top + 10], [1046, top + 50], [1046, 700]]); fill(c, ink('#7fa3c4'));
     for (const x of [964, 982, 1000, 1018, 1034]) line(c, [[x, top + 20], [x - 2, 684]], 3, ink('#dbe7ee', 0.7));
   }
-  c.save(); c.translate(hx, hy); c.rotate(turn);
-  head(c, v, h, t, skin, hair, asleep);
-  c.restore();
+  if (!out) { c.save(); c.translate(hx, hy); c.rotate(turn); head(c, v, h, t, skin, hair, asleep); c.restore(); }
   // Blanket: one big hill, two toes.
   const y = (k) => 690 - k;
   c.beginPath(); c.moveTo(613, 772);
@@ -196,7 +196,7 @@ function human(c, n, v) {
   c.restore();
   c.beginPath(); c.moveTo(906, 625 - breath + 10 * s); c.bezierCurveTo(950, 636 + 20 * s, 980, 650 + 20 * s, 1012, 664 + 22 * s); c.quadraticCurveTo(1040, 676 + 14 * s, 1046, 700); c.lineTo(1046, 716); c.quadraticCurveTo(980, 690 + 16 * s, 904, 650 + 8 * s); c.closePath(); fill(c, ink('#f3e6d2'));
   // An arm: pointing, or holding the phone as a torch.
-  if (s > 0.6) {
+  if (s > 0.6 && !out) {
     const a = v.point, sx = 962, sy = hy + 62;
     if (a) { const d = Math.hypot(a[0] - sx, a[1] - sy) || 1, ex = sx + (a[0] - sx) / d * 72, ey = sy + (a[1] - sy) / d * 72; line(c, [[sx, sy], [ex, ey]], 19, ink('#7fa3c4')); oval(c, ex, ey, 11); fill(c, skin); line(c, [[ex, ey], [ex + (a[0] - sx) / d * 21, ey + (a[1] - sy) / d * 21]], 7, skin); if (h.torch) { c.save(); c.translate(ex, ey); round(c, -7, -13, 14, 26, 3); fill(c, '#20243a'); c.restore(); } }
     else { line(c, [[sx, sy], [948, 660], [978, 672]], 18, ink('#7fa3c4')); oval(c, 982, 672, 11); fill(c, skin); }
@@ -270,70 +270,97 @@ export function feather(c, x, y, a, size = 1, alpha = 1) {
 }
 
 // ---------- The cat ----------
-const FUR = '#2a2233', RIM = '#8a7fae', EYE = '#d9ef6b';
+const MINE = { fur: '#2a2233', rim: '#a9bdf2', eye: '#d9ef6b', glow: '217,239,107', muzzle: '#463a52', toe: '#55476a', line: '#181222' };
+// Visitors are pale, so nobody mistakes them for you. The last is the cat from across the road.
+const pale = (name, fur, stripe, eye, glow) => ({ name, fur, stripe, eye, glow, rim: '#ffffff', muzzle: '#f4ece2', toe: '#fff7ec', line: '#5a4650' });
+export const COATS = [
+  pale('grey', '#aab4c4', '#8390a6', '#ffc861', '255,200,97'), pale('ginger', '#eda767', '#cf7f3f', '#9be8c0', '155,232,192'),
+  pale('silver', '#d3dae2', '#9aa7b8', '#8fd0ff', '143,208,255'), pale('cream', '#efd6b0', '#d6b07e', '#9fd6ff', '159,214,255'),
+  pale('lilac', '#c9b6cf', '#a48fb0', '#ffd27a', '255,210,122'), pale('white', '#f3efe8', '#d8cfc6', '#8fd0ff', '143,208,255'),
+];
+// Whoever is being drawn right now.
+let K = MINE;
+const strokes = (c, list, w = 5) => { if (K.stripe) for (const p of list) line(c, p, w, ink(K.stripe)); };
 function eye(c, x, y, s, look, wide, shut) {
-  if (shut > 0.7) { c.beginPath(); c.ellipse(x, y, 6 * s, 3.5 * s, 0, 0.2, Math.PI - 0.2); c.lineWidth = 2.4; c.strokeStyle = EYE; c.stroke(); return; }
+  if (shut > 0.7) { c.beginPath(); c.ellipse(x, y, 6 * s, 3.5 * s, 0, 0.2, Math.PI - 0.2); c.lineWidth = 2.4; c.strokeStyle = K.eye; c.stroke(); return; }
   const ry = 7.6 * s * (1 - shut);
-  c.beginPath(); c.ellipse(x, y, 6.6 * s, ry, 0, 0, TAU); c.fillStyle = EYE; c.fill();
+  c.beginPath(); c.ellipse(x, y, 6.6 * s, ry, 0, 0, TAU); c.fillStyle = K.eye; c.fill();
   c.beginPath(); c.ellipse(x + look[0] * 2.4, y + look[1] * 2.2, (1.6 + wide * 3.2) * s, Math.min(ry, 6.6 * s), 0, 0, TAU); c.fillStyle = '#120d1c'; c.fill();
   c.beginPath(); c.ellipse(x - 1.6, y - 2.6, 1.5 * s, 1.5 * s, 0, 0, TAU); c.fillStyle = '#ffffff'; c.fill();
 }
 // The head, seen from the front, 0,0 between the eyes.
 export function catHead(c, v, { back = false, s = 1 } = {}) {
-  const fur = ink(FUR), flat = v.ears || 0;
+  const fur = ink(K.fur), flat = v.ears || 0;
   c.save(); c.scale(s, s);
+  if (v.coat && !back) { oval(c, 0, 21, 20, 9); fill(c, ink('#c8404c')); oval(c, 0, 33, 7.5, 8); fill(c, ink('#f4c752')); oval(c, 0, 33, 3, 3.4); fill(c, ink('#a87a20')); }
   for (const k of [-1, 1]) {
     c.save(); c.translate(k * 16, -12); c.rotate(k * (0.12 + flat * 0.9) + (k > 0 ? v.twitch || 0 : 0));
     shape(c, [[-11, 4], [0, -25], [11, 4]]); c.lineJoin = 'round'; c.lineWidth = 3; c.strokeStyle = fur; c.fillStyle = fur; c.fill(); c.stroke();
     if (!back) { shape(c, [[-5, 1], [0, -16], [5, 1]]); fill(c, ink('#c0768a', 0.75)); } c.restore();
   }
   oval(c, 0, 2, 31, 25); fill(c, fur);
-  c.beginPath(); c.ellipse(0, 2, 30, 24, 0, Math.PI * 1.12, Math.PI * 1.5); c.lineWidth = 2; c.strokeStyle = ink(RIM, 0.6); c.stroke();
+  c.beginPath(); c.ellipse(0, 2, 30, 24, 0, Math.PI * 1.12, Math.PI * 1.5); c.lineWidth = 2; c.strokeStyle = ink(K.rim, 0.8); c.stroke();
   if (!back) {
     const g = c.createRadialGradient(0, 0, 4, 0, 0, 44);
-    g.addColorStop(0, `rgba(217,239,107,${0.26 * (1 - v.shut) * (1.15 - lampNow())})`); g.addColorStop(1, 'rgba(217,239,107,0)'); c.fillStyle = g; c.fillRect(-46, -46, 92, 92);
+    g.addColorStop(0, `rgba(${K.glow},${0.26 * (1 - v.shut) * (1.15 - lampNow())})`); g.addColorStop(1, `rgba(${K.glow},0)`); c.fillStyle = g; c.fillRect(-46, -46, 92, 92);
     eye(c, -12, 0, 1, v.look, v.wide, v.shut); eye(c, 12, 0, 1, v.look, v.wide, v.shut);
-    oval(c, 0, 10, 12, 7.5); fill(c, ink('#463a52')); shape(c, [[-3.4, 6], [3.4, 6], [0, 10]]); fill(c, ink('#e58a9a'));
-    c.lineWidth = 1.7; c.strokeStyle = ink('#181222'); c.beginPath(); c.moveTo(-6, 13); c.quadraticCurveTo(-2, 16, 0, 11); c.quadraticCurveTo(2, 16, 6, 13); c.stroke();
+    strokes(c, [[[0, -22], [0, -13]], [[-8, -20], [-7, -13]], [[8, -20], [7, -13]]], 3.4);
+    oval(c, 0, 10, 12, 7.5); fill(c, ink(K.muzzle)); shape(c, [[-3.4, 6], [3.4, 6], [0, 10]]); fill(c, ink('#e58a9a'));
+    c.lineWidth = 1.7; c.strokeStyle = ink(K.line); c.beginPath(); c.moveTo(-6, 13); c.quadraticCurveTo(-2, 16, 0, 11); c.quadraticCurveTo(2, 16, 6, 13); c.stroke();
     if (v.sing) { oval(c, 0, 16, 5 + v.sing * 2, 3 + v.sing * 8); fill(c, ink('#8d3b4c')); }
     for (const k of [-1, 1]) for (const a of [-3, 2]) line(c, [[k * 14, 9 + a * 0.4], [k * 38, 7 + a * 2.2]], 1.1, ink('#e9e2f2', 0.55));
     if (v.feathers) for (const [x, y, a] of [[-8, 16, -1], [7, 17, 1.1], [1, 18, 0.1], [22, -14, 0.9]]) feather(c, x, y, a, 0.95);
   }
   c.restore();
 }
-function tail(c, points, w = 11) { c.lineWidth = w; c.strokeStyle = ink(FUR); c.lineCap = 'round'; c.beginPath(); c.moveTo(...points[0]); c.bezierCurveTo(...points[1], ...points[2], ...points[3]); c.stroke(); }
+function tail(c, points, w = 11) { c.lineWidth = w; c.strokeStyle = ink(K.fur); c.lineCap = 'round'; c.beginPath(); c.moveTo(...points[0]); c.bezierCurveTo(...points[1], ...points[2], ...points[3]); c.stroke(); }
 
 // v: { pose, face, t, look, wide, shut, squash, ears, vx, vy, paw: [x, y] or null (in world), feathers, wet }
 export function cat(c, x, y, v) {
-  const fur = ink(FUR), rim = ink(RIM, 0.55), t = v.t, sq = v.squash || 0;
+  K = v.coat || MINE;
+  const fur = ink(K.fur), rim = ink(K.rim, 0.75), t = v.t, sq = v.squash || 0;
   c.save(); c.translate(x, y);
+  if (v.moonlit) { const g = c.createRadialGradient(0, -44, 18, 0, -44, 96); g.addColorStop(0, `rgba(176,204,255,${0.3 * v.moonlit})`); g.addColorStop(1, 'rgba(176,204,255,0)'); c.fillStyle = g; c.fillRect(-100, -144, 200, 200); }
+  // The wiggle: bottom first, then the rest of the plan.
+  if (v.wiggle) { c.translate(Math.sin(t * 30) * 3.4 * v.wiggle, 0); c.rotate(Math.sin(t * 30) * 0.035 * v.wiggle); }
   if (v.pose !== 'jump') { oval(c, 0, 1, v.pose === 'loaf' ? 62 : 46, 6); fill(c, ink('#120b1c', 0.35)); }
   c.scale(1 + sq * 0.18, 1 - sq * 0.22);
   if (v.pose === 'loaf') {
     c.scale(v.face, 1);
     const b = Math.sin(t * 2.2) * 1.2;
     blob(c, [[-60, 2], [-64, -40], [-30, -54 - b], [20, -52 - b], [52, -38], [56, 2], [0, 4]]); fill(c, fur);
+    strokes(c, [[[-38, -46], [-42, -26]], [[-20, -51], [-23, -28]], [[-2, -51], [-4, -30]]]);
     c.beginPath(); c.moveTo(-54, -32); c.quadraticCurveTo(-30, -52 - b, 8, -50 - b); c.lineWidth = 2.4; c.strokeStyle = rim; c.stroke();
     tail(c, [[-54, -8], [-70, -2], [-50, 6], [-22, 0]], 10);
     c.translate(28, -58 - b); c.scale(v.face, 1); catHead(c, v);
   } else if (v.pose === 'curl') {
     const b = Math.sin(t * 2) * 1.4;
     oval(c, 0, -22 - b / 2, 52, 27 + b); fill(c, fur);
+    strokes(c, [[[6, -46], [4, -28]], [[22, -43], [21, -24]], [[36, -35], [36, -20]]]);
     c.beginPath(); c.ellipse(0, -22, 50, 25 + b, 0, Math.PI * 1.1, Math.PI * 1.75); c.lineWidth = 2.4; c.strokeStyle = rim; c.stroke();
     tail(c, [[44, -12], [34, 10], [-10, 6], [-34, 0]], 12);
     c.translate(-24, -32 - b * 0.5); c.rotate(-0.16); catHead(c, v, { s: 0.92 });
   } else if (v.pose === 'stare') {
     // From behind, studying the wall.
     blob(c, [[-34, 2], [-36, -36], [-18, -72], [18, -72], [36, -36], [34, 2]]); fill(c, fur);
+    strokes(c, [[[-16, -52], [0, -46], [16, -52]], [[-22, -36], [0, -29], [22, -36]], [[-24, -19], [0, -12], [24, -19]]]);
     c.beginPath(); c.moveTo(-31, -26); c.quadraticCurveTo(-26, -58, -12, -68); c.lineWidth = 2.4; c.strokeStyle = rim; c.stroke();
     tail(c, [[18, -6], [50, 2], [58, -18], [66 + Math.sin(t * 2.4) * 6, -12]], 10);
     c.translate(0, -84); catHead(c, { ...v, twitch: Math.sin(t * 5) > 0.93 ? 0.3 : 0 }, { back: true });
+  } else if (v.pose === 'dangle') {
+    // Held under the arms. It has gone long.
+    const w = Math.sin(t * 5) * 5;
+    tail(c, [[0, 62], [-10, 80], [-16 + w, 92], [-26 + w, 104]], 10);
+    for (const k of [-1, 1]) { line(c, [[k * 12, 50], [k * 14 + w * 0.6, 84]], 13, fur); line(c, [[k * 16, -8], [k * 32, -14]], 12, fur); }
+    blob(c, [[-21, -14], [21, -14], [24, 54], [0, 70], [-24, 54]]); fill(c, fur);
+    strokes(c, [[[-20, 8], [-8, 11]], [[-21, 24], [-8, 27]], [[-20, 40], [-8, 43]]]);
+    c.translate(0, -30); catHead(c, v);
   } else if (v.pose === 'jump') {
     const a = Math.atan2(v.vy, Math.abs(v.vx) + 0.01) * 0.8;
     c.scale(v.face, 1); c.translate(0, -36); c.rotate(a);
     tail(c, [[-40, -4], [-62, -10], [-76, 0], [-88, -14]], 10);
     line(c, [[-34, 6], [-58, 22]], 13, fur); line(c, [[-26, 10], [-46, 30]], 13, fur); line(c, [[30, 4], [58, 16]], 12, fur); line(c, [[24, 8], [52, 26]], 12, fur);
-    oval(c, 0, 0, 50, 21); fill(c, fur); c.beginPath(); c.ellipse(0, 0, 48, 19, 0, Math.PI * 1.1, Math.PI * 1.8); c.lineWidth = 2.4; c.strokeStyle = rim; c.stroke();
+    oval(c, 0, 0, 50, 21); fill(c, fur); strokes(c, [[[-26, -16], [-29, 4]], [[-10, -19], [-12, 6]], [[6, -19], [5, 6]]]); c.beginPath(); c.ellipse(0, 0, 48, 19, 0, Math.PI * 1.1, Math.PI * 1.8); c.lineWidth = 2.4; c.strokeStyle = rim; c.stroke();
     c.translate(46, -14); c.rotate(-a); c.scale(v.face, 1); catHead(c, v, { s: 0.95 });
   } else {
     // Sitting, and leaning into it when the paw is out.
@@ -341,25 +368,29 @@ export function cat(c, x, y, v) {
     const lean = v.lean || 0, b = Math.sin(t * 2.2) * 0.9;
     tail(c, [[-30, -8], [-62, -2], [-66 + Math.sin(t * 1.7) * 5, -34], [-54 + Math.sin(t * 1.7) * 9, -48]], 10);
     blob(c, [[-38, 2], [-42, -32], [-20 + lean * 8, -66 - b], [14 + lean * 20, -68 - b + lean * 8], [32 + lean * 14, -34], [34, 2]]); fill(c, fur);
+    strokes(c, [[[-32, -40], [-16, -36]], [[-36, -27], [-18, -23]], [[-36, -13], [-19, -10]]]);
     c.beginPath(); c.moveTo(-37, -26); c.quadraticCurveTo(-32, -54, -10 + lean * 10, -64); c.lineWidth = 2.4; c.strokeStyle = rim; c.stroke();
-    if (!lean) { line(c, [[20, -30], [23, -5]], 13, fur); oval(c, 26, -3, 9, 5.4); fill(c, ink('#463a52')); }
-    line(c, [[8, -28], [10, -5]], 13, fur); oval(c, 13, -3, 9, 5.4); fill(c, ink('#463a52'));
+    if (!lean) { line(c, [[20, -30], [23, -5]], 13, fur); oval(c, 26, -3, 9, 5.4); fill(c, ink(K.muzzle)); }
+    line(c, [[8, -28], [10, -5]], 13, fur); oval(c, 13, -3, 9, 5.4); fill(c, ink(K.muzzle));
     c.translate(12 + lean * 26, -82 - b + lean * 12); c.rotate(lean * 0.1); c.scale(v.face, 1); catHead(c, v);
   }
   c.restore();
+  K = MINE;
   if (v.wet) for (let i = 0; i < 4; i++) { oval(c, x - 30 + i * 20, y - 30 + ((t * 60 + i * 17) % 34), 2.4, 4); fill(c, ink('#9fd8ea', 0.9)); }
 }
 // The paw lies over whatever it is touching.
-export function arm(c, x, y, face, px, py, press) {
+export function arm(c, x, y, face, px, py, press, coat = null) {
+  K = coat || MINE;
   const sx = x + face * 20, sy = y - 46, dx = px - sx, dy = py - sy, d = Math.hypot(dx, dy) || 1;
   const sag = Math.max(0, 30 - d * 0.12), mx = sx + dx * 0.5 - (dy / d) * sag * face, my = sy + dy * 0.5 + (dx / d) * sag * face;
   c.lineCap = 'round'; c.beginPath(); c.moveTo(sx, sy); c.quadraticCurveTo(mx, my, px, py);
-  c.lineWidth = 17; c.strokeStyle = ink(FUR); c.stroke();
-  c.beginPath(); c.moveTo(sx, sy - 7); c.quadraticCurveTo(mx, my - 7, px, py - 7); c.lineWidth = 2; c.strokeStyle = ink(RIM, 0.6); c.stroke();
+  c.lineWidth = 17; c.strokeStyle = ink(K.fur); c.stroke();
+  c.beginPath(); c.moveTo(sx, sy - 7); c.quadraticCurveTo(mx, my - 7, px, py - 7); c.lineWidth = 2; c.strokeStyle = ink(K.rim, 0.8); c.stroke();
   c.save(); c.translate(px, py); c.rotate(Math.atan2(py - my, px - mx));
-  oval(c, 0, 0, 14 + press, 12.5 - press * 0.4); fill(c, ink('#463a52'));
-  for (const k of [-1, 0, 1]) { oval(c, 9, k * 6.4, 5, 4.2); fill(c, ink('#55476a')); oval(c, 10, k * 6.4, 2.2, 2); fill(c, ink('#e58a9a')); }
+  oval(c, 0, 0, 14 + press, 12.5 - press * 0.4); fill(c, ink(K.muzzle));
+  for (const k of [-1, 0, 1]) { oval(c, 9, k * 6.4, 5, 4.2); fill(c, ink(K.toe)); oval(c, 10, k * 6.4, 2.2, 2); fill(c, ink('#e58a9a')); }
   oval(c, 0, 0, 4.6, 5); fill(c, ink('#e58a9a')); c.restore();
+  K = MINE;
 }
 
 // ---------- The red yarn ----------
@@ -524,6 +555,8 @@ export function drawNight(c, n, v, layers) {
   const perched = !low || k.spot === 'foot';
   const tape = n.plan.tape;
   if (tape) { const s = SPOTS[tape], w = s.x1 - s.x0 + 40, mx = (s.x0 + s.x1) / 2; c.save(); c.translate(mx, topAt(tape, mx)); if (tape === 'shelf') c.rotate(TILT); c.fillStyle = ink('#e8f0c4', 0.85); c.fillRect(-w / 2, -2.5, w, 5); for (let x = -w / 2 + 8; x < w / 2 - 20; x += 40) { c.fillStyle = ink('#8f9a5c', 0.7); c.fillRect(x, -1.2, 18, 2.4); } c.restore(); }
+  const g = n.guest?.here ? n.guest : null, high = (k) => !SPOTS[k.spot].innocent && k.spot !== 'floor' || k.spot === 'foot';
+  if (g && high(g)) theOther(c, n, v);
   if (perched) theCat(c, n, v);
   if (lit) { const b = n.items.find((o) => o.slot === 'lamp' && !o.gone); const [lx, ly] = b ? [b.x, b.y - 12] : [1100, 520]; const g = c.createRadialGradient(lx, ly, 6, lx, ly, 190); g.addColorStop(0, `rgba(255,226,150,${0.75 * light})`); g.addColorStop(1, 'rgba(255,200,110,0)'); c.fillStyle = g; c.fillRect(lx - 190, ly - 190, 380, 380); }
   const minutes = n.tick / 60;
@@ -555,12 +588,33 @@ export function drawNight(c, n, v, layers) {
       oval(c, n.curtain.x, n.curtain.y, 18 + Math.sin(t * 6) * 2.5); c.lineWidth = 3; c.strokeStyle = 'rgba(255,120,108,.75)'; c.stroke();
     }
   }
+  if (g && !high(g)) theOther(c, n, v);
   if (!perched) theCat(c, n, v);
   // The basket's front hides all but the ears.
   shape(c, [[165, 752], [285, 752], [276, 838], [174, 838]]); fill(c, ink('#b98a58'));
   for (let y = 764; y < 834; y += 15) line(c, [[170, y], [280, y]], 3, ink('#8f6540', 0.7)); for (let x = 180; x < 278; x += 15) line(c, [[x, 754], [x + (x - 225) * -0.06, 836]], 2, ink('#8f6540', 0.5));
   round(c, 160, 746, 130, 12, 6); fill(c, ink('#d6a76f')); blob(c, [[178, 748], [206, 742], [214, 776], [196, 792], [182, 772]]); fill(c, ink('#e7d8dc'));
+  if (n.guest?.state === 'carried') carryOut(c, n, v);
   drawYarn(c, n, v);
+  if (g && v.other?.arm) arm(c, g.x, g.y, g.face, v.other.arm[0], v.other.arm[1], v.other.arm[2], v.other.pose.coat);
   if (v.arm) arm(c, k.x, k.y, v.pose.face, v.arm[0], v.arm[1], v.arm[2]);
 }
 export function theCat(c, n, v) { cat(c, n.cat.x, n.cat.y, v.pose); }
+function theOther(c, n, v) { if (v.other) cat(c, n.guest.x, n.guest.y, v.other.pose); }
+// Out of bed, across the room, and the other cat goes out into the hallway.
+function carryOut(c, n, v) {
+  const g = n.guest, t = v.t, k = g.t / CARRY, pick = clamp(g.x, 700, 1380), fetch = clamp(k / 0.3, 0, 1), go = ease(clamp((k - 0.34) / 0.56, 0, 1));
+  const x = k < 0.32 ? 1010 + (pick - 1010) * ease(fetch) : pick + (DOOR - 40 - pick) * go, held = k >= 0.3, face = held ? 1 : pick < 1010 ? -1 : 1;
+  if (k > 0.72) { const o = Math.min(1, (k - 0.72) * 6) * (k > 0.95 ? (1 - k) * 20 : 1); c.fillStyle = `rgba(255,214,140,${0.85 * o})`; c.fillRect(1508, 364, 114 * o, FLOOR - 364); }
+  if (!held) theOther(c, n, v);
+  const step = Math.sin(t * 9), bob = Math.abs(step) * 5, skin = ink('#dca07c'), cloth = ink('#7fa3c4');
+  c.save(); c.translate(x, FLOOR + 30 - bob); c.scale(face, 1);
+  oval(c, 0, bob + 2, 58, 9); fill(c, ink('#1c1226', 0.35));
+  for (const q of [-1, 1]) { line(c, [[q * 10, -104], [step * q * 20, -10]], 28, cloth); oval(c, step * q * 20 + 8, -4, 18, 8); fill(c, q > 0 ? ink('#8ea5d0') : skin); }
+  blob(c, [[-40, -86], [-40, -178], [-22, -218], [22, -218], [42, -176], [40, -86], [0, -76]]); fill(c, cloth);
+  for (const X of [-24, -8, 8, 24]) line(c, [[X * 0.8, -208], [X, -92]], 3, ink('#dbe7ee', 0.7));
+  c.save(); c.translate(4, -246); head(c, { ...v, gaze: [0.6, held ? 0.2 : 0.8], eyes: 0.5 }, n.human, t, skin, ink('#4a2f3c'), false); c.restore();
+  c.restore();
+  if (held && v.other && k < 0.97) cat(c, x + 82, FLOOR - 128 - bob, { ...v.other.pose, pose: 'dangle', wide: 0.9, shut: 0, ears: 0.6, look: [-0.5, 0.2] });
+  for (const q of [-1, 1]) { const hx = held ? x + 82 + q * 19 : x + face * 34, hy = held ? FLOOR - 132 - bob : FLOOR - 92 - bob; line(c, [[x + face * 18, FLOOR - 168 - bob], [hx, hy]], 18, cloth); oval(c, hx, hy, 10); fill(c, skin); }
+}

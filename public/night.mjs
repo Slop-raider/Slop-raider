@@ -2,10 +2,14 @@
 // the paw did, tick by tick, so the server can live through the same night from a short tape.
 import { Space, box, ball, sincos, G } from './phys.mjs';
 import { W, FLOOR, SOLID, SPOTS, ITEMS, SLOTS, LOOSE, GUARD, TILT, topAt, readLayout } from './room.mjs';
+import { Visitor, splitGuest, CARRY } from './visitor.mjs';
+import { Reader, Writer } from './letters.mjs';
 import { SPOOL, SLACK_SET, anchorPos, itemLocal, sameAnchor, ropePoints, ropeLength, updateWrap, solveString } from './yarn.mjs';
 
 export const TICKS = 60, ALARM = 120 * TICKS, TWITCH = 60, GRACE = 12, DECIDE = 168, DONE = 236;
 export const REACH = 190, CRASH = 45, STRIKES = 3, SLEEP = 3, HOME = 1556, EYES = { x: 992, y: 548 };
+// With two cats in the room, neither is trusted quite as far.
+const WARY = 10;
 const GUST = 16 * TICKS, GUST_AT = 11 * TICKS, GUST_LONG = 84;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const dist = (x, y) => Math.sqrt(x * x + y * y);
@@ -13,7 +17,8 @@ const dist = (x, y) => Math.sqrt(x * x + y * y);
 export class Night {
   constructor(layout) {
     this.layout = layout;
-    this.plan = readLayout(layout);
+    const [base, guest] = splitGuest(layout);
+    this.plan = readLayout(base);
     this.tick = 0;
     this.started = false;
     this.over = null;
@@ -51,12 +56,18 @@ export class Night {
     }
     if (this.plan.spray) this.put('spray', this.plan.spray, GUARD[this.plan.spray], { guard: this.plan.spray });
     this.items = this.space.bodies.filter((b) => b.item);
+    // What this cat did, for the day it goes visiting itself. Timed by the seconds nobody was looking.
+    this.steps = [];
+    this.dark = 0;
+    this.pullStep = null;
+    this.mine = 0;      // wakings that were this cat's own work
+    this.guest = guest ? new Visitor(this, guest) : null;
   }
 
   put(item, on, x, more = {}) {
     const k = ITEMS[item];
     const a = on === 'shelf' && k.shape.v ? TILT : 0;
-    const b = this.space.add(k.shape, { x, y: 0, a, mass: k.mass, fr: k.fr, re: k.re ?? 0.08, drag: k.drag || 0, awake: !!k.awake, item, kind: k, home: { on, x }, condition: 0, quiet: 0, by: '', near: 0, ...more });
+    const b = this.space.add(k.shape, { x, y: 0, a, mass: k.mass, fr: k.fr, re: k.re ?? 0.08, drag: k.drag || 0, awake: !!k.awake, item, kind: k, home: { on, x }, condition: 0, quiet: 0, by: '', near: 0, who: '', key: more.slot || (item === 'yarn' ? '' : item === 'book' && x > 630 ? 'book2' : item), ...more });
     b.y = topAt(on, x) - k.shape.bottom - 0.1;
     b.home.y = b.y;
     this.space.pose(b);
@@ -64,6 +75,9 @@ export class Night {
   }
 
   say(t, more = {}) { this.events.push({ t, ...more }); }
+  note(kind, more) { if (this.steps.length < 90) { const s = { at: this.dark, kind, ...more }; this.steps.push(s); return s; } return null; }
+  // A paw was on it: where from, when, and whose.
+  touched(b, k, who) { b.by = k.spot; b.near = this.tick; b.who = who; }
   get awakeNow() { return this.human.state === 'look'; }
   gustAt(t = this.tick) { const k = t - GUST_AT; return k < 0 ? -1 : k % GUST < GUST_LONG ? (k % GUST) / GUST_LONG : -1; }
   gustIn() { const k = this.tick - GUST_AT; return k < 0 ? -k : GUST - (k % GUST); }
@@ -124,7 +138,7 @@ export class Night {
     s.nowLen = d; s.slack = s.len - d;
     s.prevA = pts[0]; s.prevB = pts[pts.length - 1];
     this.string = s;
-    if (target.kind === 'item') { target.b.by = this.cat.spot; target.b.near = this.tick; }
+    if (target.kind === 'item') this.touched(target.b, this.cat, 'me');
     if (target.kind === 'dog') this.dog.wander = 1;
     this.say('snag', { x: pts[0][0], y: pts[0][1], what: target.kind });
     this.trackString(true);
@@ -139,7 +153,7 @@ export class Night {
     s.len = clamp(d + SLACK_SET, 32, SPOOL);
     s.nowLen = d; s.slack = s.len - d;
     s.nearTick = this.tick;
-    if (target.kind === 'item') { target.b.by = this.cat.spot; target.b.near = this.tick; }
+    if (target.kind === 'item') this.touched(target.b, this.cat, 'me');
     if (target.kind === 'dog' || s.a.kind === 'dog') this.dog.wander = 1;
     this.say('snag', { x: pts[pts.length - 1][0], y: pts[pts.length - 1][1], what: target.kind, linked: true });
     this.trackString(true);
@@ -289,12 +303,9 @@ export class Night {
       const [sx, sy] = this.shoulder(), b = this.under(x, y);
       cat.face = x < cat.x ? -1 : 1;
       if (b) {
-        const gx = clamp(x, b.x0 + 3, b.x1 - 3), gy = clamp(y, b.y0 + 3, b.y1 - 3), [S, C] = sincos(b.a), dx = gx - b.x, dy = gy - b.y;
-        paw.grab = { b, lx: dx * C + dy * S, ly: dy * C - dx * S };
-        paw.x = gx; paw.y = gy;
-        b.by = cat.spot; b.near = this.tick;
-        this.space.wake(b);
-        this.say('touch', { item: b.item, x: gx, y: gy });
+        paw.x = clamp(x, b.x0 + 3, b.x1 - 3); paw.y = clamp(y, b.y0 + 3, b.y1 - 3);
+        this.grabWith(cat, paw, b, 'me');
+        this.pullStep = b.key ? { s: this.note('pull', { key: b.key, long: 6, dx: 0, dy: 0 }), x: paw.x, y: paw.y, far: 0 } : null;
       } else {
         const d = dist(x - sx, y - sy), k = d > REACH ? REACH / d : 1;
         paw.grab = null;
@@ -334,6 +345,13 @@ export class Night {
       this.letGo();
     }
   }
+  grabWith(k, paw, b, who) {
+    const [S, C] = sincos(b.a), dx = paw.x - b.x, dy = paw.y - b.y;
+    paw.grab = { b, lx: dx * C + dy * S, ly: dy * C - dx * S };
+    this.touched(b, k, who);
+    this.space.wake(b);
+    this.say('touch', { item: b.item, x: paw.x, y: paw.y, guest: who === 'guest' });
+  }
   touchy() {
     this.cat.rest = 0;
     if (this.look && this.look.t > GRACE) this.caught('paw');
@@ -343,19 +361,24 @@ export class Night {
     const { paw } = this;
     if (paw.body) this.space.remove(paw.body);
     Object.assign(paw, { on: false, grab: null, body: null, yarn: false });
+    this.pullStep = null;
   }
   pat(b) {
     this.touchy();
-    const { cat, paw } = this, way = b.x < cat.x ? -1 : 1;
     this.letGo();
+    if (b.key) this.note('pat', { key: b.key });
+    this.patWith(this.cat, this.paw, b, 'me');
+  }
+  patWith(cat, paw, b, who) {
+    const way = b.x < cat.x ? -1 : 1;
     cat.face = way;
     Object.assign(paw, { pat: 16, x: b.x - way * b.shape.wide * 0.6, y: (b.y0 * 2 + b.y1) / 3 });
     this.space.wake(b);
     const k = b.shape.v ? 64 / (0.5 + b.mass * 0.28) : 140;
     b.vx += way * k; b.w += way * k * 0.006;
-    b.by = cat.spot; b.near = this.tick;
-    this.say('touch', { item: b.item, x: paw.x, y: paw.y, pat: true });
-    if (b.kind.feathers) this.pluck(160);
+    this.touched(b, cat, who);
+    this.say('touch', { item: b.item, x: paw.x, y: paw.y, pat: true, guest: who === 'guest' });
+    if (b.kind.feathers) this.pluck(160, cat, paw);
   }
   leap(x, y, near) {
     const { cat } = this;
@@ -376,6 +399,7 @@ export class Night {
     if (d < 6) return;
     this.letGo();
     this.touchy();
+    this.note('hop', { spot, x: Math.round(x) });
     this.paw.pat = 0;
     const stuck = cat.spot === this.plan.tape ? 16 : 0;
     if (stuck) this.say('sticky', { x: cat.x, y: cat.y });
@@ -385,8 +409,7 @@ export class Night {
     this.catTrail.push([this.tick, cat.x, SPOTS[cat.spot].z], [this.tick + stuck + long, x, s.z]);
     if (!cat.jump.walk) this.say('jump', { stuck });
   }
-  pluck(n) {
-    const { paw, cat } = this;
+  pluck(n, cat, paw) {
     paw.tug += n;
     if (paw.tug > 300) {
       paw.tug = 0;
@@ -396,40 +419,46 @@ export class Night {
   }
 
   // ---------- Noise ----------
-  noise(loud, x, y, b, did) {
+  noise(loud, x, y, b, did, who = b?.who || '') {
     if (loud < 5) return;
     this.say('noise', { loud, x, y });
     const crash = loud >= CRASH;
     if (this.human.state === 'asleep' || this.human.state === 'settle') {
-      if (crash) this.rouse(loud, x, y, b, did);
+      if (crash) this.rouse(loud, x, y, b, did, who);
       else {
         this.stir += loud * 0.9;
         this.human.mumble = 50;
         this.say('mumble', { loud });
-        if (this.stir >= 100) this.rouse(CRASH, x, y, b, did);
+        if (this.stir >= 100) this.rouse(CRASH, x, y, b, did, who);
       }
     } else if (this.incident && (crash || (loud > 30 && this.human.state === 'twitch'))) {
       const i = this.incident;
-      if (crash && this.look && this.look.t > GRACE && this.look.t < DECIDE && b?.near !== this.tick) { i.proof = true; this.say('proof'); }
+      if (crash && this.look && this.look.t > GRACE && this.look.t < DECIDE && b?.near !== this.tick) { i.proof = true; if (who !== 'guest') i.scheme = true; this.say('proof'); }
+      if (who === 'me' && loud > 30) i.mine = true;
       i.total += loud;
-      if (did && loud > 30 && !i.did.includes(did)) i.did.push(did);
-      if (loud > i.loud) Object.assign(i, { loud, x, y, item: b?.item || i.item, from: b?.home?.on || i.from });
-      if (crash && b?.by) this.perches[b.by] = (this.perches[b.by] || 0) + 1;
+      if (did && loud > 30 && !i.did.some((d) => d.did === did)) i.did.push({ did, by: who });
+      if (loud > i.loud) Object.assign(i, { loud, x, y, who, item: b?.item || i.item, from: b?.home?.on || i.from });
+      if (crash && b?.by && who !== 'guest') this.perches[b.by] = (this.perches[b.by] || 0) + 1;
     }
   }
-  rouse(loud, x, y, b, did) {
-    const alibi = this.cat.rest >= 60 && loud >= CRASH && !!b;
-    this.incident = { x, y, loud, total: loud, item: b?.item || '', did: did ? [did] : [], from: b?.home?.on || '', alibi, proof: false, tick: this.tick };
-    if (b?.by) this.perches[b.by] = (this.perches[b.by] || 0) + 1;
+  rouse(loud, x, y, b, did, who = b?.who || '') {
+    const alibi = this.cat.rest >= 60 && loud >= CRASH && !!b && who !== 'guest';
+    this.incident = { x, y, loud, total: loud, item: b?.item || '', did: did ? [{ did, by: who }] : [], from: b?.home?.on || '', alibi, proof: false, scheme: false, who, mine: who === 'me', tick: this.tick };
+    if (b?.by && who !== 'guest') this.perches[b.by] = (this.perches[b.by] || 0) + 1;
     this.human = { ...this.human, state: 'twitch', t: 0 };
     this.stir = 0;
-    this.say('twitch', { x, y, alibi });
+    this.say('twitch', { x, y, alibi, who });
   }
   hit(A, B, v, x, y) {
     for (const [b, o] of [[A, B], [B, A]]) {
       if (!b.item || b.gone) continue;
-      if (o.item && o.near > b.near) { b.by = o.by; b.near = o.near; }
-      if (o.paw) { b.by = this.cat.spot; b.near = this.tick; continue; }
+      if (o.item && o.near > b.near) { b.by = o.by; b.near = o.near; b.who = o.who; }
+      if (o.paw) {
+        // A swipe from empty air is as good as a pat, seen from another bedroom.
+        if (b.key && (b.who !== 'me' || this.tick - b.near > 30)) this.note('pat', { key: b.key });
+        this.touched(b, this.cat, 'me');
+        continue;
+      }
       const k = b.kind, give = 1 - (o.soft || 0), onDog = this.dogBelow(b, v, o);
       if (onDog) return this.yelp(b);
       const onHuman = o.tag === 'human' && v > 260;
@@ -443,7 +472,7 @@ export class Night {
       if (onHuman) loud = Math.max(loud, k.ring > 0.2 ? 26 + b.mass * 9 * v / 800 : 6);
       if (k.squeak && v > 200) { loud = Math.max(loud, 16); this.say('squeak'); }
       this.say('knock', { item: b.item, v, loud, x, y, soft: o.soft || 0, on: o.item || o.tag });
-      if (loud >= 30 && b.slot && !this.smashed.includes(b.slot)) this.smashed.push(b.slot);
+      if (loud >= 30 && b.slot && b.who !== 'guest' && !this.smashed.includes(b.slot)) this.smashed.push(b.slot);
       const did = (onHuman ? 'dropped the ' + k.name + ' on the human' : (b.slot ? 'knocked over the ' : 'knocked down the ') + k.name);
       this.noise(loud, x, y, b, did);
       if (o.tag === 'floor' && v > 120) this.tempt(b);
@@ -454,7 +483,8 @@ export class Night {
     b.broken = true;
     this.space.remove(b);
     if (this.paw.grab?.b === b) this.letGo();
-    if (b.slot && !this.smashed.includes(b.slot)) this.smashed.push(b.slot);
+    if (this.guest?.paw.grab?.b === b) this.guest.letGo();
+    if (b.slot && b.who !== 'guest' && !this.smashed.includes(b.slot)) this.smashed.push(b.slot);
     // Shards settle on whatever is underneath.
     let rest = FLOOR;
     for (const [tag, cx, cy, w, h] of SOLID) if (h && tag !== 'wall' && Math.abs(x - cx) <= w / 2 && cy - h / 2 >= y - 26) rest = Math.min(rest, cy - h / 2);
@@ -519,24 +549,34 @@ export class Night {
 
   // ---------- The verdict, from what sleepy eyes can see ----------
   judge() {
-    const i = this.incident, { cat, dog } = this, spot = SPOTS[cat.spot];
+    const i = this.incident, { cat, dog } = this;
     const near = (x, y) => clamp(1 - dist(x - i.x, y - i.y) / 540, 0, 1);
-    const C = near(cat.x, cat.y - 30), D = near(dog.x, FLOOR - 30);
+    const other = this.guest?.here ? this.guest : null, guestWhy = [];
+    const C = near(cat.x, cat.y - 30), D = near(dog.x, FLOOR - 30), G = other ? near(other.x, other.y - 30) : 0;
     const why = [], dogWhy = ['always looks guilty'];
     // Each waking leaves them a little more alert, and an old house can only take so much blame.
-    let c = 14 + 60 * C + this.strikes * 4 + (SLEEP - this.sleep) * 7, d = 20 + 62 * D;
-    if (C > D && C > 0.45) why.push('closest');
-    else if (D > C && D > 0.35) dogWhy.push('closest');
-    if (cat.jump) { c += 46; why.push('moving'); }
-    else if (spot.innocent) {
-      const again = this.used[cat.spot] || 0;
-      c -= [30, 12, 0][Math.min(2, again)];
-      if (again > 1) why.push('the ' + spot.name + ' again?');
-    } else c += 8;
-    if (!cat.jump && cat.spot === i.from) { c += 20; why.push('right where it stood'); }
-    if (cat.feathers) { c += 42; why.push('feathers in mouth'); }
-    if (cat.wet) { c += 14; why.push('wet'); }
-    if (this.human.torch) c -= 8;
+    let d = 20 + 62 * D;
+    if (C > D && C > G && C > 0.45) why.push('closest');
+    else if (D > C && D > G && D > 0.35) dogWhy.push('closest');
+    else if (G > C && G > D && G > 0.45) guestWhy.push('closest');
+    // One cat is judged exactly like another.
+    const suspect = (k, near, used, strikes, list) => {
+      const spot = SPOTS[k.spot];
+      let c = 14 + (other ? WARY : 0) + 60 * near + strikes * 4 + (SLEEP - this.sleep) * 7;
+      if (k.jump) { c += 46; list.push('moving'); }
+      else if (spot.innocent) {
+        const again = used[k.spot] || 0;
+        c -= [30, 12, 0][Math.min(2, again)];
+        if (again > 1) list.push('the ' + spot.name + ' again?');
+      } else c += 8;
+      if (!k.jump && k.spot === i.from) { c += 20; list.push('right where it stood'); }
+      if (k.feathers) { c += 42; list.push('feathers in mouth'); }
+      if (k.wet) { c += 14; list.push('wet'); }
+      if (this.human.torch) c -= 8;
+      return c;
+    };
+    let c = suspect(cat, C, this.used, this.strikes, why);
+    let g = other ? suspect(other, G, other.used, other.strikes, guestWhy) : -99;
     if (this.look?.blinked) c -= 8;
     if (dog.feathers) { d += 42; dogWhy.push('feathers in mouth'); }
     if (this.threadConnects('dog')) { d += 52; dogWhy.push('tangled in red yarn'); }
@@ -545,12 +585,13 @@ export class Night {
     const since = this.tick - GUST_AT >= 0 ? (i.tick - GUST_AT) % GUST : 1e9;
     if (since < GUST_LONG + 70) wind = 22 + 50 * clamp(1 - dist(i.x - 260, i.y - 600) / 420, 0, 1);
     if (this.threadConnects('curtain') && since < GUST_LONG + 180) wind = Math.max(wind, 82);
-    if (i.proof) { c = -50; why.length = 0; }
-    const sum = { cat: c, dog: d, wind, house: 31 - 9 * (this.used.house || 0) };
+    if (i.proof) { c = -50; why.length = 0; if (other && !other.jump) { g = -50; guestWhy.length = 0; } }
+    const sum = { cat: c, dog: d, wind, house: 31 - 9 * (this.used.house || 0), guest: g };
     let who = 'house';
-    for (const k of ['wind', 'dog', 'cat']) if (sum[k] > sum[who]) who = k;
+    for (const k of ['wind', 'dog', 'guest', 'cat']) if (sum[k] > sum[who]) who = k;
     if (who === 'cat' && !why.length) why.push('who else?');
-    return { who, sum, why, dogWhy };
+    if (who === 'guest' && !guestWhy.length) guestWhy.push('who let that in?');
+    return { who, sum, why, dogWhy, guestWhy };
   }
 
   lookAround() {
@@ -564,6 +605,7 @@ export class Night {
         this.say('redthread');
         return;
       }
+      if (l.t === GRACE && this.guest?.here && (this.guest.paw.on || this.guest.paw.pat > 4)) l.guestRed = true;
       if (l.t === GRACE && (this.paw.on || this.paw.pat > 4)) return this.caught('paw');
       if (l.t <= GRACE) l.seen = this.judge();
       else if (this.incident.proof || l.blinked) {
@@ -576,26 +618,33 @@ export class Night {
       if (l.red) {
         v.who = 'cat';
         v.why = [l.red === 'thread' ? 'red thread to mouth' : l.red === 'paw' ? 'paw in the air' : 'moving'];
-      }
+      } else if (l.guestRed) { v.who = 'guest'; v.guestWhy = ['paw in the air']; }
       l.verdict = v;
       const i = this.incident;
       const at = Math.floor(i.tick / TICKS);
-      for (const did of i.did) if (this.crimes.length < 12) this.crimes.push({ did, blamed: v.who, at });
+      for (const { did, by } of i.did) if (this.crimes.length < 12) this.crimes.push({ did, blamed: v.who, at, by });
+      const { guest } = this;
       const pose = SPOTS[cat.spot].innocent;
       if (pose) this.used[cat.spot] = (this.used[cat.spot] || 0) + 1;
+      if (guest?.here && SPOTS[guest.spot].innocent) guest.used[guest.spot] = (guest.used[guest.spot] || 0) + 1;
       if (v.who === 'house') this.used.house = (this.used.house || 0) + 1;
+      if (v.who === 'guest') guest.strikes++;
       if (v.who === 'cat') {
         this.strikes = l.red === 'thread' ? STRIKES : this.strikes + 1;
         this.letGo();
       } else {
         const big = i.proof || i.total >= 150;
         l.lost = Math.min(this.sleep, big ? 2 : 1);
+        if (i.mine) this.mine++;
+        // With company, the last Z only goes to a cat who did some of the work.
+        if (guest && !this.mine && l.lost >= this.sleep) { l.lost = this.sleep - 1; l.held = true; }
         this.sleep -= l.lost;
-        l.alibi = i.alibi || i.proof;
+        l.alibi = i.alibi || (i.proof && i.scheme);
+        l.framed = v.who === 'guest' && i.who === 'me';
         if (l.alibi) this.alibis++;
       }
-      this.looks.push({ on: this.tick - DECIDE, off: this.tick + DONE - DECIDE, x: i.x, y: i.y, item: i.item, who: v.who, did: i.did[0] || '' });
-      this.say('verdict', { who: v.who, lost: l.lost || 0, alibi: !!l.alibi });
+      this.looks.push({ on: this.tick - DECIDE, off: this.tick + DONE - DECIDE, x: i.x, y: i.y, item: i.item, who: v.who, did: i.did[0]?.did || '', by: i.who, lost: l.lost || 0 });
+      this.say('verdict', { who: v.who, lost: l.lost || 0, alibi: !!l.alibi, held: !!l.held, framed: !!l.framed, by: i.who });
     }
     if (l.t === DECIDE + 34 && l.verdict.who === 'cat' && this.strikes < STRIKES) {
       cat.jump = null; cat.next = null;
@@ -603,11 +652,22 @@ export class Night {
       this.catTrail.push([this.tick, cat.x, SPOTS[cat.spot].z], [this.tick + 26, 560, SPOTS.floor.z]);
       this.say('shoo');
     }
-    if (l.t >= DONE) {
+    if (l.t === DECIDE + 34 && l.verdict.who === 'guest') {
+      const g = this.guest;
+      if (g.strikes < STRIKES) { g.shoo(); this.say('shoo', { guest: true }); }
+      else if (this.sleep > 0) {
+        // Out to the hallway, at arm's length.
+        g.letGo(); g.state = 'carried'; g.t = 0; g.jump = null; l.carry = CARRY;
+        g.trail.push([this.tick, g.x, SPOTS[g.spot].z], [this.tick + CARRY, 1562, 590]);
+        this.say('carried');
+      }
+    }
+    if (l.t >= DONE + (l.carry || 0)) {
       if (this.sleep <= 0) return this.end('breakfast');
       if (this.strikes >= STRIKES) return this.end('hallway');
       this.look = null; this.incident = null;
       cat.wet = 0; this.dog.feathers = false;
+      if (this.guest) this.guest.wet = 0;
       this.human = { ...this.human, state: 'settle', t: 0 };
       this.say('lampoff');
     }
@@ -619,6 +679,15 @@ export class Night {
     if (!t) this.trails.set(b, t = [[0, b.home.x, b.home.y]]);
     const last = t[t.length - 1];
     if (dist(last[1] - x, last[2] - y) > 5 || b.broken) t.push([this.tick, Math.round(x), Math.round(y)]);
+  }
+
+  // The spray bottle stands guard, and does not ask whose cat it is.
+  squirt(k, who) {
+    const g = this.plan.spray === k.spot && this.items.find((b) => b.guard);
+    if (!g || g.gone || g.home.on !== k.spot || Math.abs(g.y - g.home.y) >= 12) return;
+    k.wet = 1;
+    this.say('spritz', { x: g.x, y: g.y - 30, to: k.x });
+    this.noise(13, g.x, g.y, null, 'argued with the spray bottle', who);
   }
 
   // ---------- One sixtieth of a second ----------
@@ -643,8 +712,7 @@ export class Night {
           cat.x = j.x1; cat.y = j.y1; cat.spot = j.spot; cat.jump = null;
           if (!j.walk) {
             this.say('land', { spot: j.spot });
-            const g = this.plan.spray === cat.spot && this.items.find((b) => b.guard);
-            if (g && !g.gone && g.home.on === cat.spot && Math.abs(g.y - g.home.y) < 12) { cat.wet = 1; this.say('spritz', { x: g.x, y: g.y - 30 }); this.noise(13, g.x, g.y, null, 'argued with the spray bottle'); }
+            this.squirt(cat, 'me');
           }
           if (this.look) { cat.pickYarn = false; cat.snagNext = null; }
           if (cat.pickYarn) {
@@ -667,7 +735,9 @@ export class Night {
       if (cat.rest === 200 && cat.feathers) { cat.feathers = 0; this.say('groom'); }
     }
     if (paw.pat) paw.pat--;
-    if (paw.on) this.movePaw();
+    if (paw.on) { this.movePaw(cat, paw, 'me'); this.notePull(); }
+    this.guest?.step();
+    if (human.state !== 'look') this.dark++;
     this.walkDog();
     this.catVx = (cat.x - prevCatX) * TICKS; this.catVy = (cat.y - prevCatY) * TICKS;
     this.dog.vx = (this.dog.x - prevDogX) * TICKS;
@@ -694,11 +764,13 @@ export class Night {
 
     if (blow > 0) for (const b of this.items) if (!b.gone && b.asleep && b.x > 262 && b.x < 352 && b.y > 360 && b.y < 500) this.space.wake(b);
     let yankInfo = null;
-    const hasJoint = paw.grab || (s && (s.state === 'paying' || s.state === 'linked'));
+    const theirs = this.guest?.paw.grab ? this.guest.paw : null;
+    const hasJoint = paw.grab || theirs || (s && (s.state === 'paying' || s.state === 'linked'));
     this.space.step((b, h) => {
       if (blow > 0 && b.item && b.x > 262 && b.x < 352 && b.y > 360 && b.y < 500 && b.vx < 150) { b.vx += 1250 * blow * h; b.w += 2.2 * blow * h; }
     }, hasJoint ? (h) => {
-      if (paw.grab) this.drag(h);
+      if (paw.grab) this.drag(h, paw);
+      if (theirs) this.drag(h, theirs);
       if (s && (s.state === 'paying' || s.state === 'linked')) {
         const r = solveString(this, s, h);
         if (r && r.taut && (!yankInfo || r.tension > yankInfo.tension)) yankInfo = r;
@@ -743,8 +815,15 @@ export class Night {
     if (!this.over && this.tick >= this.alarm && human.state !== 'twitch' && human.state !== 'look') this.end('alarm');
   }
 
-  movePaw() {
-    const { cat, paw } = this, s = SPOTS[cat.spot];
+  // Remember the furthest this pull got, and how long it took.
+  notePull() {
+    const p = this.pullStep, { paw } = this;
+    if (!p?.s || !paw.grab) return;
+    const dx = paw.tx - p.x, dy = paw.ty - p.y, d = dist(dx, dy);
+    if (d > p.far) { p.far = d; Object.assign(p.s, { long: clamp(paw.held, 6, 300), dx: Math.round(clamp(dx, -600, 600)), dy: Math.round(clamp(dy, -600, 600)) }); }
+  }
+  movePaw(cat, paw, who) {
+    const s = SPOTS[cat.spot];
     paw.held++;
     cat.rest = 0;
     if (paw.yarn) {
@@ -761,7 +840,7 @@ export class Night {
       cat.x = nx;
       if (s.tilt) cat.y = topAt(cat.spot, nx);
     }
-    const [sx, sy] = this.shoulder();
+    const sx = cat.x, sy = cat.y - 48;
     let tx = paw.tx - sx, ty = paw.ty - sy;
     const far = dist(tx, ty);
     if (far > REACH) { tx *= REACH / far; ty *= REACH / far; }
@@ -776,9 +855,9 @@ export class Night {
     const g = paw.grab;
     if (!g) return;
     if (g.b.gone) { paw.grab = null; return; }
-    g.b.by = cat.spot; g.b.near = this.tick;
+    this.touched(g.b, cat, who);
     this.space.wake(g.b);
-    if (g.b.kind.feathers) this.pluck(d * k);
+    if (g.b.kind.feathers) this.pluck(d * k, cat, paw);
     const [ax, ay] = this.anchor(g);
     if (g.b.kind.prickly && paw.held > 16 && d > 1) {
       // A cactus goes exactly where you hoped it wouldn't.
@@ -790,15 +869,15 @@ export class Night {
   }
   anchor(g) { const [S, C] = sincos(g.b.a); return [g.b.x + g.lx * C - g.ly * S, g.b.y + g.lx * S + g.ly * C]; }
   // The paw pulls firmly sideways but a cat cannot lift.
-  drag(h) {
-    const g = this.paw.grab;
+  drag(h, paw) {
+    const g = paw.grab;
     if (!g || g.b.gone) return;
     const b = g.b, [ax, ay] = this.anchor(g), rx = ax - b.x, ry = ay - b.y;
     const k = b.im + b.ii * (rx * rx + ry * ry) * 0.5;
     const vx = b.vx - b.w * ry, vy = b.vy + b.w * rx;
     const most = 4200 * h, lift = b.mass * G * 0.6 * h;
-    const jx = clamp(((this.paw.x - ax) * 13 - vx) / k * 0.4, -most, most);
-    const jy = clamp(((this.paw.y - ay) * 13 - vy) / k * 0.4, -lift, lift * 0.4);
+    const jx = clamp(((paw.x - ax) * 13 - vx) / k * 0.4, -most, most);
+    const jy = clamp(((paw.y - ay) * 13 - vy) / k * 0.4, -lift, lift * 0.4);
     b.vx += jx * b.im; b.vy += jy * b.im;
     b.w += b.ii * (rx * jy - ry * jx);
   }
@@ -807,6 +886,7 @@ export class Night {
     return {
       over: this.over, ticks: this.tick, sleep: this.sleep, strikes: this.strikes, alibis: this.alibis,
       crimes: this.crimes, smashed: this.smashed, perches: this.perches,
+      guest: this.guest && { vid: this.guest.vid, strikes: this.guest.strikes, state: this.guest.state }, mine: this.mine, looks: this.looks,
       vote: this.over === 'breakfast', idea: this.over === 'breakfast' && this.alibis > 0,
     };
   }
@@ -814,44 +894,31 @@ export class Night {
 
 // ---------- Tapes ----------
 // A tape is a list of [tick, kind, x, y] packed into letters: small steps take few of them.
-const KINDS = 'TDMU', ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const KINDS = 'TDMU';
 export function packTape(tape) {
-  let out = '', t = 0, px = 0, py = 0;
-  const num = (n) => { do { const low = n % 32; n = Math.floor(n / 32); out += ABC[low + (n ? 32 : 0)]; } while (n); };
-  const signed = (n) => num(n < 0 ? -n * 2 - 1 : n * 2);
+  const w = new Writer();
+  let t = 0, px = 0, py = 0;
   for (const [tick, kind, x, y] of tape) {
-    num((tick - t) * 4 + KINDS.indexOf(kind)); t = tick;
+    w.num((tick - t) * 4 + KINDS.indexOf(kind)); t = tick;
     if (kind === 'U') continue;
-    signed(x - px); signed(y - py); px = x; py = y;
+    w.signed(x - px); w.signed(y - py); px = x; py = y;
   }
-  return out;
+  return w.out;
 }
 export function readTape(text) {
-  const tape = [];
-  let at = 0, t = 0, x = 0, y = 0;
-  const num = () => {
-    let n = 0, k = 1;
-    for (let i = 0; i < 6; i++) {
-      const c = ABC.indexOf(text[at++]);
-      if (c < 0 || c !== c || at > text.length) throw Error('torn tape');
-      n += (c % 32) * k; k *= 32;
-      if (c < 32) return n;
-    }
-    throw Error('torn tape');
-  };
-  const signed = () => { const n = num(); return n % 2 ? -(n + 1) / 2 : n / 2; };
-  while (at < text.length) {
-    const n = num(), kind = KINDS[n % 4];
+  const r = new Reader(text), tape = [];
+  let t = 0, x = 0, y = 0;
+  while (r.more) {
+    const n = r.num(), kind = KINDS[n % 4];
     t += Math.floor(n / 4);
-    if (kind !== 'U') { x += signed(); y += signed(); }
+    if (kind !== 'U') { x += r.signed(); y += r.signed(); }
     if (t > ALARM * 2 || x < -500 || x > 2500 || y < -1500 || y > 2500) throw Error('tape out of the room');
     tape.push(kind === 'U' ? [t, kind] : [t, kind, x, y]);
   }
   return tape;
 }
 // Lives through a night again, yielding now and then so a server can do other things meanwhile.
-export function* relive(layout, tape, batch = 400) {
-  const n = new Night(layout);
+export function* relive(layout, tape, batch = 400, n = new Night(layout)) {
   n.started = true;
   let at = 0;
   for (let guard = 0; guard < ALARM * 2 && !n.over; guard++) {

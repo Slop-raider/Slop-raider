@@ -1,6 +1,7 @@
 // A cat that plays whole nights, to see how hard they are. react: ticks before it runs.
-// node tools/bot.mjs [nights] [fresh|glued|plastic|bare]   (one room per process runs them side by side)
+// node tools/bot.mjs [nights] [fresh|glued|plastic|bare|company]   (one room per process runs them side by side)
 import { Night } from '../public/night.mjs';
+import { HOUSE, routineOf, withGuest } from '../public/visitor.mjs';
 import { SPOTS, freshMemory, layoutOf, SLOTS } from '../public/room.mjs';
 
 export function playNight(layout, { react = 18, seed = 1, careful = 1, schemer = false } = {}) {
@@ -49,10 +50,14 @@ export function playNight(layout, { react = 18, seed = 1, careful = 1, schemer =
 if (process.argv[1]?.endsWith('bot.mjs')) {
   const many = Number(process.argv[2]) || 60, set = (c) => Object.keys(SLOTS).map((k, i) => k + '=' + SLOTS[k].line[i % 2] + '.' + c).join(';');
   const rooms = { fresh: layoutOf(freshMemory()), glued: set(1) + ';tape=shelf;spray=dresser', plastic: set(2) + ';tape=dresser;spray=shelf', bare: set(3) + ';tape=shelf;spray=sill' };
+  // Company: tonight's visitor is some other bot's earlier night, or the cat from across the road.
+  const visitors = [...HOUSE];
+  if (!process.argv[3] || process.argv[3] === 'company') for (let i = 0; i < 9; i++) { const routine = routineOf(playNight(rooms.fresh, { react: 15 + (i % 3) * 13, careful: [1, 0.5, 0.15][i % 3], seed: 500 + i }).night); if (routine) visitors.push({ vid: 'b' + i, routine }); }
+  rooms.company = rooms.fresh;
   const players = { quick: { react: 15, careful: 1 }, usual: { react: 27, careful: 0.5 }, clumsy: { react: 42, careful: 0.15 } };
   for (const [room, layout] of Object.entries(rooms).filter(([r]) => !process.argv[3] || r === process.argv[3])) for (const [who, how] of Object.entries(players)) {
-    const t = {}; let secs = 0, alibi = 0, strikes = 0;
-    for (let i = 1; i <= many; i++) { const { night: n } = playNight(layout, { ...how, seed: i }); t[n.over] = (t[n.over] || 0) + 1; secs += n.tick / 60; alibi += n.alibis > 0 && n.over === 'breakfast'; strikes += n.strikes; }
-    console.log(room.padEnd(8), who.padEnd(7), JSON.stringify(t).padEnd(50), 'secs', (secs / many).toFixed(0), 'ideas', alibi, 'strikes', (strikes / many).toFixed(1));
+    const t = {}; let secs = 0, alibi = 0, strikes = 0, their = 0, yours = 0, framed = 0;
+    for (let i = 1; i <= many; i++) { const { night: n } = playNight(room === 'company' ? withGuest(layout, visitors[i % visitors.length]) : layout, { ...how, seed: i }); their += n.guest ? n.looks.filter((l) => l.who === 'guest').length : 0; yours += n.looks.filter((l) => l.who === 'cat' && l.by === 'guest').length; framed += n.looks.filter((l) => l.who === 'guest' && l.by === 'me').length; t[n.over] = (t[n.over] || 0) + 1; secs += n.tick / 60; alibi += n.alibis > 0 && n.over === 'breakfast'; strikes += n.strikes; }
+    console.log(room.padEnd(8), who.padEnd(7), JSON.stringify(t).padEnd(50), 'secs', (secs / many).toFixed(0), 'ideas', alibi, 'strikes', (strikes / many).toFixed(1), room === 'company' ? `visitor blamed ${(their / many).toFixed(2)} (framed ${(framed / many).toFixed(2)}), blamed for its work ${(yours / many).toFixed(2)}` : '');
   }
 }

@@ -11,7 +11,7 @@ const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL = 'Get breakfast without being blamed → Vote · Be lying down already when something crashes, and still get breakfast → Idea';
+const GOAL = 'Get breakfast without being blamed → Vote · Be lying down already when your own mischief crashes, and still get breakfast → Idea';
 const MAX_CONNECTIONS = 400;
 const MAX_PER_IP = 32;
 const LONGEST_MESSAGE = 32768;
@@ -74,9 +74,11 @@ function report(id, kind, body) {
 }
 
 const clients = new Set();
-function broadcast(msg, skip = null) {
+// Everyone's bedroom has a different visitor, so each client gets its own message, or none.
+function broadcast(messageFor) {
   for (const c of clients) {
-    if (c !== skip && c.greeted) c.send(msg);
+    const msg = c.greeted && messageFor(c);
+    if (msg) c.send(msg);
   }
 }
 
@@ -102,6 +104,7 @@ async function authenticate(c) {
     c.send({ t: 'auth', auth: c.claims, progress });
     c.id = auth.player_id;
     c.name = plainName(auth.name);
+    world.welcome(c);
   } catch (err) {
     console.warn('Ballot desk unavailable, playing as guest:', err.message);
     c.send({ t: 'guest' });
@@ -119,7 +122,7 @@ function onMessage(c, m) {
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
-    c.send(world.snapshot());
+    c.send(world.snapshot(c));
     authenticate(c);
   } else if (c.greeted) {
     world.hear(c, m);

@@ -29,31 +29,42 @@ li b{color:#a3382f}li em{font-style:normal;color:#3c6f74}li em.cat{color:#b8402f
 .btn.quiet{background:#ead9b4;color:#33202e;flex:0 1 auto}
 #overlay{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:rgba(5,7,26,.66);padding:14px}
 #sheet{max-height:86vh;overflow:auto;transform:rotate(.5deg);position:relative}
-#sheet::before{content:"";position:absolute;left:50%;top:6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#d4574a;box-shadow:0 2px 3px rgba(0,0,0,.3)}
 #sheet h2{margin-top:8px;text-align:center;letter-spacing:.04em}
 #tally{margin:4px 0 0;text-align:center;font-size:14px;color:#6b5560}
+#note{position:fixed;left:14px;bottom:18px;z-index:5;width:min(270px,calc(100vw - 120px));text-align:left;background:#fffbe9;color:#33202e;border-radius:5px;padding:20px 14px 12px;transform:rotate(-1.6deg);box-shadow:0 8px 24px rgba(4,5,22,.5);font-size:14px;line-height:1.35}
+#note::before,#sheet::before{content:"";position:absolute;left:50%;top:6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#d4574a;box-shadow:0 2px 3px rgba(0,0,0,.3)}
+#note b,#visits b{display:block;color:#a3382f}
+#note:hover{background:#fff}
+@media (max-width:960px){#note{bottom:92px}}
+#visits{margin-top:12px;padding:10px 12px 12px;background:#f6ecc9;border-radius:6px;font-size:14px}
+#visits p{margin:2px 0 0}
+#visits .btn{margin-top:10px;width:100%;min-height:44px;font-size:15px;white-space:normal}
+#away{color:#6b5560;font-size:14px}
 #status{position:fixed;left:-9999px}
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="A dark bedroom. Tap furniture to jump there, tap a thing to pat it, drag your paw to push, pull or swipe, or drag from the red ball of yarn to tie things together. Tap yourself to let go of the yarn or slow-blink. When the blanket twitches, tap somewhere innocent and hold still."></canvas>
+<canvas id="c" tabindex="0" aria-label="A dark bedroom. Tap furniture to jump there, tap a thing to pat it, drag your paw to push, pull or swipe, or drag from the red ball of yarn to tie things together. Tap yourself to let go of the yarn or slow-blink. Another player’s cat shares the room and can be blamed too. When the blanket twitches, tap somewhere innocent and hold still."></canvas>
 <div id="status" role="status"></div>
 <div id="corner">
   <button id="btn-fridge" class="pill" type="button">Fridge</button>
   <button id="btn-sound" class="pill" type="button">Sound on</button>
 </div>
+<button id="note" type="button" hidden><b>While you were out</b><span id="note-text"></span></button>
 <button id="skip" class="pill" type="button" hidden>Skip</button>
 <section id="card" hidden aria-labelledby="card-title">
   <h1 id="card-title">Breakfast</h1>
   <p id="card-text"></p>
   <ol id="card-list"></ol>
   <p id="reward"></p>
+  <p id="away"></p>
   <div class="row"><button id="again" class="btn" type="button">Another night</button><button id="card-fridge" class="btn quiet" type="button">The fridge</button></div>
 </section>
 <div id="overlay" hidden>
   <article id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
     <h2 id="sheet-title">RECENT CRIMES</h2>
     <p id="tally"></p>
+    <section id="visits" hidden><b>While you were out</b><p id="visits-text"></p><button id="visits-watch" class="btn" type="button" hidden>Watch the best moment</button></section>
     <ol id="crimes"></ol>
     <div class="row"><button id="sheet-close" class="btn" type="button">Close the fridge</button></div>
   </article>

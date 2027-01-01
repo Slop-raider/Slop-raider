@@ -1,7 +1,7 @@
 // How a night ends: the kitchen, the hallway or the alarm, and then the whole night from the ceiling.
 import { SPOTS, W, FLOOR, topAt } from './room.mjs';
 import { ink, setLamp, round, oval, blob, shape, line, drawThing, bitOf } from './things.mjs';
-import { cat, catHead, dog, head } from './scene.mjs';
+import { cat, catHead, dog, head, COATS } from './scene.mjs';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -11,15 +11,16 @@ const SANS = 'ui-rounded, "Nunito", "Trebuchet MS", sans-serif';
 const word = (c, s, x, y, size, col, weight = 800, align = 'center') => { c.font = `${weight} ${size}px ${SANS}`; c.textAlign = align; c.textBaseline = 'middle'; c.fillStyle = col; c.fillText(s, x, y); };
 const still = { look: [0, 0], wide: 0.5, shut: 0, ears: 0, vx: 0, vy: 0, lean: 0, feathers: false };
 
-export const SCENE = { breakfast: 8.6, hallway: 6.5, alarm: 6 }, REWIND = 10.5;
+export const SCENE = { breakfast: 8.6, hallway: 6.5, alarm: 6, film: 0 }, REWIND = 10.5;
 
 export class Ending {
-  constructor(how, night, crimes = []) { Object.assign(this, { how, night, crimes, t: 0, notes: [], cues: new Set(), sang: -9 }); }
+  // guest: { name, coat } of the other cat. film: { from, to, title, host }, for a moment from somebody else's night.
+  constructor(how, night, crimes = [], { guest = null, film = null } = {}) { Object.assign(this, { how, night, crimes, guest, film, t: 0, notes: [], cues: new Set(), sang: -9 }); }
   get part() { const s = SCENE[this.how]; return this.t < s ? 'scene' : this.t < s + REWIND ? 'rewind' : 'card'; }
   skip() { const s = SCENE[this.how]; if (this.t < s) this.t = s; else if (this.t < s + REWIND) this.t = s + REWIND; }
   // Sounds to play this frame, each only once.
   cue() {
-    const list = { breakfast: [[0.2, 'shuffle'], [3.9, 'can'], [6.1, 'eat']], hallway: [[0.1, 'door'], [1.2, 'sing'], [3, 'sing'], [4.6, 'sing']], alarm: [[0.1, 'alarm'], [3, 'eat']] }[this.how];
+    const list = { breakfast: [[0.2, 'shuffle'], [3.9, 'can'], [6.1, 'eat']], hallway: [[0.1, 'door'], [1.2, 'sing'], [3, 'sing'], [4.6, 'sing']], film: [], alarm: [[0.1, 'alarm'], [3, 'eat']] }[this.how];
     const out = [];
     for (const [at, name] of list) if (this.t > at && this.t < SCENE[this.how] && !this.cues.has(at)) { this.cues.add(at); out.push(name); }
     if (this.part === 'rewind' && !this.cues.has('r')) { this.cues.add('r'); out.push('rewind'); }
@@ -133,7 +134,7 @@ export class Ending {
 
   // ---------- From the ceiling: the whole night in ten seconds ----------
   ceiling(c, w, h, t) {
-    const n = this.night, now = clamp((t - 0.5) / 9, 0, 1) * n.tick, tall = w / h < 0.9;
+    const n = this.night, from = this.film?.from || 0, now = from + clamp((t - 0.5) / 9, 0, 1) * ((this.film?.to || n.tick) - from), tall = w / h < 0.9;
     c.fillStyle = '#0a0e28'; c.fillRect(0, 0, w, h);
     const s = tall ? Math.min(h * 0.72 / W, w * 0.94 / 620) : Math.min(w * 0.95 / W, h * 0.74 / 620);
     c.save(); c.translate(w / 2, h / 2 + 12);
@@ -175,12 +176,24 @@ export class Ending {
     }
     // The dog, from above, still a good dog.
     { const [a, b, k] = along(n.dogTrail.map((p) => [p[0], p[1], 0])), x = b === a ? a[1] : b[0] - a[0] > 20 ? a[1] : a[1] + (b[1] - a[1]) * k, face = b[1] > a[1] ? 1 : -1; c.save(); c.translate(x, 300); c.scale(face, 1); oval(c, 0, 0, 52, 24); fill(c, ink('#cf9450')); oval(c, 50, 0, 23, 19); fill(c, ink('#cf9450')); oval(c, 72, 0, 7); fill(c, ink('#2b2530')); for (const q of [-1, 1]) { oval(c, 42, q * 18, 13, 7, q * 0.4); fill(c, ink('#93602f')); } line(c, [[-50, 0], [-80, Math.sin(t * 20) * 14]], 9, ink('#cf9450')); c.restore(); }
-    // The cat, with paw prints.
-    const [a, b, k] = along(n.catTrail);
-    c.fillStyle = 'rgba(217,239,107,.5)';
-    for (let q = 1; q < n.catTrail.length; q++) { const A = n.catTrail[q - 1], B = n.catTrail[q]; if (A[0] > now) break; const d = Math.hypot(B[1] - A[1], B[2] - A[2]), part = B[0] > now ? clamp((now - A[0]) / (B[0] - A[0] || 1), 0, 1) : 1; for (let u = 24; u < d * part; u += 42) { oval(c, A[1] + (B[1] - A[1]) * u / d, A[2] + (B[2] - A[2]) * u / d, 3.6); c.fill(); } }
+    // The cats, with paw prints.
+    const big = Math.max(1, 0.56 / s);
+    const label = (s, x, z, col) => { c.save(); c.translate(x, z); if (tall) c.rotate(-Math.PI / 2); c.scale(big, big); c.font = `900 22px ${SANS}`; const w0 = c.measureText(s).width + 18, y0 = -26 - 28 / big; round(c, -w0 / 2, y0 - 14, w0, 28, 8); fill(c, col); word(c, s, 0, y0 + 1, 22, '#2b2118', 900); c.restore(); };
+    const fromAbove = (trail, fur, eyes, prints) => {
+    const [a, b, k] = along(trail);
+    c.fillStyle = prints;
+    for (let q = 1; q < trail.length; q++) { const A = trail[q - 1], B = trail[q]; if (A[0] > now) break; const d = Math.hypot(B[1] - A[1], B[2] - A[2]), part = B[0] > now ? clamp((now - A[0]) / (B[0] - A[0] || 1), 0, 1) : 1; for (let u = 24; u < d * part; u += 42) { oval(c, A[1] + (B[1] - A[1]) * u / d, A[2] + (B[2] - A[2]) * u / d, 3.6); c.fill(); } }
     const kx = a[1] + (b[1] - a[1]) * k, kz = a[2] + (b[2] - a[2]) * k, turn = b === a || b[1] === a[1] && b[2] === a[2] ? 0.4 : Math.atan2(b[2] - a[2], b[1] - a[1]);
-    c.save(); c.translate(kx, kz); c.rotate(turn); oval(c, 2, 5, 38, 20); fill(c, 'rgba(0,0,0,.3)'); line(c, [[-28, 0], [-52, 8], [-66, -4 + Math.sin(t * 9) * 6]], 8, '#15101e'); oval(c, 0, 0, 34, 17); fill(c, '#15101e'); oval(c, 32, 0, 17, 16); fill(c, '#15101e'); for (const q of [-1, 1]) { shape(c, [[24, q * 8], [26, q * 22], [38, q * 12]]); fill(c, '#15101e'); oval(c, 42, q * 6, 3.4, 3); fill(c, '#d9ef6b'); } c.restore();
+    c.save(); c.translate(kx, kz); c.rotate(turn); oval(c, 2, 5, 38, 20); fill(c, 'rgba(0,0,0,.3)'); line(c, [[-28, 0], [-52, 8], [-66, -4 + Math.sin(t * 9) * 6]], 8, fur); oval(c, 0, 0, 34, 17); fill(c, fur); oval(c, 32, 0, 17, 16); fill(c, fur); for (const q of [-1, 1]) { shape(c, [[24, q * 8], [26, q * 22], [38, q * 12]]); fill(c, fur); oval(c, 42, q * 6, 3.4, 3); fill(c, eyes); } c.restore();
+    return [kx, kz];
+    };
+    const g = n.guest, coat = COATS[this.guest?.coat] || COATS[5];
+    if (g?.trail.length && now >= g.trail[0][0]) {
+      const [x, z] = fromAbove(g.trail, ink(coat.fur), ink(coat.stripe), 'rgba(255,226,190,.5)');
+      label(this.guest?.name || 'VISITOR', x, z, '#f4c752');
+    }
+    const [mx, mz] = fromAbove(n.catTrail, '#15101e', '#d9ef6b', 'rgba(217,239,107,.5)');
+    if (g) label(this.film?.host || 'YOU', mx, mz, '#dbe8ff');
     // Each crash blooms, and keeps its verdict.
     n.looks.forEach((l, q) => {
       if (now < l.on - 60) return;
@@ -189,9 +202,9 @@ export class Ending {
       c.save(); c.translate(x, z); if (tall) c.rotate(-Math.PI / 2); oval(c, 0, 0, 24); fill(c, '#fff3c4'); word(c, String(q + 1), 0, 1, 27, '#33202e', 900); c.restore();
     });
     c.restore();
-    const mins = 240 + Math.floor(now / 60); word(c, 'Your night, from the ceiling', w / 2, Math.max(30, h * 0.055), Math.min(24, w / 17), '#f4f7ff', 900); word(c, Math.floor(mins / 60) + ':' + String(mins % 60).padStart(2, '0') + ' AM', w / 2, Math.max(30, h * 0.055) + 27, 17, '#9fb6e8');
-    const last = n.looks.filter((l) => now >= l.on).pop();
-    if (last) caption(c, w, h, `${n.looks.indexOf(last) + 1}. ${(last.did || 'scratching around').replace(/^./, (x) => x.toUpperCase())}. Blamed: ${BLAMED[last.who]}`, last.who === 'cat' ? '#ffb39a' : '#ffe08a');
+    const mins = 240 + Math.floor(now / 60); word(c, this.film?.title || 'Your night, from the ceiling', w / 2, Math.max(30, h * 0.055), Math.min(24, w / 17), '#f4f7ff', 900); word(c, Math.floor(mins / 60) + ':' + String(mins % 60).padStart(2, '0') + ' AM', w / 2, Math.max(30, h * 0.055) + 27, 17, '#9fb6e8');
+    const last = n.looks.filter((l) => now >= l.on && l.off > from).pop();
+    if (last) caption(c, w, h, `${n.looks.indexOf(last) + 1}. ${(last.did || 'scratching around').replace(/^./, (x) => x.toUpperCase())}. Blamed: ${last.who === 'guest' ? this.guest?.name || 'the other cat' : last.who === 'cat' && this.film ? this.film.host : BLAMED[last.who]}`, last.who === 'cat' ? '#ffb39a' : '#ffe08a');
   }
   plan(c) {
     round(c, -14, -14, W + 28, 628, 12); fill(c, ink('#6b4034')); c.fillStyle = ink('#8c5742'); c.fillRect(0, 0, W, 600);
@@ -212,4 +225,4 @@ function caption(c, w, h, text, col) {
   for (const bit of text.split(' ')) { const next = (rows[rows.length - 1] + ' ' + bit).trim(); if (c.measureText(next).width > w - 36 && rows[rows.length - 1]) rows.push(bit); else rows[rows.length - 1] = next; }
   rows.forEach((s, i) => word(c, s, w / 2, h - 28 - (rows.length - 1 - i) * size * 1.3, size, col));
 }
-export const BLAMED = { cat: 'the cat', dog: 'Biscuit', wind: 'the wind', house: 'this old house' };
+export const BLAMED = { cat: 'the cat', dog: 'Biscuit', wind: 'the wind', house: 'this old house', guest: 'the other cat' };
