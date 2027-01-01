@@ -187,10 +187,24 @@ const DRAW = {
     shape(c, [[-25, -8], [15, -8], [25, -4], [15, 0], [-25, 0]]); fill(c, ink('#efbe48')); shape(c, [[15, -8], [25, -4], [15, 0]]); fill(c, ink('#f0dcb8'));
     round(c, -25, -8, 7, 8, 1); fill(c, ink('#e58a92')); shape(c, [[21, -5.6], [25, -4], [21, -2.4]]); fill(c, ink('#3a3340'));
   },
-  yarn(c) {
-    oval(c, 0, 0, 20); fill(c, ink('#d9647a'));
-    for (let i = 0; i < 4; i++) { c.beginPath(); c.ellipse(0, 0, 19, 6 + i * 3.6, i * 0.9, 0, Math.PI); c.lineWidth = 1.8; c.strokeStyle = ink('#f1a1ae', 0.85); c.stroke(); }
-    c.beginPath(); c.moveTo(12, 15); c.quadraticCurveTo(24, 22, 33, 18); c.stroke();
+  yarn(c, t, on, n, b, spool = 1) {
+    const sc = 0.58 + 0.42 * Math.max(0, Math.min(1, spool));
+    const lit = lampNow();
+    const base = lit > 0.3 ? ink('#d63238') : '#a62a3a';
+    const deep = lit > 0.3 ? ink('#961b24') : '#6e1928';
+    const hi = lit > 0.3 ? ink('#f57b76') : '#d95860';
+    c.save(); c.scale(sc, sc);
+    oval(c, 0, 0, 20); fill(c, base);
+    for (let i = 0; i < 4; i++) {
+      c.beginPath(); c.ellipse(0, 0, 19, 5.5 + i * 3.6, i * 0.9, 0, Math.PI);
+      c.lineWidth = 2; c.strokeStyle = i % 2 ? hi : deep; c.stroke();
+    }
+    c.beginPath(); c.ellipse(0, 0, 18, 8, -0.55, Math.PI * 0.9, Math.PI * 1.9);
+    c.lineWidth = 1.8; c.strokeStyle = hi; c.stroke();
+    c.lineCap = 'round';
+    c.beginPath(); c.moveTo(12, 14); c.bezierCurveTo(22, 22, 32, 14, 29, 24);
+    c.lineWidth = 2.6; c.strokeStyle = hi; c.stroke();
+    c.restore();
   },
   bone(c) {
     for (const [x, y] of [[-20, -11], [-20, -4], [20, -11], [20, -4]]) { oval(c, x, y, 6, 5); fill(c, ink('#f2e6cf')); }
@@ -213,8 +227,8 @@ function face(c, x, y, r, minutes = 0) {
   line(c, [[x, y], [x + Math.cos(h) * r * 0.6, y + Math.sin(h) * r * 0.6]], 2.6, ink('#2e2a3a'));
 }
 
-export function drawThing(c, item, { condition = 0, t = 0, on = false, minutes = 0, body = null, bow = false } = {}) {
-  DRAW[item](c, t, on, minutes, body);
+export function drawThing(c, item, { condition = 0, t = 0, on = false, minutes = 0, body = null, bow = false, spool = 1 } = {}) {
+  DRAW[item](c, t, on, minutes, body, spool);
   const k = ITEMS[item].shape;
   if (!k.v || (!condition && !bow)) return;
   const [ox, oy] = k.off, pts = k.v.map(([x, y]) => [x + ox, y + oy]), h = -k.top - oy, w = k.wide;

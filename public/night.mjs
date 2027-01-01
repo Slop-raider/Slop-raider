@@ -2,6 +2,7 @@
 // the paw did, tick by tick, so the server can live through the same night from a short tape.
 import { Space, box, ball, sincos, G } from './phys.mjs';
 import { W, FLOOR, SOLID, SPOTS, ITEMS, SLOTS, LOOSE, GUARD, TILT, topAt, readLayout } from './room.mjs';
+import { SPOOL, SLACK_SET, anchorPos, itemLocal, sameAnchor, ropePoints, ropeLength, updateWrap, solveString } from './yarn.mjs';
 
 export const TICKS = 60, ALARM = 120 * TICKS, TWITCH = 60, GRACE = 12, DECIDE = 168, DONE = 236;
 export const REACH = 190, CRASH = 45, STRIKES = 3, SLEEP = 3, HOME = 1556, EYES = { x: 992, y: 548 };
@@ -24,9 +25,13 @@ export class Night {
     this.incident = null;
     this.look = null;
     this.alarm = ALARM;
-    this.cat = { x: 880, y: topAt('shelf', 880), spot: 'shelf', face: 1, jump: null, next: null, rest: 999, feathers: 0, wet: 0, stick: 0, blink: 0 };
-    this.paw = { on: false, x: 0, y: 0, tx: 0, ty: 0, grab: null, pat: 0, body: null, held: 0, tug: 0 };
-    this.dog = { x: HOME, face: -1, state: 'lie', want: null, t: 0, feathers: false, chew: 0, yelp: 0 };
+    this.cat = { x: 880, y: topAt('shelf', 880), spot: 'shelf', face: 1, jump: null, next: null, rest: 999, feathers: 0, wet: 0, stick: 0, blink: 0, pickYarn: false, snagNext: null };
+    this.catVx = 0; this.catVy = 0;
+    this.paw = { on: false, x: 0, y: 0, tx: 0, ty: 0, grab: null, pat: 0, body: null, held: 0, tug: 0, yarn: false };
+    this.dog = { x: HOME, face: -1, state: 'lie', want: null, t: 0, feathers: false, chew: 0, yelp: 0, vx: 0, wander: 0 };
+    this.curtain = { x: 318, y: 472, vx: 0, vy: 0, blow: 0 };
+    this.string = null;
+    this.stringTrail = [];
     this.used = {};
     this.crimes = [];
     this.smashed = [];
@@ -63,6 +68,142 @@ export class Night {
   gustAt(t = this.tick) { const k = t - GUST_AT; return k < 0 ? -1 : k % GUST < GUST_LONG ? (k % GUST) / GUST_LONG : -1; }
   gustIn() { const k = this.tick - GUST_AT; return k < 0 ? -k : GUST - (k % GUST); }
   shoulder() { return [this.cat.x, this.cat.y - 48]; }
+  catMouth() {
+    const k = this.cat, spot = SPOTS[k.spot];
+    if (k.jump && k.jump.t > 0 && !k.jump.walk) return [k.x + k.face * 42, k.y - 44];
+    if (!k.jump && spot.innocent === 'loaf') return [k.x + k.face * 28, k.y - 48];
+    if (!k.jump && spot.innocent === 'curl') return [k.x - 24, k.y - 24];
+    if (!k.jump && spot.innocent === 'stare') return [k.x, k.y - 74];
+    return [k.x + k.face * 14, k.y - 72];
+  }
+  dogCollar() {
+    const d = this.dog;
+    if (d.state === 'lie') return [d.x + d.face * 44, FLOOR - 8 - (d.perk ? 12 : 0)];
+    if (d.state === 'sniff' || d.state === 'chew') return [d.x + d.face * 54, FLOOR - 16];
+    return [d.x + d.face * 50, FLOOR - 44];
+  }
+  yarnBall() { return this.items.find((b) => b.item === 'yarn' && !b.gone) || null; }
+  isYarnAt(x, y, pad = 26) {
+    const b = this.yarnBall();
+    return !!b && dist(x - b.x, y - b.y) < b.shape.r + pad;
+  }
+  snagTargetAt(x, y, { reach = REACH, ignore = null, allowFar = false } = {}) {
+    const [sx, sy] = this.shoulder();
+    let best = null, close = 30;
+    for (const b of this.items) {
+      if (b.gone || b.item === 'yarn') continue;
+      if (ignore?.kind === 'item' && ignore.b === b) continue;
+      const nx = clamp(x, b.x0, b.x1), ny = clamp(y, b.y0, b.y1), d = dist(x - nx, y - ny);
+      const r = dist(clamp(sx, b.x0, b.x1) - sx, clamp(sy, b.y0, b.y1) - sy);
+      if ((allowFar || r < reach) && d < close) {
+        const [lx, ly] = itemLocal(b);
+        best = { kind: 'item', b, lx, ly };
+        close = d;
+      }
+    }
+    if (best) return best;
+    if (ignore?.kind !== 'dog') {
+      const [cx, cy] = this.dogCollar();
+      const hitDog = Math.abs(x - (this.dog.x + this.dog.face * 18)) < 82 && y > FLOOR - 105 && y < FLOOR + 35;
+      if (hitDog && (allowFar || dist(cx - sx, cy - sy) < reach + 55)) return { kind: 'dog' };
+    }
+    if (ignore?.kind !== 'curtain') {
+      const hitCurtain = x > 296 && x < 430 && y > 180 && y < 580;
+      if (hitCurtain && (allowFar || dist(this.curtain.x - sx, this.curtain.y - sy) < reach + 45)) return { kind: 'curtain' };
+    }
+    return null;
+  }
+  takeYarn() {
+    this.string = { state: 'carry', pts: [], len: 0, nowLen: 0, slack: SPOOL, taut: false, tension: 0, pulled: false, wasTaut: false };
+    this.say('snag', { x: this.cat.x, y: this.cat.y - 60, what: 'yarn' });
+  }
+  snagFirst(target) {
+    const s = { state: 'paying', a: target, b: { kind: 'cat' }, pts: [], len: 0, nowLen: 0, slack: SLACK_SET, taut: false, tension: 0, pulled: false, wasTaut: false, nearTick: this.tick, prevA: null, prevB: null };
+    const pts = ropePoints(this, s), d = ropeLength(pts);
+    s.len = clamp(d + SLACK_SET, 32, SPOOL);
+    s.nowLen = d; s.slack = s.len - d;
+    s.prevA = pts[0]; s.prevB = pts[pts.length - 1];
+    this.string = s;
+    if (target.kind === 'item') { target.b.by = this.cat.spot; target.b.near = this.tick; }
+    if (target.kind === 'dog') this.dog.wander = 1;
+    this.say('snag', { x: pts[0][0], y: pts[0][1], what: target.kind });
+    this.trackString(true);
+  }
+  snagSecond(target) {
+    const s = this.string;
+    if (!s || s.state !== 'paying' || sameAnchor(s.a, target)) return false;
+    s.b = target;
+    s.state = 'linked';
+    updateWrap(this, s);
+    const pts = ropePoints(this, s), d = ropeLength(pts);
+    s.len = clamp(d + SLACK_SET, 32, SPOOL);
+    s.nowLen = d; s.slack = s.len - d;
+    s.nearTick = this.tick;
+    if (target.kind === 'item') { target.b.by = this.cat.spot; target.b.near = this.tick; }
+    if (target.kind === 'dog' || s.a.kind === 'dog') this.dog.wander = 1;
+    this.say('snag', { x: pts[pts.length - 1][0], y: pts[pts.length - 1][1], what: target.kind, linked: true });
+    this.trackString(true);
+    return true;
+  }
+  dropYarn() {
+    const s = this.string;
+    if (!s) return false;
+    if (s.state === 'carry') {
+      this.string = null;
+      this.say('drop_yarn', { x: this.cat.x, y: this.cat.y - 60 });
+      this.trackString(true);
+      return true;
+    }
+    if (s.state === 'paying') {
+      const [mx, my] = this.catMouth();
+      s.b = { kind: 'dropped', x: mx, y: Math.min(FLOOR - 4, this.cat.y - 4) };
+      s.state = 'dropped';
+      s.len = Math.max(s.len, (s.nowLen || 0) + 40);
+      s.taut = false; s.tension = 0;
+      this.say('drop_yarn', { x: mx, y: my });
+      this.trackString(true);
+      return true;
+    }
+    return false;
+  }
+  leapToTarget(target) {
+    if (target.kind === 'dog') {
+      const tx = clamp(this.dog.x + (this.cat.x < this.dog.x ? -90 : 90), SPOTS.floor.x0, SPOTS.floor.x1);
+      return this.go(tx, 'floor');
+    }
+    if (target.kind === 'curtain') return this.go(295, 'sill');
+    if (target.kind === 'item') return this.leap(target.b.x, target.b.y, target.b);
+  }
+  holdingYarn() { return this.string?.state === 'carry' || this.string?.state === 'paying'; }
+  redThreadToMouth() {
+    const s = this.string, i = this.incident;
+    if (!s || s.state !== 'paying' || s.b.kind !== 'cat' || !i) return false;
+    const pts = ropePoints(this, s), nowLen = ropeLength(pts), slack = s.len - nowLen;
+    if (slack > 28 && !s.taut) return false;
+    if (s.a.kind === 'wreck') return true;
+    if (s.a.kind === 'item' && (s.a.b.item === i.item || dist(s.a.b.x - i.x, s.a.b.y - i.y) < 120)) return true;
+    return false;
+  }
+  threadConnects(kind) {
+    const s = this.string, i = this.incident;
+    if (!s || (s.state !== 'linked' && s.state !== 'dropped') || !i) return false;
+    const other = s.a.kind === kind ? s.b : s.b.kind === kind ? s.a : null;
+    if (!other) return false;
+    if (other.kind === 'wreck') return true;
+    if (other.kind === 'item' && (other.b.item === i.item || dist(other.b.x - i.x, other.b.y - i.y) < 140)) return true;
+    return false;
+  }
+  trackString(force = false) {
+    const s = this.string;
+    if (!s || s.state === 'carry') {
+      const last = this.stringTrail[this.stringTrail.length - 1];
+      if (last && last[1]) this.stringTrail.push([this.tick, null, false]);
+      return;
+    }
+    if (!force && this.tick % 8 !== 0) return;
+    const pts = ropePoints(this, s).map(([x, y]) => [Math.round(x), Math.round(y)]);
+    this.stringTrail.push([this.tick, pts, !!s.taut]);
+  }
   // The thing nearest a fingertip, if the paw can get to it.
   under(x, y, pad = 24) {
     const [sx, sy] = this.shoulder();
@@ -93,21 +234,58 @@ export class Night {
     if (late) { if (kind === 'U') this.letGo(); return; }
     const { cat, paw } = this;
     if (kind === 'T') {
-      if (!cat.jump && Math.abs(x - cat.x) < 42 && y < cat.y + 12 && y > cat.y - 100 && !this.under(x, y, 1)) {
+      const onCat = Math.abs(x - cat.x) < 46 && y < cat.y + 14 && y > cat.y - 104;
+      if (onCat && this.holdingYarn()) {
+        this.dropYarn();
+        cat.blink = 32;
+        if (this.look && !this.look.blinked) this.look.blinked = true;
+        return;
+      }
+      if (!cat.jump && onCat && !this.under(x, y, 1)) {
         cat.blink = 40;
         this.say('blink');
         if (this.look && !this.look.blinked) this.look.blinked = true;
         return;
       }
+      if (!cat.jump && this.holdingYarn()) {
+        const yb = this.under(x, y, 24);
+        if (yb?.item === 'yarn') { this.touchy(); this.takeYarn(); return; }
+        const ignore = this.string.state === 'paying' ? this.string.a : null;
+        const target = this.snagTargetAt(x, y, { ignore });
+        if (target) {
+          this.touchy();
+          if (this.string.state === 'carry') this.snagFirst(target);
+          else this.snagSecond(target);
+          return;
+        }
+        const farTarget = this.snagTargetAt(x, y, { ignore, allowFar: true });
+        if (farTarget && (farTarget.kind === 'dog' || farTarget.kind === 'curtain')) {
+          cat.pickYarn = false; cat.snagNext = null;
+          this.leapToTarget(farTarget);
+          return;
+        }
+      }
       const b = !cat.jump && this.under(x, y);
-      if (b) return this.pat(b);
+      if (b) {
+        if (b.item === 'yarn') { this.touchy(); this.takeYarn(); return; }
+        return this.pat(b);
+      }
       let far = null;
       for (const o of this.items) if (!o.gone && x > o.x0 - 14 && x < o.x1 + 14 && y > o.y0 - 14 && y < o.y1 + 14) far = o;
+      cat.pickYarn = far?.item === 'yarn';
+      cat.snagNext = null;
       this.leap(x, y, far);
     } else if (kind === 'D') {
       if (cat.jump) return;
+      if (this.isYarnAt(x, y, 26)) {
+        const yb = this.yarnBall();
+        this.touchy();
+        Object.assign(paw, { on: true, tx: x, ty: y, x: yb.x, y: yb.y, held: 0, tug: 0, pat: 0, grab: null, yarn: true });
+        cat.face = x < cat.x ? -1 : 1;
+        return;
+      }
       this.touchy();
-      Object.assign(paw, { on: true, tx: x, ty: y, held: 0, tug: 0, pat: 0 });
+      Object.assign(paw, { on: true, tx: x, ty: y, held: 0, tug: 0, pat: 0, yarn: false });
       const [sx, sy] = this.shoulder(), b = this.under(x, y);
       cat.face = x < cat.x ? -1 : 1;
       if (b) {
@@ -125,7 +303,36 @@ export class Night {
       }
     } else if (kind === 'M') {
       if (paw.on) { paw.tx = x; paw.ty = y; this.touchy(); }
-    } else if (kind === 'U') this.letGo();
+    } else if (kind === 'U') {
+      if (paw.on && paw.yarn) {
+        const yb = this.yarnBall(), tx = paw.tx, ty = paw.ty;
+        const target = this.snagTargetAt(tx, ty, { allowFar: true });
+        this.letGo();
+        if (yb) {
+          const [sx, sy] = this.shoulder();
+          const nearBall = dist(sx - yb.x, sy - yb.y) < REACH + 60;
+          if (target) {
+            const [ax, ay] = anchorPos(this, target);
+            if (nearBall && dist(sx - ax, sy - ay) < REACH + 170) {
+              this.snagFirst(target);
+            } else if (nearBall) {
+              this.takeYarn();
+              cat.snagNext = target;
+              this.leapToTarget(target);
+            } else {
+              cat.pickYarn = true;
+              cat.snagNext = target;
+              this.leap(yb.x, yb.y, yb);
+            }
+          } else if (dist(tx - yb.x, ty - yb.y) > 22) {
+            if (nearBall) this.takeYarn();
+            else { cat.pickYarn = true; cat.snagNext = null; this.leap(yb.x, yb.y, yb); }
+          }
+        }
+        return;
+      }
+      this.letGo();
+    }
   }
   touchy() {
     this.cat.rest = 0;
@@ -135,7 +342,7 @@ export class Night {
   letGo() {
     const { paw } = this;
     if (paw.body) this.space.remove(paw.body);
-    Object.assign(paw, { on: false, grab: null, body: null });
+    Object.assign(paw, { on: false, grab: null, body: null, yarn: false });
   }
   pat(b) {
     this.touchy();
@@ -251,6 +458,10 @@ export class Night {
     // Shards settle on whatever is underneath.
     let rest = FLOOR;
     for (const [tag, cx, cy, w, h] of SOLID) if (h && tag !== 'wall' && Math.abs(x - cx) <= w / 2 && cy - h / 2 >= y - 26) rest = Math.min(rest, cy - h / 2);
+    if (this.string) {
+      if (this.string.a?.kind === 'item' && this.string.a.b === b) this.string.a = { kind: 'wreck', x, y: rest - 4, item: b.item, tick: this.tick };
+      if (this.string.b?.kind === 'item' && this.string.b.b === b) this.string.b = { kind: 'wreck', x, y: rest - 4, item: b.item, tick: this.tick };
+    }
     this.mess.push({ item: b.item, x, y: rest, t: this.tick });
     this.track(b, x, y);
     this.say('smash', { item: b.item, x, y, wet: k.wet });
@@ -293,7 +504,17 @@ export class Night {
       return;
     }
     const d = HOME - dog.x;
-    if (Math.abs(d) > 4) { dog.state = 'walk'; dog.face = d < 0 ? -1 : 1; dog.x += clamp(d, -2, 2); } else { dog.state = 'lie'; dog.face = -1; }
+    if (Math.abs(d) > 4) { dog.state = 'walk'; dog.face = d < 0 ? -1 : 1; dog.x += clamp(d, -2, 2); } else {
+      dog.state = 'lie'; dog.face = -1;
+      const tied = this.string && (this.string.state === 'linked' || this.string.state === 'paying') && (this.string.a.kind === 'dog' || this.string.b.kind === 'dog');
+      if (tied && !this.cat.jump) {
+        if (++dog.wander >= 220) {
+          dog.wander = 0;
+          const dest = dog.x > 900 ? 340 : HOME;
+          dog.want = { x: dest, at: dest, pull: 1, b: null, wait: 35, stroll: true };
+        }
+      } else if (!tied) dog.wander = 0;
+    }
   }
 
   // ---------- The verdict, from what sleepy eyes can see ----------
@@ -318,10 +539,12 @@ export class Night {
     if (this.human.torch) c -= 8;
     if (this.look?.blinked) c -= 8;
     if (dog.feathers) { d += 42; dogWhy.push('feathers in mouth'); }
+    if (this.threadConnects('dog')) { d += 52; dogWhy.push('tangled in red yarn'); }
     if (i.item && this.dog.yelp > 420) { d += 40; dogWhy.push('barked'); }
     let wind = -99;
     const since = this.tick - GUST_AT >= 0 ? (i.tick - GUST_AT) % GUST : 1e9;
     if (since < GUST_LONG + 70) wind = 22 + 50 * clamp(1 - dist(i.x - 260, i.y - 600) / 420, 0, 1);
+    if (this.threadConnects('curtain') && since < GUST_LONG + 180) wind = Math.max(wind, 82);
     if (i.proof) { c = -50; why.length = 0; }
     const sum = { cat: c, dog: d, wind, house: 31 - 9 * (this.used.house || 0) };
     let who = 'house';
@@ -333,7 +556,14 @@ export class Night {
   lookAround() {
     const l = this.look, { cat } = this;
     l.t++;
+    if (l.red === 'thread' && l.t === 98) l.t = DECIDE;
     if (l.t <= GRACE || (l.t < DECIDE && !l.red && l.t % 10 === 0)) {
+      if (l.t === GRACE && this.redThreadToMouth()) {
+        l.red = 'thread';
+        l.threadPts = ropePoints(this, this.string);
+        this.say('redthread');
+        return;
+      }
       if (l.t === GRACE && (this.paw.on || this.paw.pat > 4)) return this.caught('paw');
       if (l.t <= GRACE) l.seen = this.judge();
       else if (this.incident.proof || l.blinked) {
@@ -343,7 +573,10 @@ export class Night {
     }
     if (l.t === DECIDE) {
       const v = l.seen || this.judge();
-      if (l.red) { v.who = 'cat'; v.why = [l.red === 'paw' ? 'paw in the air' : 'moving']; }
+      if (l.red) {
+        v.who = 'cat';
+        v.why = [l.red === 'thread' ? 'red thread to mouth' : l.red === 'paw' ? 'paw in the air' : 'moving'];
+      }
       l.verdict = v;
       const i = this.incident;
       const at = Math.floor(i.tick / TICKS);
@@ -351,8 +584,10 @@ export class Night {
       const pose = SPOTS[cat.spot].innocent;
       if (pose) this.used[cat.spot] = (this.used[cat.spot] || 0) + 1;
       if (v.who === 'house') this.used.house = (this.used.house || 0) + 1;
-      if (v.who === 'cat') { this.strikes++; this.letGo(); }
-      else {
+      if (v.who === 'cat') {
+        this.strikes = l.red === 'thread' ? STRIKES : this.strikes + 1;
+        this.letGo();
+      } else {
         const big = i.proof || i.total >= 150;
         l.lost = Math.min(this.sleep, big ? 2 : 1);
         this.sleep -= l.lost;
@@ -395,6 +630,7 @@ export class Night {
     if (human.mumble) human.mumble--;
     if (cat.blink) cat.blink--;
 
+    const prevCatX = cat.x, prevCatY = cat.y, prevDogX = this.dog.x;
     if (cat.jump) {
       const j = cat.jump;
       cat.rest = 0;
@@ -410,7 +646,20 @@ export class Night {
             const g = this.plan.spray === cat.spot && this.items.find((b) => b.guard);
             if (g && !g.gone && g.home.on === cat.spot && Math.abs(g.y - g.home.y) < 12) { cat.wet = 1; this.say('spritz', { x: g.x, y: g.y - 30 }); this.noise(13, g.x, g.y, null, 'argued with the spray bottle'); }
           }
-          if (cat.next) { const [tx, spot] = cat.next; cat.next = null; this.go(tx, spot); }
+          if (this.look) { cat.pickYarn = false; cat.snagNext = null; }
+          if (cat.pickYarn) {
+            cat.pickYarn = false;
+            this.takeYarn();
+            if (cat.snagNext) {
+              const target = cat.snagNext;
+              const [ax, ay] = anchorPos(this, target), [sx, sy] = this.shoulder();
+              if (dist(sx - ax, sy - ay) < REACH + 170) { cat.snagNext = null; this.snagFirst(target); }
+              else this.leapToTarget(target);
+            }
+          } else if (cat.snagNext) {
+            const target = cat.snagNext; cat.snagNext = null;
+            if (target.kind !== 'item' || !target.b.gone) this.snagFirst(target);
+          } else if (cat.next) { const [tx, spot] = cat.next; cat.next = null; this.go(tx, spot); }
         }
       }
     } else if (!paw.on && !paw.pat) {
@@ -420,14 +669,59 @@ export class Night {
     if (paw.pat) paw.pat--;
     if (paw.on) this.movePaw();
     this.walkDog();
+    this.catVx = (cat.x - prevCatX) * TICKS; this.catVy = (cat.y - prevCatY) * TICKS;
+    this.dog.vx = (this.dog.x - prevDogX) * TICKS;
 
     const gust = this.gustAt();
     if (gust === 0) this.say('gust');
     const blow = gust >= 0 ? 4 * gust * (1 - gust) : 0;
+    const oldCx = this.curtain.x, oldCy = this.curtain.y;
+    const targetCx = 318 + blow * 115, targetCy = 472 - blow * 24;
+    this.curtain.x += (targetCx - this.curtain.x) * 0.22;
+    this.curtain.y += (targetCy - this.curtain.y) * 0.22;
+    this.curtain.vx = (this.curtain.x - oldCx) * TICKS;
+    this.curtain.vy = (this.curtain.y - oldCy) * TICKS;
+    this.curtain.blow = blow;
+
+    const s = this.string;
+    if (s && (s.state === 'paying' || s.state === 'linked')) {
+      if (updateWrap(this, s)) this.say('wrap', { x: s.pts[0]?.x || cat.x, y: s.pts[0]?.y || cat.y });
+      if (s.state === 'paying' && ((cat.jump && !cat.jump.yanked) || paw.grab)) {
+        const d = ropeLength(ropePoints(this, s));
+        if (d + 16 > s.len && s.len < SPOOL) s.len = Math.min(SPOOL, d + 16);
+      }
+    }
+
     if (blow > 0) for (const b of this.items) if (!b.gone && b.asleep && b.x > 262 && b.x < 352 && b.y > 360 && b.y < 500) this.space.wake(b);
+    let yankInfo = null;
+    const hasJoint = paw.grab || (s && (s.state === 'paying' || s.state === 'linked'));
     this.space.step((b, h) => {
       if (blow > 0 && b.item && b.x > 262 && b.x < 352 && b.y > 360 && b.y < 500 && b.vx < 150) { b.vx += 1250 * blow * h; b.w += 2.2 * blow * h; }
-    }, paw.grab ? (h) => this.drag(h) : null);
+    }, hasJoint ? (h) => {
+      if (paw.grab) this.drag(h);
+      if (s && (s.state === 'paying' || s.state === 'linked')) {
+        const r = solveString(this, s, h);
+        if (r && r.taut && (!yankInfo || r.tension > yankInfo.tension)) yankInfo = r;
+      }
+    } : null);
+
+    if (s && (s.state === 'paying' || s.state === 'linked')) {
+      if (s.taut && !s.wasTaut && s.tension > 260) this.say('taut', { x: cat.x, y: cat.y - 40 });
+      s.wasTaut = s.taut;
+      if (s.state === 'paying' && !cat.jump && yankInfo && yankInfo.tension > 650 && yankInfo.stretch > 4) {
+        const a = s.a;
+        const moving = (a.kind === 'item' && !a.b.gone && a.b.vy > 80) || (a.kind === 'wreck' && this.tick - a.tick <= 5 && yankInfo.stretch > 12) || (a.kind === 'dog' && Math.abs(this.dog.vx) > 30) || (a.kind === 'curtain' && blow > 0.25);
+        if (moving) {
+          const [ux] = yankInfo.uB;
+          const pullX = clamp(cat.x + (ux < 0 ? -1 : 1) * clamp(Math.abs(ux) * 160, 80, 180), 140, W - 140);
+          cat.rest = 0; cat.next = null; cat.pickYarn = false; cat.snagNext = null;
+          cat.jump = { x0: cat.x, y0: cat.y, x1: pullX, y1: SPOTS.floor.y, t: 0, long: 16, spot: 'floor', walk: false, up: 36, yanked: true };
+          this.catTrail.push([this.tick, cat.x, SPOTS[cat.spot].z], [this.tick + 16, pullX, SPOTS.floor.z]);
+          this.say('yank', { x: cat.x, y: cat.y - 40 });
+        }
+      }
+      this.trackString();
+    }
 
     for (const b of this.items) {
       if (b.gone || b.asleep) continue;
@@ -453,6 +747,15 @@ export class Night {
     const { cat, paw } = this, s = SPOTS[cat.spot];
     paw.held++;
     cat.rest = 0;
+    if (paw.yarn) {
+      cat.face = paw.tx < cat.x ? -1 : 1;
+      const [sx, sy] = this.shoulder();
+      let tx = paw.tx - sx, ty = paw.ty - sy;
+      const far = dist(tx, ty);
+      if (far > REACH) { tx *= REACH / far; ty *= REACH / far; }
+      paw.x += (sx + tx - paw.x) * 0.4; paw.y += (sy + ty - paw.y) * 0.4;
+      return;
+    }
     if (!cat.jump && Math.abs(paw.tx - cat.x) > 120 && s.x1 > s.x0) {
       const step = clamp(paw.tx - cat.x, -2.2, 2.2), nx = clamp(cat.x + step, s.x0, s.x1);
       cat.x = nx;

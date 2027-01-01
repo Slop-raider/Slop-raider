@@ -162,3 +162,97 @@ test('tape on a favourite spot slows the getaway and the spray bottle stands gua
   assert.equal(wet.heard('spritz').length, 1);
   assert.equal(wet.cat.wet, 1);
 });
+
+test('red yarn: drag from ball to tie heavy book to curtain, draught shifts the book', () => {
+  // Hop to sill, drag from red yarn ball (78,470) to heavy book (144,480), tap curtain (330,470), hide in basket.
+  const n = live([
+    [1, 'T', 140, 440],
+    ...drag(60, 78, 470, 144, 480, 20),
+    [100, 'T', 330, 470],
+    [130, 'T', 225, 770],
+  ], 16);
+  assert.equal(n.string.state, 'linked');
+  assert.equal(n.string.a.b.item, 'flatbook');
+  assert.equal(n.string.b.kind, 'curtain');
+  const book = thing(n, 'flatbook');
+  assert.ok(book.x > book.home.x + 25, 'draught shifted the heavy book: ' + book.x);
+});
+
+test('red yarn: glass around furniture corner to Biscuit’s collar, rug alibi, Biscuit blamed', () => {
+  // Grab yarn from sill, hop to shelf, snag glass, hop down past head bedpost/dresser to Biscuit, snag collar, loaf on rug.
+  const n = live([
+    [1, 'T', 78, 470],
+    [70, 'T', 920, 260],
+    [140, 'T', 1003, 290],
+    [160, 'T', 1010, 840],
+    [220, 'T', 1480, 840],
+    [300, 'T', 1556, 790],
+    [320, 'T', 780, 870],
+  ], 24);
+  assert.equal(n.string.state, 'linked');
+  assert.equal(n.string.b.kind, 'dog');
+  assert.ok(n.heard('wrap').length >= 1, 'yarn caught around furniture corners');
+  assert.ok(n.heard('smash').some((e) => e.item === 'glass'), 'Biscuit yanked the glass off the shelf');
+  assert.equal(n.looks[0].who, 'dog', 'human blamed Biscuit');
+  assert.ok(n.alibis >= 1, 'cat was already loafing on the rug');
+});
+
+test('red yarn: link two shelves so the first crash yanks a second thing across the room', () => {
+  // Grab yarn, snag glass on shelf, hop to high shelf, snag teapot, hop back to shelf, push glass off, hide on rug.
+  const n = live([
+    [1, 'T', 78, 470],
+    [70, 'T', 920, 260],
+    [140, 'T', 1003, 290],
+    [160, 'T', 1350, 200],
+    [220, 'T', 1292, 220],
+    [240, 'T', 920, 260],
+    ...drag(300, 1003, 290, 1060, 290, 40),
+    [345, 'T', 780, 870],
+  ], 12);
+  const smashed = n.heard('smash').map((e) => e.item);
+  assert.ok(smashed.includes('glass'), 'glass smashed: ' + smashed);
+  assert.ok(smashed.includes('teapot'), 'teapot yanked off high shelf too: ' + smashed);
+});
+
+test('red yarn: falling lamp yanks greedy cat out of its innocent spot', () => {
+  // Start the marble rolling, grab yarn, snag the bedside lamp, then loaf on the rug without letting go!
+  const n = live([
+    [1, 'T', 600, 210],
+    [55, 'T', 670, 308],
+    [65, 'T', 78, 470],
+    [125, 'T', 1150, 580],
+    [200, 'T', 1114, 600],
+    [210, 'T', 780, 870],
+  ], 10);
+  assert.ok(n.heard('yank').length >= 1, 'falling lamp yanked the cat off the rug');
+  assert.equal(n.cat.spot, 'floor');
+});
+
+test('red yarn: taut red thread to mouth means instant hallway, tap yourself to let go escapes', () => {
+  // Grab yarn, snag glass, hop all the way to the corner (beyond SPOOL) to yank glass off shelf with teeth!
+  const pullActs = [
+    [1, 'T', 78, 470],
+    [70, 'T', 920, 260],
+    [140, 'T', 1003, 290],
+    [155, 'T', 72, 846],
+  ];
+  // Without letting go: taut red thread straight from smashed glass to cat's mouth -> hallway!
+  const caught = live(pullActs, 10);
+  assert.ok(caught.heard('smash').some((e) => e.item === 'glass'), 'glass yanked off shelf');
+  assert.ok(caught.heard('redthread').length === 1, 'human spotted the taut red thread');
+  assert.equal(caught.over, 'hallway');
+  assert.equal(caught.strikes, 3);
+
+  // Now tap yourself during the twitch warning to drop the yarn!
+  const twitchAt = caught.heard('twitch')[0].at;
+  const escaped = live([...pullActs, [twitchAt + 10, 'T', 72, 810]], 10);
+  assert.ok(escaped.heard('drop_yarn').length === 1, 'cat dropped the yarn');
+  assert.equal(escaped.heard('redthread').length, 0, 'no red thread in mouth');
+  assert.equal(escaped.strikes, 0, 'escaped blame');
+  assert.equal(escaped.sleep, 2);
+
+  // And verify tape replay determinism with red yarn!
+  const packed = packTape(pullActs);
+  const replayed = replay(plain, readTape(packed));
+  assert.deepEqual(replayed.result(), caught.result());
+});

@@ -163,6 +163,16 @@ export class Ending {
       if (done) { for (let k = 0; k < 9; k++) { const a = k * 0.7, q = 9 + (k * 13) % 17; shape(c, [[lx + Math.cos(a) * q, lz + Math.sin(a) * q], [lx + Math.cos(a + 0.5) * (q + 9), lz + Math.sin(a + 0.5) * (q + 7)], [lx + Math.cos(a + 0.9) * q, lz + Math.sin(a + 0.9) * q]]); fill(c, ink(bitOf(b.item))); } } else { oval(c, lx + 3, lz + 4 + high * 8, 13, 13); fill(c, 'rgba(0,0,0,.3)'); oval(c, lx, lz, (b.item === 'marble' ? 9 : 15) * (1 + high * 0.25)); fill(c, ink(b.item === 'marble' ? '#a9dbe6' : bitOf(b.item))); c.lineWidth = 2; c.strokeStyle = col; c.stroke(); }
     }
     const along = (trail) => { let a = trail[0], b = a; for (const p of trail) { if (p[0] <= now) { a = p; b = p; } else { b = p; break; } } const k = b[0] > a[0] ? (now - a[0]) / (b[0] - a[0]) : 0; return [a, b, clamp(k, 0, 1)]; };
+    // The red yarn, from above.
+    if (n.stringTrail?.length) {
+      let cur = null;
+      for (const e of n.stringTrail) { if (e[0] <= now) cur = e; else break; }
+      if (cur && cur[1]?.length >= 2) {
+        const toZ = (y) => (y < 360 ? 34 : y < 530 ? 75 : y < 680 ? 150 : 310);
+        const mapped = cur[1].map(([x, y]) => [x, toZ(y)]);
+        line(c, mapped, cur[2] ? 5 : 3.5, cur[2] ? '#ff524e' : '#d94048');
+      }
+    }
     // The dog, from above, still a good dog.
     { const [a, b, k] = along(n.dogTrail.map((p) => [p[0], p[1], 0])), x = b === a ? a[1] : b[0] - a[0] > 20 ? a[1] : a[1] + (b[1] - a[1]) * k, face = b[1] > a[1] ? 1 : -1; c.save(); c.translate(x, 300); c.scale(face, 1); oval(c, 0, 0, 52, 24); fill(c, ink('#cf9450')); oval(c, 50, 0, 23, 19); fill(c, ink('#cf9450')); oval(c, 72, 0, 7); fill(c, ink('#2b2530')); for (const q of [-1, 1]) { oval(c, 42, q * 18, 13, 7, q * 0.4); fill(c, ink('#93602f')); } line(c, [[-50, 0], [-80, Math.sin(t * 20) * 14]], 9, ink('#cf9450')); c.restore(); }
     // The cat, with paw prints.

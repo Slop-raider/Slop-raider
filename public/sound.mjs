@@ -100,6 +100,12 @@ export class Sound {
       case 'feathers': case 'dogfeathers': this.hiss({ f: 2600, to: 800, long: 0.3, vol: 0.1 }); break;
       case 'gust': this.wind.g.setTargetAtTime(0.13, this.ctx.currentTime, 0.3); this.wind.g.setTargetAtTime(0, this.ctx.currentTime + 1, 0.4); break;
       case 'sticky': this.hiss({ f: 1500, to: 3600, long: 0.2, vol: 0.14, q: 4 }); break;
+      case 'snag': this.tone(360, { to: 520, long: 0.08, vol: 0.11, type: 'triangle' }); this.hiss({ f: 1800, long: 0.06, vol: 0.05 }); break;
+      case 'wrap': this.tone(240, { to: 180, long: 0.05, vol: 0.07, type: 'triangle' }); break;
+      case 'taut': this.tone(220, { to: 310, long: 0.16, vol: 0.14, type: 'triangle' }); break;
+      case 'yank': this.voice(520, 780, { long: 0.22, vol: 0.18, mouth: [900, 1800, 1100] }); this.hiss({ f: 900, to: 300, long: 0.2, vol: 0.14 }); break;
+      case 'drop_yarn': this.hiss({ f: 1200, to: 500, long: 0.08, vol: 0.07 }); break;
+      case 'redthread': this.tone(310, { to: 220, long: 0.35, vol: 0.16, type: 'sawtooth' }); break;
     }
   }
   cue(name) {

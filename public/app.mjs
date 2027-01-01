@@ -61,8 +61,11 @@ function news(e) {
     learnt.calm = (learnt.calm || 0) + (e.who === 'cat' ? 0 : 1);
     say(e.who === 'cat' ? learnt.why : 'They blame ' + BLAMED[e.who] + '. ' + night.sleep + ' of ' + SLEEP + ' Zs left.');
     if (e.lost) link.send({ t: 'progress', woken: SLEEP - night.sleep });
-  } else if (e.t === 'twitch') say('The blanket twitches. Somewhere innocent, quick.');
+  } else if (e.t === 'twitch') say(night.string?.state === 'paying' ? 'The blanket twitches. Tap yourself to drop the yarn!' : 'The blanket twitches. Somewhere innocent, quick.');
   else if (e.t === 'bark' || e.t === 'dogfeathers') learnt.dog = true;
+  else if (e.t === 'snag') learnt.yarn = true;
+  else if (e.t === 'yank') say('Yanked right out of your spot!');
+  else if (e.t === 'redthread') say('They see the taut red thread leading right to your mouth!');
   else if (e.t === 'over') finish(e.how);
 }
 function finish(how) {
@@ -78,7 +81,7 @@ function finish(how) {
   el('card-title').textContent = { breakfast: 'Breakfast at ' + at, hallway: 'Shut in the hallway', alarm: 'The alarm got there first' }[how];
   el('card-text').textContent = {
     breakfast: r.alibis ? 'With a perfect alibi: you were lying down when it crashed.' : 'And nobody suspects a thing.',
-    hallway: 'Three times caught. Tap to sing about it.',
+    hallway: night.look?.red === 'thread' ? 'Caught with a taut red thread from the wreckage straight to your mouth. Tap to sing about it.' : 'Three times caught. Tap to sing about it.',
     alarm: 'They woke up on their own. It doesn’t count.',
   }[how] + (framed ? ' Sorry, Biscuit.' : '');
   const list = el('card-list'); list.replaceChildren(...night.crimes.slice(0, 6).map((k) => crimeLine('You', k)));
@@ -104,15 +107,22 @@ function fridge() {
 function advise() {
   const n = night, l = n.look, innocent = SPOTS[n.cat.spot].innocent && !n.cat.jump, green = nights < 3;
   view.hintHot = false;
-  if (!n.started) return green ? (n.items.some((b) => b.slot === 'edge') ? 'Tap the glass. Or drag your paw.' : 'Tap the marble, or jump to something breakable.') : '';
-  if (n.human.state === 'twitch') { view.hintHot = true; return n.cat.jump ? '' : innocent ? 'Stay there. You’ve been asleep for hours.' : 'Quick! Tap a glowing spot!'; }
-  if (l && l.t < DECIDE) { view.hintHot = true; return 'Don’t move.'; }
+  if (!n.started) return green ? (n.items.some((b) => b.slot === 'edge') ? 'Tap the glass. Or drag from the red yarn on the sill.' : 'Tap the marble, or grab the red yarn on the sill.') : '';
+  if (n.human.state === 'twitch') {
+    view.hintHot = true;
+    if (n.string?.state === 'paying') return innocent ? 'Tap yourself to drop the red yarn!' : 'Tap yourself to drop the yarn, then hide!';
+    return n.cat.jump ? '' : innocent ? 'Stay there. You’ve been asleep for hours.' : 'Quick! Tap a glowing spot!';
+  }
+  if (l && l.t < DECIDE) { view.hintHot = true; return l.red === 'thread' ? 'Oh no… they see the red thread!' : 'Don’t move.'; }
   if (learnt.why && (l || n.human.state === 'settle' || n.human.t < 200)) return learnt.why;
+  if (n.string?.state === 'carry' && !n.cat.jump) return 'Tap a thing, the curtain, or Biscuit to snag the red yarn.';
+  if (n.string?.state === 'paying' && !n.cat.jump && !n.paw.on) return 'Hop around corners, tap a second thing to tie it, or tap yourself to let go.';
   if (!green || l || n.cat.jump || n.paw.on) return '';
   if (n.tick < 200) return n.items.some((b) => b.slot === 'edge' && !b.gone) ? 'A bit closer to the edge…' : '';
   if (!learnt.calm) return n.tick > 1500 ? 'Nothing broken yet. Tap furniture to jump there.' : '';
   const marble = n.items.find((b) => b.item === 'marble' && !b.gone);
   if (learnt.calm === 1 && marble && marble.x < 690 && marble.y < 330) return 'The shelf is crooked. Pat the marble, then go and lie down.';
+  if (!learnt.yarn) return 'Try the red ball of yarn on the windowsill — tie things together or snare Biscuit.';
   if (!learnt.dog) return 'Biscuit trots over to whatever hits the floor. Use that.';
   return n.gustIn() < 360 ? 'A draught is coming. What’s near the curtain?' : '';
 }
@@ -128,7 +138,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (ending) { if (ending.how === 'hallway' && ending.part !== 'rewind') { const p = 1 - e.clientY / window.innerHeight; ending.sing(p); if (sound.on) sound.meow(p); } return; }
   const [x, y] = at(e);
   try { canvas.setPointerCapture(e.pointerId); } catch {}
-  press = { id: e.pointerId, px: e.clientX, py: e.clientY, x, y, t: performance.now(), mode: '', to: null, on: !!night.under(x, y) };
+  press = { id: e.pointerId, px: e.clientX, py: e.clientY, x, y, t: performance.now(), mode: '', to: null, on: !!night.under(x, y), yarn: night.isYarnAt(x, y, 26) };
 });
 canvas.addEventListener('pointermove', (e) => {
   if (ending || !view.cam) return;
@@ -137,7 +147,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (e.pointerId !== press.id) return;
   const far = Math.hypot(e.clientX - press.px, e.clientY - press.py);
   if (!press.mode && far > 8) {
-    if (!night.cat.jump && (press.on || reachable(press.x, press.y))) grab();
+    if (!night.cat.jump && (press.on || press.yarn || reachable(press.x, press.y))) grab();
     else press.mode = 'peek';
   }
   if (press.mode === 'paw') press.to = [x, y];
@@ -167,12 +177,20 @@ window.addEventListener('keydown', (e) => {
   if (k === 'm') return el('btn-sound').click();
   if (k === 'f') return fridge();
   if (ending || (e.target && e.target.tagName === 'BUTTON' && (k === ' ' || k === 'enter'))) return;
-  if (!['arrowleft', 'arrowright', 'arrowdown', ' '].includes(k)) return;
+  if (!['arrowleft', 'arrowright', 'arrowdown', ' ', 'x'].includes(k)) return;
   e.preventDefault?.(); sound.wake();
   const { cat } = night, centre = (s) => [(SPOTS[s].box[0] + SPOTS[s].box[2]) / 2, s === 'foot' ? 700 : s === 'dresser' ? 440 : (SPOTS[s].box[1] + SPOTS[s].box[3]) / 2];
-  if (k === ' ') {
+  if (k === 'x') {
+    act('T', cat.x, cat.y - 40);
+  } else if (k === ' ') {
+    if (night.holdingYarn()) {
+      const [sx, sy] = night.shoulder();
+      const [cx, cy] = night.dogCollar();
+      if (Math.hypot(cx - sx, cy - sy) < REACH + 45 && !(night.string.state === 'paying' && night.string.a.kind === 'dog')) return act('T', cx, cy);
+      if (Math.hypot(night.curtain.x - sx, night.curtain.y - sy) < REACH + 40 && !(night.string.state === 'paying' && night.string.a.kind === 'curtain')) return act('T', night.curtain.x, night.curtain.y);
+    }
     let best = null, low = 1e9;
-    for (const b of night.items) if (!b.gone) { const d = Math.abs(b.x - cat.x) + Math.abs(b.y - cat.y + 30); if (d < low && night.under(b.x, b.y)) { low = d; best = b; } }
+    for (const b of night.items) if (!b.gone && (!night.holdingYarn() || b.item !== 'yarn')) { const d = Math.abs(b.x - cat.x) + Math.abs(b.y - cat.y + 30); if (d < low && night.under(b.x, b.y)) { low = d; best = b; } }
     if (best) act('T', best.x, best.y);
   } else if (k === 'arrowdown') {
     const s = Object.entries(SPOTS).filter(([n, v]) => v.innocent && n !== cat.spot).sort((a, b) => Math.abs(a[1].x0 - cat.x) - Math.abs(b[1].x0 - cat.x))[0][0];
@@ -224,7 +242,7 @@ function frame(now) {
       return;
     }
     if (el('overlay').hidden) {
-      if (press && !press.mode && press.on && !night.cat.jump && performance.now() - press.t > 170) grab();
+      if (press && !press.mode && press.on && !press.yarn && !night.cat.jump && performance.now() - press.t > 170) grab();
       spare = Math.min(spare + dt * 60, 6);
       while (spare >= 1 && !night.over) {
         spare--;

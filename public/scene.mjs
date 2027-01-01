@@ -1,6 +1,7 @@
 // The bedroom at night: walls, human, dog, and the cat with its two glowing eyes.
 import { W, FLOOR, H, SPOTS, TILT, topAt } from './room.mjs';
 import { DECIDE, GRACE, TWITCH, EYES, DONE, HOME } from './night.mjs';
+import { SPOOL, anchorPos, ropePoints, ropeLength } from './yarn.mjs';
 import { ink, setLamp, lampNow, round, oval, blob, shape, line, drawThing, drawMess } from './things.mjs';
 
 const TAU = Math.PI * 2;
@@ -148,10 +149,12 @@ function paintFloorThings(c) {
 }
 
 // ---------- Curtains ----------
-function curtains(c, t, gust) {
-  const swell = gust >= 0 ? 4 * gust * (1 - gust) : gust < -1 ? 0 : 0, sway = Math.sin(t * 0.7) * 3;
+function curtains(c, t, gust, curtainX = 318) {
+  const swell = gust >= 0 ? 4 * gust * (1 - gust) : 0, sway = Math.sin(t * 0.7) * 3;
+  const pull = Math.max(-28, Math.min(110, curtainX - 318));
   for (const [x, w, way] of [[-34, 92, 0.25], [318, 84, 1]]) {
-    const push = swell * 74 * way, tip = swell * 26 * way;
+    const push = way === 1 ? Math.max(swell * 74, pull * 0.78) : swell * 74 * way;
+    const tip = (way === 1 ? Math.max(swell * 26, pull * 0.22) : swell * 26 * way);
     c.beginPath(); c.moveTo(x, 160);
     c.lineTo(x + w, 160);
     c.bezierCurveTo(x + w + 6, 290, x + w + sway + push * 1.5, 390, x + w + sway + push, 560 - tip);
@@ -246,6 +249,10 @@ export function dog(c, d, t, { look = 0, guilty = false } = {}) {
     const low = d.state === 'sniff' || d.state === 'chew';
     hx = guilty ? 66 : low ? 74 : 72; hy = guilty ? -66 : low ? -24 + Math.sin(t * 9) * 3 : -92; tilt = guilty ? 0.28 : low ? 0.4 : 0;
   }
+  // Biscuit's collar and brass tag.
+  const cx = lie ? 40 : 48, cy = lie ? -26 - (d.perk ? 10 : 0) : (d.state === 'sniff' || d.state === 'chew' ? -34 : -62);
+  line(c, [[cx - 9, cy - 12], [cx + 9, cy + 10]], 9, ink('#2e5c7c'));
+  oval(c, cx + 10, cy + 13, 5, 5.5); fill(c, ink('#f4c752'));
   c.save(); c.translate(hx, hy); c.rotate(tilt);
   oval(c, 0, 0, 27, 24); fill(c, coat); blob(c, [[2, -6], [36, -2], [42, 10], [30, 20], [2, 20]]); fill(c, cream); oval(c, 38, 2, 7, 5.4); fill(c, black);
   const ear = guilty ? 0.95 : lie ? 0.15 : 0.1 + Math.sin(t * 8) * (walk ? 0.2 : 0.03);
@@ -355,6 +362,144 @@ export function arm(c, x, y, face, px, py, press) {
   oval(c, 0, 0, 4.6, 5); fill(c, ink('#e58a9a')); c.restore();
 }
 
+// ---------- The red yarn ----------
+function yarnColors(glow = false) {
+  const lit = lampNow();
+  if (glow) return { main: '#ff3d3d', hi: '#ffb4a2', shadow: 'rgba(120,10,16,.55)' };
+  return lit > 0.35
+    ? { main: '#df2f36', hi: '#ff8a80', shadow: 'rgba(40,8,14,.32)' }
+    : { main: '#c83444', hi: '#f2787e', shadow: 'rgba(10,6,22,.42)' };
+}
+
+function drawYarnSegment(c, ax, ay, bx, by, slack, t, tense, col, glow = false, showCurl = 0) {
+  const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy);
+  if (d < 1) return;
+  const ux = dx / d, uy = dy / d, nx = -uy, ny = ux;
+  c.beginPath();
+  if (slack <= 1.2 && showCurl <= 0.5) {
+    // Taut! Straight line with a tiny strained tremor when pulling hard.
+    const vib = tense ? Math.sin(t * 95) * Math.min(1.2, tense / 1400) : 0;
+    c.moveTo(ax, ay);
+    if (vib) c.quadraticCurveTo((ax + bx) * 0.5 + nx * vib, (ay + by) * 0.5 + ny * vib, bx, by);
+    else c.lineTo(bx, by);
+  } else {
+    // Slack with visible droop and curly loop(s) that straighten as slack runs out!
+    const droop = Math.min(d * 0.36, Math.sqrt(Math.max(0, slack) * d) * 0.24);
+    const curlR = clamp(showCurl, 0, 14);
+    const curls = slack > 28 && d > 180 ? 2 : curlR > 0.6 ? 1 : 0;
+    const steps = Math.max(24, Math.min(56, Math.ceil(d / 9)));
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      let px = ax + dx * u;
+      let py = ay + dy * u + droop * 4 * u * (1 - u);
+      // Draw crisp little yarn loop curl(s) that visibly unwind & straighten as slack nears zero.
+      for (let k = 0; k < curls; k++) {
+        const center = curls === 1 ? 0.5 : (k === 0 ? 0.35 : 0.65);
+        const span = Math.min(0.18, 28 / Math.max(80, d));
+        const local = (u - center) / span;
+        if (local > -1 && local < 1) {
+          const env = 0.5 * (1 + Math.cos(local * Math.PI));
+          const ang = local * Math.PI * 1.35;
+          px += (-ux * Math.sin(ang) * 1.15 + nx * (1 - Math.cos(ang)) * 0.8) * curlR * env;
+          py += (-uy * Math.sin(ang) * 1.15 + ny * (1 - Math.cos(ang)) * 0.8) * curlR * env;
+        }
+      }
+      if (py > FLOOR + 12) py = FLOOR + 12;
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+  }
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  if (glow) {
+    c.lineWidth = 11 + Math.sin(t * 14) * 2.5;
+    c.strokeStyle = 'rgba(255,70,64,.42)';
+    c.stroke();
+  }
+  c.lineWidth = 5.4; c.strokeStyle = col.shadow; c.stroke();
+  c.lineWidth = 3.2; c.strokeStyle = col.main; c.stroke();
+  c.lineWidth = 1.1; c.strokeStyle = col.hi; c.stroke();
+}
+
+function drawKnot(c, x, y, col, kind = 'item') {
+  if (kind === 'dropped') {
+    c.beginPath();
+    c.arc(x, y, 6, 0, TAU * 1.3);
+    c.lineWidth = 3; c.strokeStyle = col.main; c.stroke();
+    return;
+  }
+  oval(c, x, y, kind === 'cat' ? 4.5 : 6.5, kind === 'cat' ? 3.5 : 5);
+  c.lineWidth = 2.8; c.strokeStyle = col.main; c.stroke();
+  if (kind === 'cat') {
+    // Little loose tuft sticking out the side of the mouth.
+    line(c, [[x, y], [x + 8, y + 6], [x + 13, y + 3]], 2.6, col.main);
+  }
+}
+
+function drawYarn(c, n, v) {
+  const t = v.t, s = n.string, paw = n.paw;
+  const col = yarnColors(n.look?.red === 'thread');
+
+  // 1. Live drag preview from the red ball of yarn.
+  if (paw.on && paw.yarn) {
+    const yb = n.yarnBall();
+    if (yb) {
+      drawYarnSegment(c, yb.x, yb.y, paw.tx, paw.ty, 10, t, 0, col);
+      const target = n.snagTargetAt(paw.tx, paw.ty, { allowFar: true });
+      if (target) {
+        const [tx, ty] = anchorPos(n, target);
+        oval(c, tx, ty, 24 + Math.sin(t * 10) * 3);
+        c.lineWidth = 3.4; c.strokeStyle = 'rgba(255,112,102,.92)'; c.stroke();
+      }
+    }
+  }
+
+  // 2. Carrying loose red yarn in the cat's teeth before snagging Thing 1.
+  if (s && s.state === 'carry') {
+    const [mx, my] = n.catMouth();
+    const sway = Math.sin(t * 5) * 6;
+    c.beginPath();
+    c.moveTo(mx, my);
+    c.bezierCurveTo(mx + n.cat.face * 16, my + 12, mx + n.cat.face * 26 + sway, my + 26, mx + n.cat.face * 12 + sway, my + 34);
+    c.quadraticCurveTo(mx + n.cat.face * 2 + sway, my + 39, mx + n.cat.face * 14 + sway, my + 28);
+    c.lineCap = 'round';
+    c.lineWidth = 3.4; c.strokeStyle = col.main; c.stroke();
+    c.lineWidth = 1.1; c.strokeStyle = col.hi; c.stroke();
+    drawKnot(c, mx, my, col, 'cat');
+    return;
+  }
+
+  // 3. Active string (paying, linked, or dropped).
+  if (!s || (s.state !== 'paying' && s.state !== 'linked' && s.state !== 'dropped')) return;
+  const pts = ropePoints(n, s);
+  const nowLen = ropeLength(pts);
+  const totalSlack = s.state === 'dropped' ? Math.max(44, s.len - nowLen) : Math.max(0, s.len - nowLen);
+
+  const glowing = n.look?.red === 'thread';
+  let longest = 0, longestLen = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    if (l > longestLen) { longestLen = l; longest = i; }
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+    const segLen = Math.hypot(bx - ax, by - ay);
+    const segSlack = nowLen > 1 ? totalSlack * (segLen / nowLen) : totalSlack;
+    const showCurl = totalSlack > 1.2 ? (i === longest ? clamp(totalSlack * 0.55, 0, 14) : clamp(segSlack * 0.4, 0, 10)) : 0;
+    drawYarnSegment(c, ax, ay, bx, by, segSlack, t, s.taut ? s.tension : 0, col, glowing, showCurl);
+  }
+
+  // Corner wrap dots where the yarn catches around furniture corners/bedposts.
+  for (let i = 1; i < pts.length - 1; i++) {
+    oval(c, pts[i][0], pts[i][1], 4.2);
+    fill(c, col.main);
+    oval(c, pts[i][0], pts[i][1], 1.8);
+    fill(c, col.hi);
+  }
+
+  drawKnot(c, pts[0][0], pts[0][1], col, s.a.kind);
+  drawKnot(c, pts[pts.length - 1][0], pts[pts.length - 1][1], col, s.b.kind);
+}
+
 // ---------- One frame ----------
 // n: the night. v: what the view adds (lamp light, eased poses, sparks). layers: [moon, lamp] pictures.
 export function drawNight(c, n, v, layers) {
@@ -370,8 +515,8 @@ export function drawNight(c, n, v, layers) {
     c.globalAlpha = light; put(layers[1]); c.fillStyle = 'rgba(226,240,255,.14)'; c.fillRect(-400, -400, W + 800, H + 800); c.restore();
   }
   setLamp(torch ? light * 0.55 : light);
-  const k = n.cat, spot = SPOTS[k.spot];
-  curtains(c, t, v.gust);
+  const k = n.cat, spot = SPOTS[k.spot], holding = n.holdingYarn();
+  curtains(c, t, v.gust, n.curtain?.x ?? 318);
   for (const m of n.mess) if (m.y < FLOOR - 30) drawMess(c, m.item, m.x, m.y, false);
   human(c, n, v);
   // Lamplight on the shade.
@@ -382,21 +527,40 @@ export function drawNight(c, n, v, layers) {
   if (perched) theCat(c, n, v);
   if (lit) { const b = n.items.find((o) => o.slot === 'lamp' && !o.gone); const [lx, ly] = b ? [b.x, b.y - 12] : [1100, 520]; const g = c.createRadialGradient(lx, ly, 6, lx, ly, 190); g.addColorStop(0, `rgba(255,226,150,${0.75 * light})`); g.addColorStop(1, 'rgba(255,200,110,0)'); c.fillStyle = g; c.fillRect(lx - 190, ly - 190, 380, 380); }
   const minutes = n.tick / 60;
+  const spool = n.string && (n.string.state === 'paying' || n.string.state === 'linked' || n.string.state === 'dropped') ? clamp(1 - (n.string.len || 0) / SPOOL, 0, 1) : 1;
   for (const b of n.items) {
     if (b.gone) continue;
     c.save(); c.translate(b.x, b.y); c.rotate(b.a); c.translate(-b.shape.off[0], -b.shape.off[1]);
-    if (v.near?.has(b)) { const s = b.shape; c.lineJoin = 'round'; if (s.v) shape(c, s.v.map(([x, y]) => [(x + s.off[0]) * 1.06, y + s.off[1]])); else oval(c, 0, 0, s.r); c.lineWidth = 7 + Math.sin(t * 4) * 1.5; c.strokeStyle = 'rgba(190,224,255,.42)'; c.stroke(); }
-    drawThing(c, b.item, { condition: b.condition, t, on: lit && b.slot === 'lamp', minutes: minutes % 60, body: b, bow: v.fresh?.[b.slot] });
+    if (v.near?.has(b)) {
+      const s = b.shape; c.lineJoin = 'round';
+      if (s.v) shape(c, s.v.map(([x, y]) => [(x + s.off[0]) * 1.06, y + s.off[1]])); else oval(c, 0, 0, s.r);
+      c.lineWidth = 7 + Math.sin(t * 4) * 1.5;
+      c.strokeStyle = holding && b.item !== 'yarn' ? 'rgba(255,118,108,.55)' : b.item === 'yarn' ? 'rgba(255,110,104,.55)' : 'rgba(190,224,255,.42)';
+      c.stroke();
+    }
+    drawThing(c, b.item, { condition: b.condition, t, on: lit && b.slot === 'lamp', minutes: minutes % 60, body: b, bow: v.fresh?.[b.slot], spool });
     c.restore();
   }
   for (const m of n.mess) if (m.y >= FLOOR - 30) drawMess(c, m.item, m.x, FLOOR + 8, true);
   const guilty = n.dog.state === 'guilty' || (light > 0.5 && n.human.state === 'look');
   dog(c, n.dog, t, { guilty });
+  // Highlight curtain or Biscuit's collar when holding yarn and within reach.
+  if (holding && !k.jump && !n.awakeNow) {
+    const [sx, sy] = n.shoulder();
+    const [cx, cy] = n.dogCollar();
+    if (Math.hypot(cx - sx, cy - sy) < 245 && !(n.string.state === 'paying' && n.string.a.kind === 'dog')) {
+      oval(c, cx, cy, 18 + Math.sin(t * 6) * 2.5); c.lineWidth = 3; c.strokeStyle = 'rgba(255,120,108,.75)'; c.stroke();
+    }
+    if (Math.hypot(n.curtain.x - sx, n.curtain.y - sy) < 235 && !(n.string.state === 'paying' && n.string.a.kind === 'curtain')) {
+      oval(c, n.curtain.x, n.curtain.y, 18 + Math.sin(t * 6) * 2.5); c.lineWidth = 3; c.strokeStyle = 'rgba(255,120,108,.75)'; c.stroke();
+    }
+  }
   if (!perched) theCat(c, n, v);
   // The basket's front hides all but the ears.
   shape(c, [[165, 752], [285, 752], [276, 838], [174, 838]]); fill(c, ink('#b98a58'));
   for (let y = 764; y < 834; y += 15) line(c, [[170, y], [280, y]], 3, ink('#8f6540', 0.7)); for (let x = 180; x < 278; x += 15) line(c, [[x, 754], [x + (x - 225) * -0.06, 836]], 2, ink('#8f6540', 0.5));
   round(c, 160, 746, 130, 12, 6); fill(c, ink('#d6a76f')); blob(c, [[178, 748], [206, 742], [214, 776], [196, 792], [182, 772]]); fill(c, ink('#e7d8dc'));
+  drawYarn(c, n, v);
   if (v.arm) arm(c, k.x, k.y, v.pose.face, v.arm[0], v.arm[1], v.arm[2]);
 }
 export function theCat(c, n, v) { cat(c, n.cat.x, n.cat.y, v.pose); }

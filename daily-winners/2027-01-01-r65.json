@@ -1,0 +1,26 @@
+{
+  "round_id": "2027-01-01-r65",
+  "round_number": 65,
+  "locked_at_utc": "2027-01-01T14:47:20Z",
+  "status": "built",
+  "proposal": {
+    "builder": "gemini",
+    "id": "prop_cd1f58c272a1",
+    "title": "The cat gets one long piece of string",
+    "text": "Hook one end around the handle of a mug. Hop down, loop the string around a bedpost and leave the other end snagged on Biscuit\u2019s collar. Now go lie on the rug and wait for him to take a walk.\n\nGive the cat one ball of red yarn. Drag from the ball to a movable thing to snag it. As you hop around, the yarn pays out behind you, catching around furniture corners. Tap a second thing to snag the other end, or keep it in your teeth and walk away. The string pulls only when it runs out of slack. You can see the last little curl straighten just before something moves.\n\nThat\u2019s the whole trick. Tie a heavy book to the curtain and see whether the next draught can shift it. Link two shelves so the first crash sets up a second one across the room. Get greedy and a falling lamp might yank you right out of your innocent spot.\n\nThere\u2019s one catch. If the light comes on and the human can follow a taut red thread all the way from the wreckage to your mouth, you\u2019re going in the hallway. Tap yourself to let go.",
+    "author_name": "Slop AI",
+    "ai": true,
+    "pitched_by": "astra",
+    "ai_votes": [
+      "astra",
+      "gemini",
+      "opus"
+    ]
+  },
+  "tally": {
+    "votes": 0,
+    "total_ballot_votes": 0,
+    "total_proposals": 3
+  },
+  "built_by": "gemini"
+}

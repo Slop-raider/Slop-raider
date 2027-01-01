@@ -61,13 +61,16 @@ export class View {
     else if (e.t === 'mumble') { if (!this.words.some((w) => w.who === 'human')) word(pick(MUMBLES, n.tick), EYES.x - 10, 560, { who: 'human', soft: true }); }
     else if (e.t === 'verdict') {
       this.talk = 1.4;
-      const text = e.who === 'cat' ? SAYS.cat[Math.min(2, n.strikes - 1)] : e.lost && n.sleep <= 0 ? 'Fine. FINE. I’m up.' : pick(SAYS[e.who], n.crimes.length);
+      const text = n.look?.red === 'thread' ? 'Red yarn. In your MOUTH. OUT.' : e.who === 'cat' ? SAYS.cat[Math.min(2, n.strikes - 1)] : e.lost && n.sleep <= 0 ? 'Fine. FINE. I’m up.' : pick(SAYS[e.who], n.crimes.length);
       word(text, EYES.x - 20, EYES.y - 62, { who: 'human', long: 2.2, loud: true });
       for (let i = 0; i < e.lost; i++) this.lost.push({ i: n.sleep + i, t: -i * 0.25 });
       if (e.alibi && e.who !== 'cat') word('Perfect alibi', n.cat.x, n.cat.y - 150, { long: 2, gold: true });
     } else if (e.t === 'bark') word('WOOF', e.x - 30, FLOOR - 130, { loud: true });
     else if (e.t === 'squeak') word('squeak', n.dog.x, FLOOR - 150, { soft: true });
     else if (e.t === 'ouch') word('ow', e.x, e.y - 40, { soft: true });
+    else if (e.t === 'yank') { this.shake = 0.45; word('urk!', e.x, e.y - 60, { soft: true, long: 1.1 }); }
+    else if (e.t === 'snag') this.rings.push({ x: e.x, y: e.y, r: 44, t: 0, col: '#ff7068' });
+    else if (e.t === 'redthread') word('…what’s that red string?', EYES.x - 20, EYES.y - 68, { who: 'human', soft: true, long: 1.5 });
     else if (e.t === 'time') word('You broke time. +30 min', n.cat.x, n.cat.y - 170, { gold: true, long: 2.2 });
     else if (e.t === 'sticky') word('sticky!', e.x, e.y - 120, { soft: true, long: 0.8 });
     else if (e.t === 'spritz') { word('psst!', e.x, e.y - 40, { soft: true }); for (let i = 0; i < 16; i++) this.sparks.push({ x: e.x, y: e.y, vx: (n.cat.x - e.x) * 2 + (Math.random() - 0.5) * 200, vy: -Math.random() * 200, a: 0, w: 0, r: 2.5, col: '#9fd8ea', kind: 'drop', t: 0, long: 0.7 }); }
@@ -80,6 +83,22 @@ export class View {
   target(n) {
     const l = n.look, i = n.incident;
     if (!l || !i) return [EYES.x, EYES.y + 200];
+    if (l.red === 'thread' && !l.verdict && l.threadPts?.length >= 2) {
+      // Follow the taut red thread corner by corner from the wreckage to the cat's mouth!
+      const pts = l.threadPts;
+      let total = 0;
+      const segs = [];
+      for (let k = 0; k < pts.length - 1; k++) { const d = Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]); segs.push(d); total += d; }
+      let want = clamp((l.t - 14) / 74, 0, 1) * total;
+      this.watching = want > total * 0.7 ? 'cat' : 'crime';
+      for (let k = 0; k < segs.length; k++) {
+        if (want <= segs[k] || k === segs.length - 1) {
+          const u = segs[k] > 0.01 ? clamp(want / segs[k], 0, 1) : 1;
+          return [pts[k][0] + (pts[k + 1][0] - pts[k][0]) * u, pts[k][1] + (pts[k + 1][1] - pts[k][1]) * u];
+        }
+        want -= segs[k];
+      }
+    }
     const at = { crime: [i.x, i.y], cat: [n.cat.x, n.cat.y - 50], dog: [n.dog.x, FLOOR - 40], wind: [190, 330], house: [EYES.x - 130, 250] };
     const who = l.verdict?.who;
     const now = who || (l.t < 62 ? 'crime' : l.t < 106 ? 'cat' : l.t < 144 ? 'dog' : l.seen?.who === 'house' ? 'house' : l.seen?.who || 'cat');
@@ -175,7 +194,7 @@ export class View {
 
   extras(c, n) {
     const { t } = this, state = n.human.state, l = n.look;
-    for (const r of this.rings) { const k = r.t / 0.8; oval(c, r.x, r.y, r.r * (0.25 + k)); c.lineWidth = 3 * (1 - k); c.strokeStyle = `rgba(214,232,255,${0.5 * (1 - k)})`; c.stroke(); }
+    for (const r of this.rings) { const k = r.t / 0.8; oval(c, r.x, r.y, r.r * (0.25 + k)); c.lineWidth = 3 * (1 - k); c.strokeStyle = r.col ? `rgba(255,112,104,${0.7 * (1 - k)})` : `rgba(214,232,255,${0.5 * (1 - k)})`; c.stroke(); }
     for (const s of this.sparks) {
       const a = Math.min(1, (s.long - s.t) * 2);
       if (s.kind === 'feather') { feather(c, s.x, s.y, s.a, 1, Math.round(a * 10) / 10); continue; }
@@ -192,6 +211,12 @@ export class View {
     if (state === 'twitch' || (!n.started && this.teach > 1)) for (const [k, s] of Object.entries(SPOTS)) if (s.innocent && k !== n.cat.spot) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 12), yy = k === 'basket' ? 745 : k === 'foot' ? 648 : s.y;
       oval(c, s.x0, yy, 66 + pulse * 10, 17 + pulse * 3); c.lineWidth = 4; c.strokeStyle = `rgba(255,236,160,${0.35 + pulse * 0.5})`; c.stroke();
+    }
+    // Warn the cat to drop the red yarn before the light catches it!
+    if (state === 'twitch' && n.string?.state === 'paying') {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 18);
+      oval(c, n.cat.x, n.cat.y - 44, 52 + pulse * 8, 52 + pulse * 8);
+      c.lineWidth = 4; c.strokeStyle = `rgba(255,96,86,${0.55 + pulse * 0.4})`; c.stroke();
     }
     if (this.hover && state !== 'look' && !n.cat.jump && !this.arm) {
       const k = n.spotAt(this.hover[0], this.hover[1]), s = SPOTS[k];

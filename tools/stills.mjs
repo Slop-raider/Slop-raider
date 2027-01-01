@@ -46,6 +46,9 @@ shot('09_remembered', 1280, 720, [[1, 'T', 1380, 420]], 60, { layout: old, fresh
 shot('10_pillow', 1280, 720, [[1, 'T', 700, 700], ...drag(70, 660, 640, 560, 640, 50), [125, 'U'], [150, 'T', 225, 770]], 620);
 shot('11_wind', 1280, 720, [[1, 'T', 200, 400], [60, 'T', 232, 440], [110, 'T', 232, 440], [230, 'T', 75, 860]], 710);
 shot('12_others', 1280, 720, [[1, 'T', 1000, 700]], 60, { layout: 'edge=snowglobe.0;dresser=ship.0;corner=piggy.1;high=teapot.2;sill=cactus.0;lamp=lamp.0;clock=clock.2;tape=;spray=nightstand' });
+shot('15_yarn_biscuit', 1280, 720, [[1, 'T', 78, 470], [70, 'T', 920, 260], [140, 'T', 1003, 290], [160, 'T', 1010, 840], [220, 'T', 1480, 840], [300, 'T', 1556, 790], [320, 'T', 780, 870]], 380);
+shot('16_yarn_caught', 1280, 720, [[1, 'T', 78, 470], [70, 'T', 920, 260], [140, 'T', 1003, 290], [155, 'T', 72, 846]], 310);
+shot('17_yarn_curtain', 1280, 720, [[1, 'T', 140, 440], ...drag(60, 78, 470, 144, 480, 20), [82, 'U'], [100, 'T', 330, 470], [130, 'T', 225, 770]], 200);
 function ending(name, w, h, how, t, acts = [], ticks = 1500) {
   if (!only.test(name)) return;
   const n = new Night(plain); let i = 0;

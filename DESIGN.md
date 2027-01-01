@@ -4,8 +4,9 @@ It's 4 AM. You're the cat. The bowl is empty, or at least you can see the bottom
 
 ## How it plays
 
-- **Tap furniture** to jump there. **Tap a thing** in reach to pat it away from you. **Drag** from a thing to hook, pull or swipe it, or from empty air to push with the paw. Dragging from far away looks around the room on narrow screens. Tapping the cat makes it blink slowly, which helps a little when the light is on.
-- Keys: Left and Right hop along the furniture, Down goes to the nearest innocent spot, Space pats, M is sound, F is the fridge.
+- **Tap furniture** to jump there. **Tap a thing** in reach to pat it away from you. **Drag** from a thing to hook, pull or swipe it, or from empty air to push with the paw. Dragging from far away looks around the room on narrow screens. Tapping the cat lets go of the red yarn if you are holding it, or makes it blink slowly, which helps a little when the light is on.
+- **Red yarn:** Drag from the red ball of yarn on the windowsill onto a movable thing, the curtain, or Biscuit’s collar (or tap the ball to take the loose end in your teeth, then tap a thing to snag it). As you hop around, the yarn pays out behind you and catches around furniture corners and bedposts. Tap a second thing to tie the other end, or keep it in your teeth and walk away.
+- Keys: Left and Right hop along the furniture, Down goes to the nearest innocent spot, Space pats or snags, X lets go of the yarn or slow-blinks, M is sound, F is the fridge.
 - The clock doesn't start until the first touch.
 
 Everything moves under real weight (`public/phys.mjs`). The cat can't lift. The shelf above the bed hangs crooked, so a marble patted out of its saucer rolls along it by itself. A cactus bites back and hops the other way.
@@ -16,9 +17,9 @@ Small noises fill a thin bar and make the human mumble; a full bar, or one crash
 
 The eyes go from the crime to the cat, the dog, and whoever gets the blame. The verdict (`Night.judge`) adds up what they can see:
 
-- **Cat:** closeness to the crime, being in mid-jump, sitting where the thing stood, feathers in the mouth, wet fur, earlier strikes, and how awake the human already is. Lying in an innocent spot (rug, laundry, corner, foot of the bed) takes suspicion away, but less each time the same spot is used.
-- **Biscuit the dog:** always looks guilty, more so when close or with feathers in his mouth.
-- **The wind:** for things near the window, just after a draught.
+- **Cat:** closeness to the crime, being in mid-jump, sitting where the thing stood, feathers in the mouth, wet fur, earlier strikes, and how awake the human already is. Lying in an innocent spot (rug, laundry, corner, foot of the bed) takes suspicion away, but less each time the same spot is used. If the light comes on while a taut red thread runs straight from the wreckage to the cat's mouth, the human follows it to you and sends you straight to the hallway.
+- **Biscuit the dog:** always looks guilty, more so when close, with feathers in his mouth, or tangled in red yarn from the wreckage.
+- **The wind:** for things near the window or tied to the curtain, just after a draught.
 - **This old house:** blamed when nobody stands out. It works less well each time.
 
 A waking without blame removes one Z. A very big pile-up, or a crash while the human is already looking at a resting cat, removes two. Three strikes means the hallway.
@@ -28,6 +29,7 @@ A waking without blame removes one Z. A very big pile-up, or a crash while the h
 - The marble reaches the glass about four seconds after a pat, and the glass can take the lamp with it.
 - Every 16 seconds a draught swells the curtain and pushes whatever stands at the right end of the windowsill.
 - Biscuit walks to whatever hits the floor. Bones and pillows keep him longer, and pillows leave feathers on him. Dropping something on him makes him bark.
+- One long piece of red yarn (`public/yarn.mjs`) pulls only when it runs out of slack; its last curl straightens visibly just before tension kicks in. Tie a heavy book to the curtain for the next draught to shift, link two shelves for a chain crash, or loop a breakable around a bedpost onto Biscuit’s collar and loaf on the rug until he gets up for a walk. Stay greedy with the yarn still in your teeth and a falling lamp can yank you right out of your innocent spot.
 - Breaking the alarm clock gives thirty more minutes.
 
 ## Endings
