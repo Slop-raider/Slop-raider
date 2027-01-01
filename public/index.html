@@ -1,22 +1,190 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Every Blink</title>
-<link rel="modulepreload" href="./room.mjs">
-<link rel="modulepreload" href="./art.mjs">
-<link rel="modulepreload" href="./sound.mjs">
-<link rel="modulepreload" href="./link.mjs">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Going Up? — The Endless Elevator</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;overflow:hidden;background:#090d1b;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none;outline:0}
-#access{position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  :root {
+    --brass: #e5bc65;
+    --brass-dark: #9c7432;
+    --wood: #2a1d15;
+    --cream: #f8eed9;
+    --danger: #e0524c;
+    --good: #45b874;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #140f0c; color: var(--cream);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #c {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    touch-action: none;
+  }
+  .top-bar {
+    position: fixed; top: 8px; right: 10px; z-index: 20;
+    display: flex; gap: 6px; align-items: center;
+  }
+  .pill {
+    background: rgba(24, 17, 13, 0.88); border: 1.5px solid var(--brass-dark);
+    color: var(--cream); border-radius: 999px; padding: 5px 11px;
+    font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+  }
+  .icon-btn {
+    background: rgba(24, 17, 13, 0.9); border: 1.5px solid var(--brass-dark);
+    color: var(--brass); border-radius: 999px; padding: 5px 10px;
+    font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+  .dock {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
+    padding: 8px 12px max(10px, env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, rgba(18,13,10,0), rgba(18,13,10,0.94) 24%);
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .row {
+    width: 100%; max-width: 720px; display: flex; gap: 8px; justify-content: center; align-items: stretch;
+  }
+  .btn {
+    flex: 1; min-height: 52px; border-radius: 12px; border: 2px solid var(--brass);
+    background: linear-gradient(180deg, #4b3424, #2d1e14);
+    color: #fff5de; font-size: 15px; font-weight: 800; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 6px 10px; line-height: 1.15; transition: transform 0.06s, filter 0.1s;
+    touch-action: manipulation;
+  }
+  .btn:active, .btn.pressed { transform: scale(0.96); filter: brightness(1.18); }
+  .btn.primary {
+    background: linear-gradient(180deg, #e7bf67, #b98934); color: #241608; border-color: #ffeaad;
+  }
+  .btn.open-btn {
+    background: linear-gradient(180deg, #2d7a4f, #1d5235); border-color: #7ee8a8;
+  }
+  .btn.close-btn {
+    background: linear-gradient(180deg, #a83333, #731d1d); border-color: #ff9c94;
+  }
+  .btn.bank-btn {
+    background: linear-gradient(180deg, #d99b2e, #9e6b17); color: #1f1407; border-color: #ffe38f;
+    flex: 0.9;
+  }
+  .btn.muted-btn { opacity: 0.55; }
+  .btn small { font-size: 11px; font-weight: 700; opacity: 0.88; margin-top: 2px; }
+  .hint-line {
+    font-size: 12px; font-weight: 700; color: #d8c29d; text-align: center; min-height: 16px;
+  }
+  /* Floor Builder Sheet */
+  #builder-sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+    max-height: 50vh; background: rgba(24, 17, 13, 0.97);
+    border-top: 2.5px solid var(--brass);
+    display: flex; flex-direction: column; padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+  #builder-sheet[hidden], .dock[hidden], #summary-modal[hidden] { display: none; }
+  .tabs {
+    display: flex; gap: 5px; overflow-x: auto; padding-bottom: 2px;
+    max-width: 760px; width: 100%; margin: 0 auto;
+  }
+  .tab {
+    flex: 0 0 auto; padding: 6px 10px; border-radius: 999px;
+    border: 1.5px solid #6e5534; background: #2d2017; color: #dfcba8;
+    font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+  .tab.active { background: var(--brass); color: #221508; border-color: #fff0bd; }
+  .choices {
+    flex: 1; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 6px;
+    align-content: flex-start; max-width: 760px; width: 100%; margin: 0 auto; padding: 2px 0;
+  }
+  .chip {
+    padding: 7px 11px; border-radius: 10px; border: 1.5px solid #59442a;
+    background: #332419; color: #f6e7c8; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .chip.selected {
+    background: #e5bc65; color: #211408; border-color: #fff3c7;
+  }
+  .builder-actions {
+    display: flex; gap: 8px; max-width: 760px; width: 100%; margin: 0 auto;
+  }
+  .builder-actions .btn { min-height: 42px; font-size: 14px; }
+  /* Summary / End of Ride Banner */
+  #summary-modal {
+    position: fixed; inset: 0; z-index: 30;
+    background: rgba(10, 7, 5, 0.72); display: flex; align-items: center; justify-content: center;
+    padding: 16px;
+  }
+  .card {
+    width: 100%; max-width: 400px; background: #241913; border: 2.5px solid var(--brass);
+    border-radius: 16px; padding: 18px; text-align: center;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.6);
+  }
+  .card h2 { margin: 0 0 8px; color: var(--brass); font-size: 22px; }
+  .card p { margin: 0 0 12px; font-size: 14px; line-height: 1.4; color: #f4e6cc; }
+  .card .row { margin-top: 8px; }
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="Every Blink. Hold to keep your eyes open, release to blink, and tap what changed in the bedroom."></canvas>
-<div id="access"><div id="actions"></div><div id="status" role="status"></div></div>
+<canvas id="c"></canvas>
+
+<div class="top-bar">
+  <span id="status-pill" class="pill">LOBBY</span>
+  <span id="tips-pill" class="pill">$0</span>
+  <button id="mute-btn" class="icon-btn" type="button">SFX ON</button>
+</div>
+
+<!-- Lobby Controls -->
+<div id="lobby-dock" class="dock">
+  <div id="lobby-hint" class="hint-line">Step into the elevator — every ding is a floor a stranger built.</div>
+  <div class="row">
+    <button id="ride-btn" class="btn primary" type="button">RIDE UP<small>Solo or with strangers</small></button>
+    <button id="depart-btn" class="btn primary" type="button" hidden>GO NOW<small>Close doors early</small></button>
+    <button id="build-btn" class="btn" type="button">YOUR FLOOR<small>Ride once to unlock</small></button>
+    <button id="replay-btn" class="btn" type="button" hidden>REPLAY<small>Strangers visited!</small></button>
+  </div>
+</div>
+
+<!-- Active Ride Controls -->
+<div id="ride-dock" class="dock" hidden>
+  <div id="ride-hint" class="hint-line">Drag passengers inside the cab to separate trouble!</div>
+  <div class="row">
+    <button id="open-btn" class="btn open-btn" type="button">◄ ► HOLD OPEN<small id="open-who">Let them in</small></button>
+    <button id="close-btn" class="btn close-btn" type="button">► ◄ SLAM CLOSE<small id="close-who">Avoid eye contact</small></button>
+    <button id="exit-btn" class="btn bank-btn" type="button">GET OFF<small id="exit-sub">Bank $0</small></button>
+  </div>
+</div>
+
+<!-- Floor Replay Controls -->
+<div id="replay-dock" class="dock" hidden>
+  <div id="replay-hint" class="hint-line">Best moments from your floor while you were away</div>
+  <div class="row">
+    <button id="replay-next-btn" class="btn primary" type="button">NEXT MOMENT</button>
+    <button id="replay-done-btn" class="btn" type="button">BACK TO LOBBY</button>
+  </div>
+</div>
+
+<!-- 1-Minute Floor Builder Sheet -->
+<div id="builder-sheet" hidden>
+  <div id="builder-tabs" class="tabs"></div>
+  <div id="builder-choices" class="choices"></div>
+  <div class="builder-actions">
+    <button id="builder-rand-btn" class="btn" type="button" style="flex:0.7">SURPRISE ME</button>
+    <button id="builder-cancel-btn" class="btn" type="button" style="flex:0.6">BACK</button>
+    <button id="builder-save-btn" class="btn primary" type="button" style="flex:1.2">SAVE MY FLOOR</button>
+  </div>
+</div>
+
+<!-- Ride Summary Modal -->
+<div id="summary-modal" hidden>
+  <div class="card">
+    <h2 id="sum-title">Ride Over!</h2>
+    <p id="sum-body"></p>
+    <div class="row">
+      <button id="sum-build-btn" class="btn primary" type="button" hidden>BUILD MY FLOOR</button>
+      <button id="sum-ok-btn" class="btn" type="button">BACK TO LOBBY</button>
+    </div>
+  </div>
+</div>
+
 <script type="module" src="./app.mjs"></script>
-</body></html>
+</body>
+</html>

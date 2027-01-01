@@ -9,7 +9,7 @@ export function recorder({ keep = true } = {}) {
   const gradient = (kind) => (...args) => { const g = { kind, args, stops: [] }; g.addColorStop = (s, c) => g.stops.push([s, c]); return g; };
   ctx.createLinearGradient = gradient('linear');
   ctx.createRadialGradient = gradient('radial');
-  ctx.measureText = (t) => ({ width: String(t).length * parseFloat(/([\d.]+)px/.exec(state.font)?.[1] || 12) * (/serif/.test(state.font) && /700/.test(state.font) ? 0.69 : 0.58) });
+  ctx.measureText = (t) => ({ width: String(t).length * parseFloat(/([\d.]+)px/.exec(state.font)?.[1] || 12) * 0.55 });
   ctx.getImageData = (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(128) });
   for (const k of Object.keys(state)) Object.defineProperty(ctx, k, { get: () => state[k], set: (v) => { if (v === undefined || (typeof v === 'number' && !Number.isFinite(v))) throw Error(k + ' set to ' + v); state[k] = v; note([k, v]); } });
   for (const fn of PLAIN) {

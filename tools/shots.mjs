@@ -1,93 +1,113 @@
-// Captures Canvas 2D JSON snapshots of Every Blink across desktop & mobile
-// and key gameplay beats so tools/paint.py can render PNGs for visual inspection.
-import { openPage } from './fakedom.mjs';
-import { writeFileSync, mkdirSync } from 'node:fs';
+// Renders key scenes of Going Up! to Canvas 2D JSON snapshots so tools/paint.py
+// can turn them into PNGs for visual inspection.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { recorder } from './recorder.mjs';
+import { renderScene } from '../public/art.mjs';
+import { FOUNDING_FLOORS } from '../public/catalog.mjs';
 
-let now = 2000;
-let seed = 17;
-Math.random = () => {
-  seed = (seed * 1664525 + 1013904223) >>> 0;
-  return seed / 0x100000000;
-};
-performance.now = () => now;
-globalThis.WebSocket = class {};
+const outDir = process.argv[2] || '/tmp/going-up-shots';
+mkdirSync(outDir, { recursive: true });
 
-const p = openPage({ width: 1280, height: 800, keep: true });
-const mod = await import('../public/app.mjs');
-const dbg = mod._debug;
-
-mkdirSync('.check', { recursive: true });
-
-async function shot(name, width = 1280, height = 800) {
-  Object.assign(p.window, { innerWidth: width, innerHeight: height });
-  p.listeners.resize[0]();
-  now += 20;
-  await p.pump();
-  writeFileSync('.check/' + name + '.json', JSON.stringify(p.snapshot()));
+function snap(name, W, H, state, t = 2.4) {
+  const ctx = recorder({ keep: true });
+  renderScene(ctx, { W, H, ...state }, t);
+  if (ctx.depth() !== 0) throw Error(`Unbalanced canvas save/restore in ${name}: depth=${ctx.depth()}`);
+  const payload = { width: W, height: H, ops: ctx.ops, layers: [{ width: W, height: H, ops: ctx.ops }] };
+  writeFileSync(join(outDir, name + '.json'), JSON.stringify(payload));
+  console.log('Recorded', name, `(${ctx.ops.length} ops)`);
 }
 
-// 1. Title screen (desktop & phone)
-await shot('01-title-desktop', 1280, 800);
-await shot('02-title-phone', 390, 844);
-
-// 2. Ordinary bedroom (Blink 0, studying)
-dbg.startNight();
-await shot('03-ordinary-room', 1280, 800);
-
-// 3. Watering eyes at 7.4s hold!
-dbg.state.holding = true;
-dbg.state.holdTime = 7.4;
-await shot('04-watering-eyes', 1280, 800);
-
-// 4. Blink 1: Two Doors! (spot mode)
-dbg.state.holding = false;
-dbg.state.holdTime = 0;
-dbg.state.water = 0;
-dbg.state.lidClose = 0;
-dbg.state.mode = 'spot';
-dbg.state.applied = 1;
-await shot('05-blink1-two-doors', 1280, 800);
-
-// 5. Mid-night surrealism (Blink 6, showing two doors + nose handle + drained sea cart + escaped photo man + more!)
-dbg.state.applied = 6;
-dbg.state.spotted = 5;
-dbg.state.mistakes = 1;
-dbg.state.mode = 'spot';
-await shot('06-mid-night-chaos', 1280, 800);
-await shot('07-mid-night-phone', 390, 844);
-
-// 6. Full 12-blink surreal dawn room inside Morning Flipbook!
-dbg.openFlipbook({
-  owner: 'Your Night',
-  deck: [
-    'two_doors', 'nose_handle', 'sea_cart', 'man_gone',
-    'moon_egg', 'window_giraffe', 'man_sill', 'lamp_jellyfish',
-    'rug_pond', 'man_cart', 'books_bread', 'bed_fox',
-  ],
-  maxPage: 12,
-  survived: true,
-  mistakes: 1,
-  missedId: null,
+// 1. Grand Lobby with Record Counter & Goat Culprit
+snap('01-lobby', 1100, 720, {
+  mode: 'lobby',
+  lobby: {
+    me: { name: 'MARTA', tips: 145, bestFloor: 14, rides: 3, floorNum: 2 },
+    record: { floor: 19, riders: ['MARTA', 'PIP'], endedBy: "the Goat eating the Bride's Bouquet", char: 'goat' },
+    building: { humanFloors: 7, totalFloors: 17, online: 5, lobbyCab: { riders: [{ name: 'PIP' }], departsIn: 3 } },
+    directory: [
+      { floorNum: 7, ownerName: 'ZOE' },
+      { floorNum: 6, ownerName: 'KAI' },
+      { floorNum: 5, ownerName: 'NORA' },
+      { floorNum: 4, ownerName: 'SAM' },
+      { floorNum: 3, ownerName: 'PIP' },
+      { floorNum: 2, ownerName: 'MARTA' },
+    ],
+  },
 });
-dbg.setFlipPage(10, false); // Page where the photo man is inside the painting pushing the shopping cart!
-await shot('08-flipbook-man-in-cart', 1280, 800);
-dbg.setFlipPage(12, false); // Dawn final page!
-await shot('09-flipbook-dawn-desktop', 1280, 800);
-await shot('10-flipbook-dawn-phone', 390, 844);
 
-// 7. Also render a showcase frame with the remaining 12 mutations so every single mutation gets visually inspected!
-dbg.openFlipbook({
-  owner: 'Showcase',
-  deck: [
-    'door_ajar', 'sea_cart', 'sea_puddle', 'curtain_vines',
-    'clock_melt', 'plant_sunflower', 'cat_giant', 'mirror_dog',
-    'water_goldfish', 'ceiling_slippers', 'ceiling_disco', 'slippers_ducks',
-    'duvet_checker',
-  ],
-  maxPage: 13,
-  survived: false,
-  mistakes: 3,
-  missedId: 'duvet_checker',
+// 2. Doors Open on Floor 1: Swamp + Office Carpet + Walrus in a Tie!
+snap('02-swamp-walrus', 1100, 720, {
+  mode: 'ride',
+  ride: {
+    phase: 'doors_open', floor: 1, targetFloor: 1, phaseTime: 1.5, doorTimer: 3.4, doorPos: 0.96, boardProgress: 0.32,
+    weight: 105, maxWeight: 480, awkward: 24, maxAwkward: 100, myTips: 28,
+    riders: [{ name: 'MARTA', doorCmd: 'open' }, { name: 'PIP', doorCmd: 'close' }],
+    floorData: { ...FOUNDING_FLOORS[0], floorNum: 1, line: 'Going up? Excuse me, this meeting is late.' },
+    waiting: { char: 'walrus', item: 'tie', weight: 165, dest: 5, tip: 44, line: 'Going up? Excuse me, this meeting is late.' },
+    passengers: [
+      { uid: 1, slot: 1, char: 'bride', item: 'bouquet', dest: 4, mood: 'neutral' },
+      { uid: 2, slot: 2, char: 'goat', item: 'taxes', dest: 6, mood: 'neutral' },
+    ],
+    warnings: [{ kind: 'bad', actorSlot: 2, targetSlot: 1, progress: 0.72, label: "The Goat ate the Bride's Bouquet!" }],
+  },
+  toast: { text: 'F1 · BUILDING SUPER — Hold Open or Slam Close!', tone: 'info', until: 10 },
 });
-dbg.setFlipPage(13, false);
-await shot('11-other-mutations-showcase', 1280, 800);
+
+// 3. Chaos Mid-Ride: Goat, Bride, Tuba, Baby, Walrus, BBQ Dad, Ice Sculpture!
+snap('03-chaos-ride', 1100, 720, {
+  mode: 'ride',
+  ride: {
+    phase: 'doors_open', floor: 6, targetFloor: 6, phaseTime: 2.0, doorTimer: 2.8, doorPos: 0.92, boardProgress: 0.4,
+    weight: 410, maxWeight: 480, awkward: 78, maxAwkward: 100, myTips: 96,
+    riders: [{ name: 'MARTA', doorCmd: null }],
+    floorData: { ...FOUNDING_FLOORS[8], floorNum: 6, ownerName: 'KAI', line: "Don't look, something is haunted." },
+    waiting: { char: 'mime', item: 'doll', weight: 55, dest: 9, tip: 34, line: "Don't look, something is haunted." },
+    passengers: [
+      { uid: 1, slot: 0, char: 'tuba', item: 'tuba_horn', dest: 8, mood: 'neutral' },
+      { uid: 2, slot: 1, char: 'baby', item: 'cake', dest: 7, mood: 'crying' },
+      { uid: 3, slot: 2, char: 'walrus', item: 'tie', dest: 9, mood: 'crying' },
+      { uid: 4, slot: 3, char: 'bbq', item: 'grill_pan', dest: 8, mood: 'neutral' },
+      { uid: 5, slot: 4, char: 'ice', item: 'goldfish', dest: 10, mood: 'sweating', melted: true },
+    ],
+    warnings: [
+      { kind: 'bad', actorSlot: 1, targetSlot: 2, progress: 0.65 },
+      { kind: 'bad', actorSlot: 3, targetSlot: 4, progress: 0.85 },
+    ],
+  },
+  toast: { text: 'The BBQ Dad melted the Ice Sculpture!', tone: 'bad', until: 10 },
+});
+
+// 4. Screaming Drop!
+snap('04-screaming-drop', 1100, 720, {
+  mode: 'ride',
+  ride: {
+    phase: 'dropping', floor: 9, targetFloor: 10, phaseTime: 1.1, doorTimer: 0, doorPos: 0,
+    weight: 505, maxWeight: 480, awkward: 92, maxAwkward: 100, myTips: 112,
+    riders: [{ name: 'MARTA' }],
+    passengers: [
+      { uid: 1, slot: 1, char: 'walrus', item: 'tie', dest: 12, mood: 'crying' },
+      { uid: 2, slot: 2, char: 'goat', item: 'bouquet', dest: 11, mood: 'neutral' },
+      { uid: 3, slot: 4, char: 'bride', item: 'bouquet', dest: 11, mood: 'angry', itemRuined: true },
+    ],
+    warnings: [],
+    dropInfo: { fromFloor: 12, reason: "the Goat eating the Bride's Bouquet" },
+  },
+});
+
+// 5. Mobile Portrait Phone View (390x844) — Beach with a Photocopier!
+snap('05-phone-beach', 390, 844, {
+  mode: 'ride',
+  ride: {
+    phase: 'doors_open', floor: 3, targetFloor: 3, phaseTime: 1.2, doorTimer: 3.9, doorPos: 0.96, boardProgress: 0.25,
+    weight: 165, maxWeight: 480, awkward: 15, maxAwkward: 100, myTips: 44,
+    riders: [{ name: 'MARTA', doorCmd: 'open' }],
+    floorData: { ...FOUNDING_FLOORS[7], floorNum: 3, ownerName: 'SAM', line: 'No eye contact. my briefcase is very heavy.' },
+    waiting: { char: 'accountant', item: 'coffee', weight: 70, dest: 7, tip: 34, line: 'No eye contact. my briefcase is very heavy.' },
+    passengers: [
+      { uid: 1, slot: 1, char: 'walrus', item: 'tie', dest: 6, mood: 'happy' },
+      { uid: 2, slot: 4, char: 'clown', item: 'sax', dest: 5, mood: 'neutral' },
+    ],
+    warnings: [],
+  },
+});
