@@ -21,21 +21,36 @@ async function snap(name) {
   await writeFile(join(outDir, `${sizeArg}-${name}.json`), JSON.stringify(data));
 }
 
-// 1. Age 6 opening scene
+// 1. Age 6 opening scene — she looks up holding a checker in the air and asks about worms!
 page.el('play-grandpa').click();
 await page.pump(8);
-S.gaze = { mode: 'board', r: 2, c: 1, isJump: true };
-await snap('01-age6');
+const { QUESTIONS, GROWN_UPS, recordReply } = await import('../public/talks.mjs');
+const wormQ = QUESTIONS.find((q) => q.id === 'a6_worms');
+S.talkQueue = [wormQ];
+S.talk = null;
+probe.openNextTalk();
+await snap('01-age6-talk');
+
+// 1b. After answering "Very long ones, in bonnets." -> snort face + worm-in-a-bonnet pinned to fridge!
+probe.answerTalk(0);
+await snap('01b-age6-worm-fridge');
 
 // 2. Age 6 caught glaring + spilled biscuits
+S.talk = null;
 S.usedTricks.biscuits = true;
 S.suspicion = 2;
 S.mood = 'glare';
 S.speech = '“Grandpa.”';
 await snap('02-age6-glare');
 
-// 3. Age 9 watching the corner + 1 mark on door frame
-S.marks[0] = makeDoorMark({ chapterIndex: 0, gp: 'Grandpa', outcome: 'graceful', usedSquirrel: true });
+// 3. Age 9 watching the corner + 1 mark on door frame + faded worm drawing on fridge
+S.marks[0] = makeDoorMark({
+  chapterIndex: 0,
+  gp: 'Grandpa',
+  outcome: 'graceful',
+  usedSquirrel: true,
+  talkLine: 'Worms have VERY long grandmas.',
+});
 S.chapterIndex = 1;
 S.board = (await import('../public/matches.mjs')).dealBoard(1, 0);
 S.usedTricks = { hum: false, sigh: false, biscuits: false, squirrel: false };
@@ -47,7 +62,13 @@ S.gaze = { mode: 'board', r: 1, c: 4, isJump: true };
 await snap('03-age9');
 
 // 4. Age 13 with phone + 2 marks on door frame
-S.marks[1] = makeDoorMark({ chapterIndex: 1, gp: 'Grandpa', outcome: 'suspicious_loss', caughtBefore: true });
+S.marks[1] = makeDoorMark({
+  chapterIndex: 1,
+  gp: 'Grandpa',
+  outcome: 'suspicious_loss',
+  caughtBefore: true,
+  talkLine: 'Grandpa lost a best friend once too.',
+});
 S.chapterIndex = 2;
 S.board = (await import('../public/matches.mjs')).dealBoard(2, 0);
 S.suspicion = 0;
@@ -56,22 +77,36 @@ S.speech = '“Hold on, one sec— okay, your move, Grandpa.”';
 S.gaze = { mode: 'phone', r: -1, c: -1, isJump: false };
 await snap('04-age13-phone');
 
-// 5. Age 22 pivotal hum moment + Call Her Out button + 4 marks on door frame!
-S.marks[2] = makeDoorMark({ chapterIndex: 2, gp: 'Grandpa', outcome: 'graceful', usedBiscuits: true });
-S.marks[3] = makeDoorMark({ chapterIndex: 3, gp: 'Grandpa', outcome: 'real_loss' });
+// 5. Age 22 as "the one who studies worms" + faded worm on fridge + returning question & Call Her Out!
+S.marks[2] = makeDoorMark({
+  chapterIndex: 2,
+  gp: 'Grandpa',
+  outcome: 'graceful',
+  usedBiscuits: true,
+  talkLine: 'Called Maya. Awkward, then fine.',
+});
+S.marks[3] = makeDoorMark({
+  chapterIndex: 3,
+  gp: 'Grandpa',
+  outcome: 'real_loss',
+  talkLine: 'If I hate it, the door’s unlocked.',
+});
 S.chapterIndex = 4;
 S.board = (await import('../public/matches.mjs')).dealBoard(4, 0);
+S.grownUp = GROWN_UPS.worms;
 S.hum22Seen = true;
 S.mood = 'hum22';
 S.speech = '“Hmm…”';
 S.gaze = { mode: 'board', r: 2, c: 5, isJump: true };
 S.tip = 'You can call her out — or take the win. Both are good.';
 await snap('05-age22-hum');
+void recordReply;
 
 // 6. Her side of the table: thinking, tricks, caught, hurt, hugging, and the title with a note up
 const { replay } = await import('../public/replay.mjs');
 const { TIN } = await import('../public/tin.mjs');
 probe.link.taken = true;
+probe.link.ws?.close();
 async function sit(i) {
   S.mode = 'title';
   probe.cellar.tin = i;
@@ -124,7 +159,13 @@ const finalMarks = [
   S.marks[1],
   S.marks[2],
   S.marks[3],
-  makeDoorMark({ chapterIndex: 4, gp: 'Grandpa', outcome: 'call_out' }),
+  makeDoorMark({
+    chapterIndex: 4,
+    gp: 'Grandpa',
+    outcome: 'call_out',
+    talkLine: 'Worms have VERY long grandmas.',
+    grownUp: GROWN_UPS.worms,
+  }),
 ];
 finalMarks[0].star = true;
 const pctx = recorder({ keep: true });

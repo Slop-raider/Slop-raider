@@ -66,6 +66,35 @@ function drawDoodle(ctx, kind, x, y, scale = 1) {
     ctx.lineTo(0, -8);
     ctx.lineTo(7, -5);
     ctx.stroke();
+  } else if (kind === 'worm') {
+    // Little worm in a bonnet doodle!
+    ctx.beginPath();
+    ctx.moveTo(-7, 4);
+    ctx.bezierCurveTo(-2, 7, 1, -2, 6, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(6, -3, 3.2, Math.PI, Math.PI * 2);
+    ctx.stroke();
+  } else if (kind === 'book') {
+    ctx.strokeRect(-7, -5, 14, 10);
+    ctx.beginPath();
+    ctx.moveTo(0, -5);
+    ctx.lineTo(0, 5);
+    ctx.stroke();
+  } else if (kind === 'wheel') {
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+    ctx.moveTo(-6.5, 0); ctx.lineTo(6.5, 0);
+    ctx.moveTo(0, -6.5); ctx.lineTo(0, 6.5);
+    ctx.stroke();
+  } else if (kind === 'apple') {
+    ctx.beginPath();
+    ctx.arc(0, 1, 5.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -4.5);
+    ctx.quadraticCurveTo(2, -8, 5, -7);
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -243,57 +272,77 @@ export function drawDoorFramePoster(ctx, w, h, { marks = [], gp = 'Grandpa', sta
     if (m.star) drawGoldStar(ctx, (markStartX + markLineEnd) / 2, y - h * 0.021, w * 0.021);
 
     // Age & Height label (neat grandparent pencil)
+    const hasTalk = Boolean(m.talkLine);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#3e352e';
-    ctx.font = `700 ${Math.round(w * 0.031)}px Georgia, serif`;
-    ctx.fillText(`Age ${m.age}  ·  ${m.heightCm} cm (${m.heightImp})`, textX, y - h * 0.015);
+    ctx.font = `700 ${Math.round(w * 0.03)}px Georgia, serif`;
+    ctx.fillText(`Age ${m.age}  ·  ${m.heightCm} cm (${m.heightImp})`, textX, y - h * (hasTalk ? 0.022 : 0.015));
 
-    // Quote in maturing handwriting feel
+    // One line in her handwriting from that year's conversation!
+    let nextY = y + h * 0.012;
+    if (hasTalk) {
+      ctx.save();
+      ctx.font = `italic 700 ${Math.round(w * 0.024)}px Georgia, serif`;
+      ctx.fillStyle = '#3b426b';
+      const talkWrapped = wrapText(ctx, `“${m.talkLine}”`, maxTextW);
+      talkWrapped.slice(0, 1).forEach((ln) => {
+        ctx.fillText(ln, textX, y + h * 0.004);
+      });
+      ctx.restore();
+      nextY = y + h * 0.031;
+    }
+
+    // Match quote in maturing handwriting feel (always show full 1-2 lines!)
     const quoteFont = i === 0
-      ? `700 ${Math.round(w * 0.025)}px "Trebuchet MS", sans-serif`
+      ? `700 ${Math.round(w * 0.023)}px "Trebuchet MS", sans-serif`
       : i === 1
-        ? `600 ${Math.round(w * 0.025)}px "Trebuchet MS", sans-serif`
+        ? `600 ${Math.round(w * 0.023)}px "Trebuchet MS", sans-serif`
         : i === 2
-          ? `italic 600 ${Math.round(w * 0.025)}px "Trebuchet MS", sans-serif`
-          : `italic 500 ${Math.round(w * 0.026)}px Georgia, serif`;
+          ? `italic 600 ${Math.round(w * 0.023)}px "Trebuchet MS", sans-serif`
+          : `italic 500 ${Math.round(w * 0.024)}px Georgia, serif`;
     ctx.font = quoteFont;
     ctx.fillStyle = '#53473d';
-    const lines = wrapText(ctx, m.quote, maxTextW);
-    lines.slice(0, 2).forEach((ln, idx) => {
-      ctx.fillText(ln, textX, y + h * (0.012 + idx * 0.026));
+    const lines = wrapText(ctx, m.quote, maxTextW).slice(0, 2);
+    const quoteStep = 0.022;
+    lines.forEach((ln, idx) => {
+      ctx.fillText(ln, textX, nextY + h * (idx * quoteStep));
     });
 
     // Marginalia / "GRANDPA IS A LIAR" scrawl!
     if (m.scrawl) {
       const isLiar = /LIAR/.test(m.scrawl);
+      const scrawlY = hasTalk
+        ? nextY + h * (lines.length > 1 ? 0.044 : 0.024)
+        : y + h * (lines.length > 1 ? 0.056 : 0.036);
       ctx.save();
-      ctx.translate(textX + maxTextW * 0.52, y + h * (lines.length > 1 ? 0.062 : 0.04));
-      ctx.rotate(isLiar ? -0.055 : -0.02);
+      ctx.translate(textX + maxTextW * 0.52, scrawlY);
+      ctx.rotate(isLiar ? -0.05 : -0.02);
       ctx.textAlign = 'left';
       ctx.font = isLiar
-        ? `800 ${Math.round(w * 0.025)}px "Trebuchet MS", sans-serif`
-        : `italic 600 ${Math.round(w * 0.021)}px Georgia, serif`;
+        ? `800 ${Math.round(w * 0.024)}px "Trebuchet MS", sans-serif`
+        : `italic 600 ${Math.round(w * 0.02)}px Georgia, serif`;
       ctx.fillStyle = isLiar ? '#9d3228' : '#7b634b';
       ctx.fillText(isLiar ? '★ ' + m.scrawl : '— ' + m.scrawl, -maxTextW * 0.52, 0);
       ctx.restore();
     }
 
-    // Little graphite doodles (squirrel, biscuit, crown, hum note)
+    // Little graphite doodles aligned neatly beside Age & Height so they never touch the talk line
     if (m.doodles?.length) {
       const dScale = Math.max(0.8, w / 650);
       m.doodles.slice(0, 2).forEach((dk, di) => {
-        drawDoodle(ctx, dk, frameX + frameW * (0.87 - di * 0.055), y - h * 0.008, dScale);
+        drawDoodle(ctx, dk, frameX + frameW * (0.87 - di * 0.055), y - h * (hasTalk ? 0.022 : 0.014), dScale);
       });
     }
   }
 
-  // Footer note on bottom of doorframe
+  // Footer note on bottom of doorframe (including who she grew into!)
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#6e5742';
-  ctx.font = `italic 500 ${Math.round(w * 0.024)}px Georgia, serif`;
-  ctx.fillText('One childhood, in five pencil marks.', w / 2, frameY + frameH * 0.91);
+  const grownLabel = marks[4]?.grownUpLabel;
+  ctx.fillStyle = '#5c4736';
+  ctx.font = `italic 600 ${Math.round(w * 0.0235)}px Georgia, serif`;
+  ctx.fillText(grownLabel || 'One childhood, in five pencil marks.', w / 2, frameY + frameH * 0.908);
 
   if (stats && stats.completed > 0 && (stats.callOut + stats.takeWin) > 0) {
     const total = stats.callOut + stats.takeWin;

@@ -126,6 +126,15 @@ export class Chair {
     else if (beat.k === 'biscuits') { V.rolling = 1; V.spilled = true; s.biscuits(); }
     else if (beat.k === 'squirrel') { V.squirrel = 1; s.squirrel(); }
     else if (beat.k === 'lift') { V.lift = beat.at; s.pickup(); }
+    else if (beat.k === 'chat') {
+      this.target = 'you';
+      V.mood = 'warm';
+      V.mine = '“…”';
+      V.speech = '“…”';
+      V.caption = 'You two were chatting.';
+      this.hold = { t: 1.5, fn: () => { V.mine = ''; V.speech = ''; V.caption = ''; V.mood = 'play'; } };
+      return;
+    }
     if (TRICK_SAYS[beat.k]) return this.say(TRICK_SAYS[beat.k]);
 
     if (beat.k === 'p') {

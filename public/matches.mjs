@@ -223,6 +223,8 @@ export function makeDoorMark({
   caughtHerCheat = false,
   acceptedRule = false,
   squirrelBackfired = false,
+  talkLine = '',
+  grownUp = null,
 }) {
   const ch = CHAPTERS[chapterIndex];
   const GP = gp.toUpperCase();
@@ -231,6 +233,9 @@ export function makeDoorMark({
   if (usedBiscuits) doodles.push('biscuit');
   if (letHerCheat) doodles.push('crown');
   if (usedHum) doodles.push('note');
+  if (chapterIndex === 4 && grownUp?.doodle && !doodles.includes(grownUp.doodle)) {
+    doodles.unshift(grownUp.doodle);
+  }
 
   let quote = '';
   let scrawl = '';
@@ -308,11 +313,11 @@ export function makeDoorMark({
     }
   } else {
     if (outcome === 'call_out') {
-      quote = `“You taught me how to hum, ${gp}.”`;
+      quote = grownUp?.doorQuote22 ? grownUp.doorQuote22(gp, outcome) : `“You taught me how to hum, ${gp}.”`;
       scrawl = 'kettle’s on';
       if (!doodles.includes('note')) doodles.push('note');
     } else {
-      quote = `“Still got it, ${gp}. Good game.”`;
+      quote = grownUp?.doorQuote22 ? grownUp.doorQuote22(gp, outcome) : `“Still got it, ${gp}. Good game.”`;
       scrawl = 'same time Sunday';
     }
   }
@@ -327,5 +332,8 @@ export function makeDoorMark({
     scrawl,
     doodles,
     gp,
+    talkLine: talkLine || '',
+    grownUp: chapterIndex === 4 && grownUp ? grownUp.id : '',
+    grownUpLabel: chapterIndex === 4 && grownUp ? grownUp.doorLabel : '',
   };
 }

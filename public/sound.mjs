@@ -192,4 +192,35 @@ export class Sound {
       this.tone(f, 1.1, { type: 'triangle', vol: 0.075, delay: i * 0.11, attack: 0.04 });
     });
   }
+
+  // Gentle inquisitive two-note wooden chime when she looks up to ask a question
+  talkAsk() {
+    this.tone(440, 0.12, { type: 'sine', vol: 0.065, endFreq: 485, attack: 0.015 });
+    this.tone(587.33, 0.18, { type: 'triangle', vol: 0.06, delay: 0.09, endFreq: 615, attack: 0.015 });
+  }
+
+  // Playful little snort / giggle at a silly answer
+  snort() {
+    this.noise(0.06, { freq: 1850, q: 3.2, vol: 0.075 });
+    this.tone(520, 0.09, { type: 'triangle', vol: 0.075, delay: 0.05, endFreq: 690, attack: 0.008 });
+    this.tone(660, 0.11, { type: 'sine', vol: 0.065, delay: 0.12, endFreq: 780, attack: 0.008 });
+  }
+
+  // Warm reassuring nod / honest answer chime
+  nod() {
+    this.tone(349.23, 0.16, { type: 'sine', vol: 0.07, endFreq: 392, attack: 0.02 });
+    this.tone(440, 0.24, { type: 'triangle', vol: 0.065, delay: 0.1, endFreq: 440, attack: 0.02 });
+  }
+
+  // Quiet descending breath when you move past her question ("...never mind.")
+  neverMind() {
+    this.noise(0.18, { freq: 720, q: 1.2, vol: 0.05, type: 'lowpass' });
+    this.tone(392, 0.22, { type: 'sine', vol: 0.055, endFreq: 311, attack: 0.02 });
+  }
+
+  // Crisp paper-and-magnet snap when a new drawing goes up on the fridge
+  fridgePin() {
+    this.noise(0.07, { freq: 2900, q: 1.5, vol: 0.065 });
+    this.tone(880, 0.08, { type: 'triangle', vol: 0.065, delay: 0.04, endFreq: 620, attack: 0.005 });
+  }
 }

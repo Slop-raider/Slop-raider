@@ -131,6 +131,44 @@ export function computeLayout(w, h) {
     ? { x: fridgeRect.x + fridgeRect.w * 0.34, y: fridgeRect.y + 18, w: 46, h: 40 }
     : { x: fridgeRect.x + fridgeRect.w - 84, y: fridgeRect.y + fridgeRect.h * 0.52, w: 58, h: 50 };
 
+  // Conversation bubble + 3 short reply chip rects (never overlap the checkers board or HUD pills!)
+  let talkBubbleRect, talkReplies;
+  if (portrait) {
+    const bw = Math.min(344, w - doorW - 22);
+    const bx = doorW + (w - doorW - bw) * 0.5;
+    const by = Math.max(54, Math.min(tableY - 48, girlY + 42 * girlScale));
+    talkBubbleRect = { x: bx, y: by, w: bw, h: 42 };
+    const rw = Math.min(356, w - doorW - 22);
+    const rx = doorW + (w - doorW - rw) * 0.5;
+    const rh = 28;
+    const gap = 4;
+    const startY = Math.max(boardY + boardSize + 16, h - (rh * 3 + gap * 2) - 6);
+    talkReplies = [0, 1, 2].map((i) => ({ x: rx, y: startY + i * (rh + gap), baseY: startY + i * (rh + gap), w: rw, h: rh }));
+  } else if (h < 500) {
+    // Short landscape (e.g. 780x380): stay right of DOUBT pill and left of Sound button
+    const doubtRight = doorW + 10 + 168 + 8 + 132 + 12;
+    const bx = Math.max(girlX + 58 * girlScale, doubtRight);
+    const bw = Math.max(196, Math.min(266, w - bx - 104));
+    const by = 8;
+    const bh = 36;
+    talkBubbleRect = { x: bx, y: by, w: bw, h: bh };
+    const rh = 25;
+    const gap = 4;
+    const startY = by + bh + 5;
+    talkReplies = [0, 1, 2].map((i) => ({ x: bx, y: startY + i * (rh + gap), baseY: startY + i * (rh + gap), w: bw, h: rh }));
+  } else {
+    // Standard desktop: right beside her face, completely above the table
+    const bx = Math.min(w - 314, girlX + 74 * girlScale);
+    const bw = Math.max(246, Math.min(304, w - bx - 16));
+    const by = Math.max(50, girlY - 90 * girlScale);
+    const bh = 42;
+    talkBubbleRect = { x: bx, y: by, w: bw, h: bh };
+    const rh = 34;
+    const gap = 6;
+    const startY = by + bh + 8;
+    talkReplies = [0, 1, 2].map((i) => ({ x: bx, y: startY + i * (rh + gap), baseY: startY + i * (rh + gap), w: bw, h: rh }));
+  }
+
   return {
     chairRect, noteRect,
     w, h, portrait, doorW, tableY,
@@ -139,6 +177,7 @@ export function computeLayout(w, h) {
     windowRect, fridgeRect, doorRect,
     biscuitsPos, teaPos,
     tricks, callOutRect, stayRect,
+    talkBubbleRect, talkReplies,
   };
 }
 
@@ -267,7 +306,168 @@ function drawDoorFrameStrip(ctx, L, state) {
   }
 }
 
-function drawFridge(ctx, L, ch) {
+// Small memory crayon drawing pinned to the fridge from an earlier conversation.
+// Fades gently as she grows from 6 to 9, 13, 17, and 22!
+function drawMemoryFridgeArt(ctx, art, x, y, w, h, ageDiff) {
+  ctx.save();
+  const fade = Math.max(0.45, 1 - ageDiff * 0.032);
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = ageDiff >= 7 ? '#f4e7c8' : ageDiff >= 3 ? '#faf3de' : '#fffdf4';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#c8b69b';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, w, h);
+
+  const cx = x + w * 0.5;
+  const cy = y + h * 0.54;
+  const u = Math.min(w, h) * 0.34;
+
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (art === 'worm_bonnet') {
+    // Iconic worm in a little sun bonnet!
+    ctx.strokeStyle = '#cf6f72';
+    ctx.lineWidth = Math.max(2.6, u * 0.32);
+    ctx.beginPath();
+    ctx.moveTo(cx - u * 0.85, cy + u * 0.5);
+    ctx.bezierCurveTo(cx - u * 0.3, cy + u * 0.85, cx + u * 0.1, cy - u * 0.1, cx + u * 0.45, cy - u * 0.15);
+    ctx.stroke();
+    // Little yellow bonnet on the worm's head!
+    ctx.fillStyle = '#f2c95d';
+    ctx.strokeStyle = '#9a7122';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(cx + u * 0.48, cy - u * 0.38, u * 0.36, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Bonnet ribbon & tiny happy eye
+    ctx.fillStyle = '#2d2018';
+    ctx.beginPath();
+    ctx.arc(cx + u * 0.56, cy - u * 0.18, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (art === 'worm_tunnel') {
+    // Underground cosy dirt cross-section with two worms
+    ctx.fillStyle = '#b48a62';
+    ctx.fillRect(x + 2, cy - u * 0.25, w - 4, h * 0.5);
+    ctx.strokeStyle = '#df8588';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - u * 0.7, cy + u * 0.3);
+    ctx.quadraticCurveTo(cx, cy - u * 0.05, cx + u * 0.65, cy + u * 0.3);
+    ctx.stroke();
+  } else if (art === 'tall_gp') {
+    // Tall smiling silver-haired grandparent + tiny kid
+    ctx.strokeStyle = '#536d92';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.arc(cx + u * 0.25, cy - u * 0.55, u * 0.26, 0, Math.PI * 2);
+    ctx.moveTo(cx + u * 0.25, cy - u * 0.28); ctx.lineTo(cx + u * 0.25, cy + u * 0.7);
+    ctx.arc(cx - u * 0.45, cy + u * 0.1, u * 0.18, 0, Math.PI * 2);
+    ctx.moveTo(cx - u * 0.45, cy + u * 0.28); ctx.lineTo(cx - u * 0.45, cy + u * 0.7);
+    ctx.stroke();
+    ctx.fillStyle = '#d9d4cb';
+    ctx.beginPath();
+    ctx.arc(cx + u * 0.25, cy - u * 0.68, u * 0.24, Math.PI, Math.PI * 2);
+    ctx.fill();
+  } else if (art === 'bicycle') {
+    // Wonky crayon bicycle
+    ctx.strokeStyle = '#40608a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(cx - u * 0.55, cy + u * 0.35, u * 0.34, 0, Math.PI * 2);
+    ctx.moveTo(cx + u * 0.89, cy + u * 0.35);
+    ctx.arc(cx + u * 0.55, cy + u * 0.35, u * 0.34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#c4543d';
+    ctx.beginPath();
+    ctx.moveTo(cx - u * 0.55, cy + u * 0.35);
+    ctx.lineTo(cx, cy - u * 0.22);
+    ctx.lineTo(cx + u * 0.55, cy + u * 0.35);
+    ctx.lineTo(cx + u * 0.32, cy - u * 0.45);
+    ctx.stroke();
+  } else if (art === 'pigeon_book') {
+    // Little open notebook + blue bird doodle
+    ctx.fillStyle = '#e7edf5';
+    ctx.strokeStyle = '#5c6b82';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(cx - u * 0.75, cy - u * 0.5, u * 1.5, u * 1.1);
+    ctx.strokeRect(cx - u * 0.75, cy - u * 0.5, u * 1.5, u * 1.1);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - u * 0.5); ctx.lineTo(cx, cy + u * 0.6);
+    ctx.stroke();
+    ctx.fillStyle = '#5b84b1';
+    ctx.beginPath();
+    ctx.arc(cx + u * 0.36, cy + u * 0.05, u * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (art === 'chalk_apple') {
+    // Green chalkboard + bright red apple
+    ctx.fillStyle = '#3d634f';
+    ctx.fillRect(cx - u * 0.78, cy - u * 0.55, u * 1.56, u * 1.0);
+    ctx.fillStyle = '#d14b3c';
+    ctx.beginPath();
+    ctx.arc(cx + u * 0.35, cy + u * 0.35, u * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (art === 'beetle_jar') {
+    // Glass jar with little green/brown beetles
+    ctx.strokeStyle = '#6c8aa3';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx - u * 0.5, cy - u * 0.55, u * 1.0, u * 1.15);
+    ctx.fillStyle = '#536c45';
+    for (const [dx, dy] of [[-0.18, 0.25], [0.18, 0.1], [0, -0.18]]) {
+      ctx.beginPath();
+      ctx.arc(cx + dx * u, cy + dy * u, u * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (art === 'wind_kite') {
+    // Red diamond kite + curly wind
+    ctx.fillStyle = '#d65341';
+    ctx.beginPath();
+    ctx.moveTo(cx + u * 0.15, cy - u * 0.65);
+    ctx.lineTo(cx + u * 0.65, cy - u * 0.15);
+    ctx.lineTo(cx + u * 0.15, cy + u * 0.35);
+    ctx.lineTo(cx - u * 0.35, cy - u * 0.15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#6f96b8';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - u * 0.75, cy + u * 0.45);
+    ctx.quadraticCurveTo(cx - u * 0.2, cy + u * 0.15, cx + u * 0.15, cy + u * 0.35);
+    ctx.stroke();
+  } else if (art === 'teacup_bug') {
+    // Steaming teacup crayon sketch
+    ctx.fillStyle = '#6c8e7a';
+    ctx.beginPath();
+    ctx.arc(cx, cy + u * 0.1, u * 0.45, 0, Math.PI);
+    ctx.fill();
+    ctx.strokeStyle = '#c58b4e';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - u * 0.12, cy - u * 0.1); ctx.lineTo(cx - u * 0.12, cy - u * 0.55);
+    ctx.moveTo(cx + u * 0.14, cy - u * 0.1); ctx.lineTo(cx + u * 0.14, cy - u * 0.55);
+    ctx.stroke();
+  } else {
+    // Starry sky / meadow doodle
+    ctx.fillStyle = '#384b6e';
+    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.fillStyle = '#f5d263';
+    for (const [dx, dy] of [[-0.4, -0.35], [0.35, -0.25], [0, 0.22]]) {
+      ctx.beginPath();
+      ctx.arc(cx + dx * u, cy + dy * u, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Cheerful fridge magnet holding the paper up
+  ctx.fillStyle = '#4f826a';
+  ctx.beginPath();
+  ctx.arc(x + w * 0.5, y + 2, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFridge(ctx, L, ch, state) {
   const { x, y, w, h } = L.fridgeRect;
   if (w < 50 || h < 70) return;
 
@@ -401,11 +601,39 @@ function drawFridge(ctx, L, ch) {
     ctx.fillRect(px + 6, seamY + 16, 34, 32);
     drawCrayonSun(px + 48, seamY + 28, Math.min(36, w - 72), 40, true);
   } else {
-    // Age 22: Graduation photo + postcards + yellowed age-6 sun still holding on!
+    // Age 22: Graduation photo tailored to who she became + yellowed age-6 sun still holding on!
+    const gpKind = state?.grownUp?.gradPhoto || 'writes';
     ctx.fillStyle = '#fffdf7';
-    ctx.fillRect(px + 2, y + 8, 40, 34);
-    ctx.fillStyle = '#334055';
-    ctx.fillRect(px + 6, y + 12, 32, 24);
+    ctx.fillRect(px + 2, y + 8, 46, 38);
+    ctx.fillStyle = gpKind === 'worms' ? '#496b4d' : gpKind === 'bikes' ? '#3d5066' : gpKind === 'teaches' ? '#3b5c49' : '#334055';
+    ctx.fillRect(px + 6, y + 12, 38, 26);
+    // Tiny vocation detail inside the graduation photo!
+    if (gpKind === 'worms') {
+      // Field hat & magnifying glass glint
+      ctx.fillStyle = '#d8b468';
+      ctx.fillRect(px + 14, y + 18, 20, 4);
+      ctx.strokeStyle = '#f5e8c8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(px + 33, y + 28, 5, 0, Math.PI * 2); ctx.stroke();
+    } else if (gpKind === 'bikes') {
+      // Bicycle wheel spokes in workshop photo
+      ctx.strokeStyle = '#dce4ee';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(px + 25, y + 25, 9, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px + 16, y + 25); ctx.lineTo(px + 34, y + 25); ctx.moveTo(px + 25, y + 16); ctx.lineTo(px + 25, y + 34); ctx.stroke();
+    } else if (gpKind === 'teaches') {
+      // Chalkboard star & tiny apple
+      ctx.fillStyle = '#f3d166';
+      ctx.beginPath(); ctx.arc(px + 16, y + 20, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#d95443';
+      ctx.beginPath(); ctx.arc(px + 33, y + 28, 4.2, 0, Math.PI * 2); ctx.fill();
+    } else {
+      // Graduation cap & open notebook
+      ctx.fillStyle = '#f5e5c0';
+      ctx.fillRect(px + 15, y + 24, 18, 10);
+      ctx.fillStyle = '#202836';
+      ctx.fillRect(px + 16, y + 15, 16, 4);
+    }
     // Postcard from the city
     ctx.fillStyle = '#e6c99a';
     ctx.fillRect(px, seamY + 12, 46, 32);
@@ -413,6 +641,25 @@ function drawFridge(ctx, L, ch) {
     ctx.lineWidth = 1;
     ctx.strokeRect(px, seamY + 12, 46, 32);
     drawCrayonSun(px + 44, seamY + 34, Math.min(38, w - 68), 40, true);
+  }
+
+  // Persistent drawings from your conversations (e.g., worm in a bonnet at 6 -> faded at 17 & 22!)
+  const memArts = state?.memory?.fridgeArts || [];
+  if (memArts.length > 0 && w >= 72) {
+    const first = memArts[0];
+    const ageDiff = Math.max(0, ch.age - first.atAge);
+    const mw = Math.min(48, Math.max(30, w * 0.34));
+    const mh = Math.min(44, Math.max(28, h * 0.24));
+    // Place neatly on the right half of the freezer or lower door without covering the handle
+    const mx = Math.min(x + w - mw - 22, px + (w > 120 ? pw + 8 : 26));
+    const my = ch.age === 6 ? y + 10 : Math.min(y + h - mh - 4, seamY + 66);
+    if (my + mh < y + h + 10) {
+      drawMemoryFridgeArt(ctx, first.art, mx, my, mw, mh, ageDiff);
+    }
+    if (memArts.length > 1 && w > 128 && h > 165) {
+      const second = memArts[1];
+      drawMemoryFridgeArt(ctx, second.art, px + 6, Math.min(y + h - 38, seamY + 74), 38, 34, Math.max(0, ch.age - second.atAge));
+    }
   }
   ctx.restore();
 }
@@ -529,8 +776,11 @@ function drawGranddaughter(ctx, L, ch, state) {
   const cy = L.girlY;
   const age = ch.age;
 
-  // Breathing bob
-  const breath = Math.sin(state.clock * 2.1) * 1.8 * s;
+  // Breathing bob + subtle expressive nod/snort/quiet posture
+  const nodBob = state.mood === 'nod' ? Math.sin(state.clock * 11) * 3.2 * s : 0;
+  const snortBob = state.mood === 'snort' ? Math.abs(Math.sin(state.clock * 14)) * -2.8 * s : 0;
+  const quietDrop = state.mood === 'quiet' ? 4 * s : 0;
+  const breath = Math.sin(state.clock * 2.1) * 1.8 * s + nodBob + snortBob + quietDrop;
 
   ctx.save();
   ctx.translate(cx, cy + breath);
@@ -569,17 +819,18 @@ function drawGranddaughter(ctx, L, ch, state) {
   const headY = (age === 6 ? -8 : age === 9 ? -14 : age === 13 ? -22 : -28) * s;
   const headR = (age === 6 ? 37 : age === 9 ? 36 : age === 13 ? 35 : 34) * s;
 
-  // Shoulders & clothing
+  // Shoulders & clothing (Age 22 coat & scarf reflect who she grew up to be!)
+  const grown = age === 22 ? state.grownUp : null;
   const shirtColor = {
     6: '#e57b5b',   // coral overalls/tee
     9: '#598bb8',   // striped sweater
     13: '#5a637c',  // slate hoodie
     17: '#4c7b68',  // sage cardigan
-    22: '#a45646',  // warm burgundy wool coat
+    22: grown?.coatColor || '#a45646',
   }[age];
 
   ctx.fillStyle = shirtColor;
-  ctx.strokeStyle = '#3d281c';
+  ctx.strokeStyle = age === 22 && grown?.coatBorder ? grown.coatBorder : '#3d281c';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(-58 * bodyScale * s, 94 * s);
@@ -618,9 +869,9 @@ function drawGranddaughter(ctx, L, ch, state) {
     ctx.moveTo(10 * s, 30 * s); ctx.lineTo(12 * s, 64 * s);
     ctx.stroke();
   } else if (age === 22) {
-    // Cozy cream knitted scarf
-    ctx.fillStyle = '#efe2c7';
-    ctx.strokeStyle = '#8b7359';
+    // Scarf & vocation lapel detail matching who she became
+    ctx.fillStyle = grown?.scarfColor || '#efe2c7';
+    ctx.strokeStyle = grown?.scarfBorder || '#8b7359';
     ctx.lineWidth = 1.8;
     rrect(ctx, -28 * s, 18 * s, 56 * s, 22 * s, 10 * s);
     ctx.fill();
@@ -628,6 +879,49 @@ function drawGranddaughter(ctx, L, ch, state) {
     rrect(ctx, 8 * s, 32 * s, 16 * s, 44 * s, 6 * s);
     ctx.fill();
     ctx.stroke();
+    // Little lapel pin / pocket detail (worm leaf, fountain pen, wrench pin, or chalk/brooch)
+    ctx.fillStyle = grown?.pinColor || '#d4b054';
+    ctx.beginPath();
+    ctx.arc(-26 * s, 50 * s, 4.2 * s, 0, Math.PI * 2);
+    ctx.fill();
+    if (grown?.id === 'writes') {
+      ctx.strokeStyle = '#2d2420';
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.moveTo(-26 * s, 42 * s);
+      ctx.lineTo(-26 * s, 56 * s);
+      ctx.stroke();
+    }
+  }
+
+  // At Age 6 when she looks up to ask you something, she's holding a red checker in the air and forgot about it!
+  if (age === 6 && state.talk?.status === 'asking') {
+    ctx.save();
+    const liftY = 18 * s + Math.sin(state.clock * 3.2) * 2.5 * s;
+    // Little raised forearm & hand
+    ctx.strokeStyle = shirtColor;
+    ctx.lineWidth = 14 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(42 * s, 58 * s);
+    ctx.quadraticCurveTo(58 * s, 36 * s, 56 * s, liftY);
+    ctx.stroke();
+    ctx.fillStyle = '#f8d3b4';
+    ctx.strokeStyle = '#533525';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(56 * s, liftY - 2 * s, 8.5 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Forgotten red checker held up in the air!
+    ctx.fillStyle = '#c83a2d';
+    ctx.strokeStyle = '#6c1c15';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(58 * s, liftY - 12 * s, 10 * s, 8 * s, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Folded arms when she catches you losing!
@@ -740,9 +1034,9 @@ function drawGranddaughter(ctx, L, ch, state) {
   ctx.quadraticCurveTo(headR * 0.2, headY - headR * 0.42, -headR * 0.96, headY - 6 * s);
   ctx.fill();
 
-  // Warm rosy cheeks (stronger when caught cheating or laughing!)
-  ctx.fillStyle = state.mood === 'blush' || state.mood === 'happy' || state.mood === 'warm'
-    ? 'rgba(232, 114, 98, 0.46)'
+  // Warm rosy cheeks (stronger when caught cheating, snorting, or laughing!)
+  ctx.fillStyle = state.mood === 'blush' || state.mood === 'happy' || state.mood === 'warm' || state.mood === 'snort'
+    ? 'rgba(232, 114, 98, 0.48)'
     : 'rgba(232, 128, 108, 0.25)';
   ctx.beginPath();
   ctx.ellipse(-headR * 0.54, headY + headR * 0.24, 9 * s, 5.5 * s, 0, 0, Math.PI * 2);
@@ -751,12 +1045,19 @@ function drawGranddaughter(ctx, L, ch, state) {
 
   // ---------- EXPRESSIVE LIVE EYE TRACKING ----------
   // Compute world coordinates of what she is looking at!
+  const lookingAtYou = state.mood === 'glare' || state.mood === 'caught' || state.mood === 'warm'
+    || state.mood === 'talk' || state.mood === 'look' || state.mood === 'nod'
+    || state.gaze?.mode === 'you';
   let targetX = cx;
   let targetY = L.boardY + L.boardSize * 0.5;
-  if (state.mood === 'glare' || state.mood === 'caught' || state.mood === 'warm') {
+  if (lookingAtYou) {
     // Looking straight UP at the grandparent!
     targetX = cx;
     targetY = cy + headY + 12;
+  } else if (state.mood === 'quiet') {
+    // Dropped gaze after "...never mind."
+    targetX = cx;
+    targetY = L.tableY + 20;
   } else if (state.squirrelTimer > 0 && !state.squirrelIgnored) {
     targetX = L.windowRect.x + L.windowRect.w * 0.5;
     targetY = L.windowRect.y + L.windowRect.h * 0.5;
@@ -775,7 +1076,7 @@ function drawGranddaughter(ctx, L, ch, state) {
   const eyeY = headY + 2 * s;
   const eyeOff = headR * 0.37;
   const eyeR = 7.4 * s;
-  const blink = (state.clock % 4.3) > 4.16;
+  const blink = state.mood !== 'look' && (state.clock % 4.3) > 4.16;
   const squint = state.mood === 'glare' || state.mood === 'caught' || state.suspicion >= 2;
 
   for (const side of [-1, 1]) {
@@ -786,10 +1087,17 @@ function drawGranddaughter(ctx, L, ch, state) {
     const dy = targetY - worldEY;
     const dist = Math.hypot(dx, dy) || 1;
     const maxShift = 3.2 * s;
-    const px = (state.mood === 'glare' || state.mood === 'caught') ? 0 : (dx / dist) * Math.min(maxShift, dist * 0.03);
-    const py = (state.mood === 'glare' || state.mood === 'caught') ? -0.8 * s : (dy / dist) * Math.min(maxShift, dist * 0.03);
+    const px = lookingAtYou ? 0 : (dx / dist) * Math.min(maxShift, dist * 0.03);
+    const py = lookingAtYou ? -0.6 * s : (dy / dist) * Math.min(maxShift, dist * 0.03);
 
-    if (blink) {
+    if (state.mood === 'snort') {
+      // Crinkled happy laughing eyes (^ ^)
+      ctx.strokeStyle = '#3b2416';
+      ctx.lineWidth = 2.4 * s;
+      ctx.beginPath();
+      ctx.arc(ex, eyeY + 2 * s, eyeR * 0.85, Math.PI + 0.25, Math.PI * 2 - 0.25);
+      ctx.stroke();
+    } else if (blink) {
       ctx.strokeStyle = '#3b2416';
       ctx.lineWidth = 2.2 * s;
       ctx.beginPath();
@@ -824,10 +1132,19 @@ function drawGranddaughter(ctx, L, ch, state) {
     if (state.mood === 'glare' || state.mood === 'caught') {
       ctx.moveTo(ex - 7 * s, eyeY - (10 + side * 2) * s);
       ctx.lineTo(ex + 7 * s, eyeY - (10 - side * 2) * s);
-    } else if (state.mood === 'sad') {
+    } else if (state.mood === 'sad' || state.mood === 'quiet') {
       ctx.moveTo(ex - 7 * s, eyeY - (9 - side * 2.5) * s);
       ctx.lineTo(ex + 7 * s, eyeY - (9 + side * 2.5) * s);
-    } else if (state.mood === 'hum22') {
+    } else if (state.mood === 'look') {
+      // Long thoughtful look: one eyebrow gently arched!
+      const arch = side > 0 ? 3.5 : 0;
+      ctx.moveTo(ex - 7 * s, eyeY - (11 + arch * 0.3) * s);
+      ctx.quadraticCurveTo(ex, eyeY - (12.5 + arch) * s, ex + 7 * s, eyeY - (11 + arch * 0.3) * s);
+    } else if (state.mood === 'talk') {
+      // Open, curious raised eyebrows
+      ctx.moveTo(ex - 7 * s, eyeY - 12.5 * s);
+      ctx.quadraticCurveTo(ex, eyeY - 15.5 * s, ex + 7 * s, eyeY - 12.5 * s);
+    } else if (state.mood === 'hum22' || state.mood === 'nod') {
       ctx.moveTo(ex - 7 * s, eyeY - 12 * s);
       ctx.quadraticCurveTo(ex, eyeY - 15 * s, ex + 7 * s, eyeY - 11.5 * s);
     } else {
@@ -842,9 +1159,9 @@ function drawGranddaughter(ctx, L, ch, state) {
   ctx.strokeStyle = '#533525';
   ctx.lineWidth = 2.1 * s;
   ctx.lineCap = 'round';
-  if (state.mood === 'happy' || state.mood === 'warm') {
+  if (state.mood === 'happy' || state.mood === 'warm' || state.mood === 'snort') {
     ctx.beginPath();
-    ctx.arc(0, mouthY - 3 * s, 10 * s, 0.15, Math.PI - 0.15);
+    ctx.arc(0, mouthY - 3 * s, (state.mood === 'snort' ? 11.5 : 10) * s, 0.15, Math.PI - 0.15);
     ctx.stroke();
     if (age === 9) {
       // Cute missing front tooth gap grin!
@@ -852,19 +1169,36 @@ function drawGranddaughter(ctx, L, ch, state) {
       ctx.fillRect(-5 * s, mouthY + 1 * s, 4 * s, 4 * s);
       ctx.fillRect(2 * s, mouthY + 1 * s, 4 * s, 4 * s);
     }
+  } else if (state.mood === 'talk') {
+    // Open curious little mouth mid-question
+    ctx.fillStyle = '#a84b44';
+    ctx.beginPath();
+    ctx.ellipse(0, mouthY + 1 * s, 4.5 * s, 3.6 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   } else if (state.mood === 'sad') {
     ctx.beginPath();
     ctx.arc(0, mouthY + 7 * s, 7 * s, Math.PI + 0.35, Math.PI * 2 - 0.35);
+    ctx.stroke();
+  } else if (state.mood === 'quiet') {
+    ctx.beginPath();
+    ctx.moveTo(-5 * s, mouthY + 2 * s);
+    ctx.quadraticCurveTo(0, mouthY + 4 * s, 5 * s, mouthY + 2 * s);
+    ctx.stroke();
+  } else if (state.mood === 'look') {
+    ctx.beginPath();
+    ctx.moveTo(-6 * s, mouthY + 1 * s);
+    ctx.quadraticCurveTo(2 * s, mouthY + 2 * s, 7 * s, mouthY - 1 * s);
     ctx.stroke();
   } else if (state.mood === 'glare' || state.mood === 'caught') {
     ctx.beginPath();
     ctx.moveTo(-8 * s, mouthY + 2 * s);
     ctx.lineTo(8 * s, mouthY + 1 * s);
     ctx.stroke();
-  } else if (state.mood === 'hum22') {
-    // Soft knowing little smile
+  } else if (state.mood === 'hum22' || state.mood === 'nod') {
+    // Soft knowing / warm little smile
     ctx.beginPath();
-    ctx.arc(0, mouthY - 2 * s, 7 * s, 0.2, Math.PI - 0.2);
+    ctx.arc(0, mouthY - 2 * s, 7.5 * s, 0.2, Math.PI - 0.2);
     ctx.stroke();
   } else {
     // Thinking face! At Age 6 her tongue pokes out the side!
@@ -887,6 +1221,10 @@ function drawGranddaughter(ctx, L, ch, state) {
 }
 
 function drawSpeechBubble(ctx, L, state) {
+  if (state.talk?.status === 'asking') {
+    drawTalkBubbleAndReplies(ctx, L, state);
+    return;
+  }
   if (!state.speech) return;
   const text = state.speech;
   const maxW = L.portrait ? Math.min(250, L.w - L.doorW - 36) : Math.min(290, L.w * 0.28);
@@ -923,6 +1261,131 @@ function drawSpeechBubble(ctx, L, state) {
   lines.forEach((ln, i) => {
     ctx.fillText(ln, bx + 14, by + 10 + (i + 0.5) * lh);
   });
+  ctx.restore();
+}
+
+// Handwritten question bubble beside her face + 3 non-blocking short reply chips.
+function drawTalkBubbleAndReplies(ctx, L, state) {
+  const talk = state.talk;
+  if (!talk || talk.status !== 'asking') return;
+  const b = L.talkBubbleRect;
+  const short = !L.portrait && L.h < 500;
+
+  ctx.save();
+  // Warm glow & handwritten paper bubble sized snugly to wrapped lines
+  const fontSize = short ? 12.5 : L.portrait ? 13.5 : 14.5;
+  ctx.font = `italic 700 ${fontSize}px Georgia, serif`;
+  const lines = wrapLines(ctx, talk.askText, b.w - 24).slice(0, 3);
+  const lh = short ? 15.5 : 18.5;
+  const bh = lines.length * lh + (short ? 14 : 18);
+  const by = L.portrait ? Math.min(L.tableY - bh - 6, b.y) : b.y;
+
+  ctx.fillStyle = 'rgba(62, 40, 22, 0.18)';
+  rrect(ctx, b.x + 3, by + 4, b.w, bh, 13);
+  ctx.fill();
+
+  ctx.fillStyle = '#fffdf3';
+  ctx.strokeStyle = '#735238';
+  ctx.lineWidth = 2.4;
+  rrect(ctx, b.x, by, b.w, bh, 13);
+  ctx.fill();
+  ctx.stroke();
+
+  // Speech pointer toward her face
+  ctx.fillStyle = '#fffdf3';
+  ctx.strokeStyle = '#735238';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (L.portrait) {
+    const tx = Math.max(b.x + 24, Math.min(b.x + b.w - 24, L.girlX));
+    ctx.moveTo(tx - 8, by + 1);
+    ctx.lineTo(tx, by - 9);
+    ctx.lineTo(tx + 8, by + 1);
+  } else {
+    const ty = Math.min(by + bh - 12, Math.max(by + 14, L.girlY - 12));
+    ctx.moveTo(b.x + 1, ty - 7);
+    ctx.lineTo(b.x - 10, ty);
+    ctx.lineTo(b.x + 1, ty + 7);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Faint ruled paper line under handwritten words
+  ctx.strokeStyle = 'rgba(130, 108, 165, 0.15)';
+  ctx.lineWidth = 1;
+  lines.forEach((_, i) => {
+    const ly = by + (short ? 9 : 11) + (i + 1) * lh - 2;
+    ctx.beginPath();
+    ctx.moveTo(b.x + 12, ly);
+    ctx.lineTo(b.x + b.w - 12, ly);
+    ctx.stroke();
+  });
+
+  // Handwritten ink words
+  ctx.fillStyle = '#33294d';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  lines.forEach((ln, i) => {
+    ctx.fillText(ln, b.x + 13, by + (short ? 7 : 9) + (i + 0.5) * lh);
+  });
+
+  // Three short reply chips (silly / honest / dodge — none is wrong!)
+  const extraShift = !L.portrait ? (bh - b.h) : 0;
+  for (let i = 0; i < Math.min(talk.replies.length, L.talkReplies.length); i++) {
+    const r = L.talkReplies[i];
+    const ry = r.baseY + extraShift;
+    // Keep hit-rect synced with rendered position without compounding across frames
+    r.y = ry;
+    const rp = talk.replies[i];
+
+    ctx.fillStyle = 'rgba(54, 34, 20, 0.16)';
+    rrect(ctx, r.x + 2, ry + 3, r.w, r.h, 10);
+    ctx.fill();
+
+    ctx.fillStyle = '#faf0d6';
+    ctx.strokeStyle = '#5c3d26';
+    ctx.lineWidth = 2;
+    rrect(ctx, r.x, ry, r.w, r.h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Small numbered pip (1 / 2 / 3)
+    const pipR = short ? 8 : 9.5;
+    const pipX = r.x + 14;
+    const pipY = ry + r.h * 0.5;
+    ctx.fillStyle = '#8c4b37';
+    ctx.beginPath();
+    ctx.arc(pipX, pipY, pipR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff6e0';
+    ctx.font = `700 ${short ? 10 : 11}px "Trebuchet MS", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), pipX, pipY + 0.5);
+
+    // Reply label
+    ctx.fillStyle = '#332115';
+    ctx.font = `700 ${short ? 11.5 : L.portrait ? 12.5 : 13}px "Trebuchet MS", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    let label = rp.label;
+    const avail = r.w - 34;
+    while (label.length > 6 && ctx.measureText(label).width > avail) {
+      label = label.slice(0, -2) + '…';
+    }
+    ctx.fillText(label, r.x + 28, pipY + 0.5);
+  }
+
+  // Tiny whisper hint under the 3rd reply on desktop
+  if (!L.portrait && !short && L.talkReplies.length === 3) {
+    const last = L.talkReplies[2];
+    ctx.fillStyle = 'rgba(72, 46, 26, 0.72)';
+    ctx.font = 'italic 600 11px Georgia, serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillText('tap a reply — or just move', last.x + last.w - 4, last.y + last.h + 4);
+  }
   ctx.restore();
 }
 
@@ -1273,8 +1736,9 @@ function drawHUD(ctx, L, ch, state) {
     ctx.fillText(ch.age === 17 ? 'Play for real' : 'Play to win', sx + 63, by + 17);
   }
 
-  // Cover-up trick buttons (Matches 1–3)
-  if (!ch.playForReal && state.phase === 'play') {
+  // Cover-up trick buttons (Matches 1–3; on portrait, yield cleanly to reply chips while she asks a question)
+  const hidePortraitTricks = L.portrait && state.talk?.status === 'asking';
+  if (!ch.playForReal && state.phase === 'play' && !hidePortraitTricks) {
     for (const btn of L.tricks) {
       const used = Boolean(state.usedTricks[btn.id]);
       const squirrelWarn = btn.id === 'squirrel' && state.squirrelUsedInEarlierMatch && !used;
@@ -1408,7 +1872,7 @@ export function renderScene(ctx, L, ch, state) {
   const title = state.mode === 'title';
   ctx.save();
   drawWallAndLighting(ctx, L, ch);
-  drawFridge(ctx, L, ch);
+  drawFridge(ctx, L, ch, state);
   if (title && state.notes?.length) drawFridgeNote(ctx, L, state.freshNotes > 0, state.clock);
   drawWindowAndSquirrel(ctx, L, ch, state);
   if (title && state.chairOut && L.chairRect) drawEmptyChair(ctx, L, state.clock);
@@ -1418,8 +1882,8 @@ export function renderScene(ctx, L, ch, state) {
   drawBoard(ctx, L, ch, state);
   drawDoorFrameStrip(ctx, L, state);
   if (state.mode === 'match') {
-    drawSpeechBubble(ctx, L, state);
     drawHUD(ctx, L, ch, state);
+    drawSpeechBubble(ctx, L, state);
   }
   ctx.restore();
 }

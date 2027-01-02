@@ -22,6 +22,16 @@ import { Chair } from './chair.mjs';
 import { herLayout, drawHerSide } from './herside.mjs';
 import { LOOKS, FIB_PAST, boardText, noteText, replay, starFib, talkedAbout } from './replay.mjs';
 import { TIN } from './tin.mjs';
+import {
+  createMemory,
+  pickMatchTalks,
+  buildAge22Talk,
+  recordReply,
+  recordNeverMind,
+  resolveGrownUp,
+  doorTalkLineForAge,
+  fillGP,
+} from './talks.mjs';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -117,6 +127,14 @@ const S = {
   chairOut: false,
   notes: [],
   freshNotes: 0,
+  memory: createMemory(1),
+  talkQueue: [],
+  talkReserve: null,
+  talk: null,
+  talkDelay: 0,
+  talkTriggerTurn: 1,
+  faceTimer: 0,
+  grownUp: null,
 };
 
 let L = computeLayout(window.innerWidth || 1100, window.innerHeight || 720);
@@ -155,6 +173,24 @@ function saveToGallery(entry) {
 
 function refreshGalleryButton() {
   openGalleryBtn.hidden = loadGallery().length === 0;
+}
+
+const RECENT_TALKS_KEY = 'dontyoudare_recent_talks';
+function loadRecentTalks() {
+  try {
+    const arr = JSON.parse(window.localStorage.getItem(RECENT_TALKS_KEY) || '[]');
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberRecentTalk(id) {
+  if (!id || id.startsWith('a22_')) return;
+  try {
+    const next = [id, ...loadRecentTalks().filter((x) => x !== id)].slice(0, 28);
+    window.localStorage.setItem(RECENT_TALKS_KEY, JSON.stringify(next));
+  } catch {}
 }
 
 // ---------- Server & Ballot Bridge ----------
@@ -269,6 +305,8 @@ function startChildhood(gp) {
   S.pendingMarks = [];
   S.variant = (S.variant + 1) % 2;
   S.runKey = '';
+  S.memory = createMemory(Math.floor(Math.random() * 1e9));
+  S.grownUp = null;
   link.send({ t: 'start' });
   titleEl.hidden = true;
   doorModal.hidden = true;
@@ -315,13 +353,112 @@ function startMatch(chapterIndex, keepCaught = false) {
   S.hoverDecoy = null;
   S.anim = null;
   S.girlTimer = 0;
+  S.talk = null;
+  S.faceTimer = 0;
   hidePrompt();
   doorModal.hidden = true;
   S.written = ch.playForReal ? null : { ch: chapterIndex, gp: S.gp, board: boardText(S.board), ev: [], at: S.clock };
 
+  // Set up conversations for this age (without repeating questions if she made you reset the board)
+  if (!keepCaught) {
+    if (ch.age === 22) {
+      S.grownUp = resolveGrownUp(S.memory);
+      S.speech = S.grownUp.intro22(S.gp);
+      S.talkQueue = [buildAge22Talk(S.memory, S.gp)];
+      S.talkReserve = null;
+      S.talkTriggerTurn = 2;
+      S.talkDelay = 0;
+    } else {
+      const { queue, reserve } = pickMatchTalks(S.memory, ch.age, loadRecentTalks());
+      S.talkQueue = queue;
+      S.talkReserve = reserve;
+      S.talkTriggerTurn = 1;
+      S.talkDelay = queue.length ? 0.55 : 0;
+      if (ch.age === 17 && S.memory.isQuiet) {
+        S.speech = '“Let’s just play.”';
+        S.tip = 'She’s quieter after being brushed off. One good answer opens her up again.';
+      } else if (ch.age === 13 && S.memory.isQuiet) {
+        S.speech = '“Your move.”';
+      }
+    }
+  } else {
+    S.talkDelay = S.talkQueue.length && ch.age < 22 ? 1.1 : 0;
+  }
+
   // Start her eyes on an interesting square
   pickNextGaze(false);
   announce(`${ch.title}. ${ch.subtitle} ${S.speech}`);
+}
+
+// ---------- Conversations While You Play ----------
+function openNextTalk() {
+  if (S.mode !== 'match' || S.phase !== 'play' || !S.talkQueue.length || S.talk?.status === 'asking') return false;
+  const ch = CHAPTERS[S.chapterIndex];
+  const question = S.talkQueue.shift();
+  rememberRecentTalk(question.id);
+  const askText = fillGP(question.ask, S.gp);
+  const replies = question.replies.map((rp) => ({ ...rp, label: fillGP(rp.label, S.gp) }));
+  S.talk = {
+    question,
+    askText,
+    replies,
+    status: 'asking',
+    reactTimer: 0,
+    openedAt: S.clock,
+  };
+  S.talkDelay = 0;
+  S.mood = 'talk';
+  S.speech = '';
+  S.gaze = { mode: 'you', r: -1, c: -1, isJump: false, jumpMove: null };
+  S.tip = ch.playForReal
+    ? (ch.age === 22 ? 'She’s asking you something from years ago. Answer her, or make your move.' : 'Tap a reply, or just make your move.')
+    : 'Her eyes are on you, not the board. Answer her — or move while she isn’t looking.';
+  sound.talkAsk();
+  announce(`${askText} Replies: ${replies.map((rp, i) => `${i + 1}: ${rp.label}`).join('. ')}`);
+  return true;
+}
+
+function answerTalk(replyIndex) {
+  if (S.mode !== 'match' || S.phase !== 'play' || S.talk?.status !== 'asking') return false;
+  const ch = CHAPTERS[S.chapterIndex];
+  const question = S.talk.question;
+  const idx = Math.max(0, Math.min(question.replies.length - 1, replyIndex));
+  const res = recordReply(S.memory, ch.age, question, idx, S.gp);
+
+  // Anonymous chat pause for Her Chair — never stores what was said!
+  if (!ch.playForReal) jot('chat');
+
+  S.mood = res.face || 'nod';
+  S.faceTimer = 2.8;
+  if (res.face === 'snort') sound.snort();
+  else sound.nod();
+  if (res.pinnedArt) sound.fridgePin();
+
+  S.speech = res.reactText;
+  S.talk = {
+    ...S.talk,
+    status: 'reacted',
+    reactTimer: 2.8,
+    reactText: res.reactText,
+    pinnedArt: res.pinnedArt,
+  };
+
+  if (res.justReopened && S.talkReserve) {
+    S.talkQueue.push(S.talkReserve);
+    S.talkReserve = null;
+    S.tip = 'Her shoulders drop a little. One good answer opened her right back up.';
+  } else if (res.pinnedArt) {
+    S.tip = 'A new crayon drawing went up on the fridge.';
+  } else if (question.isEcho22) {
+    S.tip = 'Your own words, all these years later.';
+  } else {
+    S.tip = ch.goalHint;
+  }
+
+  S.talkTriggerTurn = Math.max(S.turn + 2, 3);
+  pickNextGaze(false);
+  announce(S.speech);
+  return true;
 }
 
 // Writes down what the grandparent just did, and how long they took over it.
@@ -424,7 +561,24 @@ function executePlayerMove(move) {
   const ch = CHAPTERS[S.chapterIndex];
   const boardBefore = S.board;
   jot('p', { m: flat(move) });
-  const distracted = (S.squirrelTimer > 0 && !S.squirrelIgnored) || S.biscuitDistract > 0 || S.humDistract;
+
+  // The delicious dilemma: if you move while she's talking, her eyes were on you (no Doubt!),
+  // but she stops mid-sentence ("...never mind.") and won't ask that question again.
+  const missedTalk = S.talk?.status === 'asking' ? S.talk.question : null;
+  if (missedTalk) {
+    recordNeverMind(S.memory, ch.age, missedTalk);
+    S.talk = null;
+    S.talkDelay = 0;
+    S.talkTriggerTurn = Math.max(S.turn + 2, 3);
+    sound.neverMind();
+  } else if (S.talk?.status === 'reacted') {
+    S.talk = null;
+  }
+
+  const distracted = Boolean(missedTalk)
+    || (S.squirrelTimer > 0 && !S.squirrelIgnored)
+    || S.biscuitDistract > 0
+    || S.humDistract;
 
   const evalRes = analyzePlayerMove(boardBefore, move, {
     age: ch.age,
@@ -461,15 +615,23 @@ function executePlayerMove(move) {
     hideTo: true,
     t: 0,
     dur: move.jump ? 0.28 : 0.2,
-    onDone: () => onPlayerMoveLanded(evalRes, moreJumps, move.to),
+    onDone: () => onPlayerMoveLanded(evalRes, moreJumps, move.to, missedTalk),
   };
 }
 
-function onPlayerMoveLanded(evalRes, moreJumps, landedAt) {
+function onPlayerMoveLanded(evalRes, moreJumps, landedAt, missedTalk = null) {
   const ch = CHAPTERS[S.chapterIndex];
 
-  // Apply suspicion reaction in Matches 1–3
-  if (!ch.playForReal) {
+  if (missedTalk) {
+    S.mood = ch.age === 22 ? 'warm' : 'quiet';
+    S.faceTimer = 2.6;
+    S.speech = ch.age === 22 ? '“Same old focus on the board.”' : '“…never mind.”';
+    S.tip = ch.playForReal
+      ? 'She lets the question go.'
+      : 'No Doubt added — you slipped past it, and she won’t ask that one again.';
+    announce(S.speech);
+  } else if (!ch.playForReal) {
+    // Apply suspicion reaction in Matches 1–3
     if (evalRes.delta > 0) {
       S.suspicion = Math.min(ch.suspicionMax, S.suspicion + evalRes.delta);
       sound.glare();
@@ -790,6 +952,15 @@ function startNextPlayerTurn() {
     S.tip = 'You can call her out — or take the win. Both are good.';
   }
   pickNextGaze(true);
+
+  // Trigger the next queued conversation when the turn settles (including Age 22 returning question!)
+  if (S.talkQueue.length > 0 && !S.talk && promptEl.hidden) {
+    const cp = countPieces(S.board);
+    const shortBoard = ch.age < 22 && S.turn >= 2 && (cp.p <= 2 || cp.g <= 2);
+    if (S.turn >= S.talkTriggerTurn || shortBoard) {
+      S.talkDelay = 0.35;
+    }
+  }
 }
 
 // ---------- Match Outcomes ----------
@@ -874,11 +1045,12 @@ function callHerOut22() {
 function finishMatch22(ending, doubleThrow = false) {
   S.phase = 'ending22';
   S.mood = 'warm';
+  S.talk = null;
+  S.talkDelay = 0;
   sound.warmEnding();
+  const grown = S.grownUp || resolveGrownUp(S.memory);
   if (ending === 'call_out') {
-    S.speech = doubleThrow
-      ? `“Wait — are we BOTH trying to lose?! Come on, ${S.gp}, the kettle’s on.”`
-      : `“You taught me how to hum at the wrong piece, ${S.gp}. Since I was six. Come on, the kettle’s on.”`;
+    S.speech = grown.callOut22(S.gp, doubleThrow);
     showPrompt({
       title: 'You called her out',
       text: `She freezes for a heartbeat, just like she did at six — then laughs so warmly the whole kitchen lights up. ${S.speech}`,
@@ -886,7 +1058,7 @@ function finishMatch22(ending, doubleThrow = false) {
       onA: () => recordChapterMark('call_out'),
     });
   } else {
-    S.speech = `“Still got it, ${S.gp}. Good game.”`;
+    S.speech = grown.takeWin22(S.gp);
     showPrompt({
       title: 'You took the win',
       text: `Neither of you says a word about the jump she left behind. Her eyes crinkle at the corners. ${S.speech} (And this time, it’s the warmest sound in the world.)`,
@@ -898,6 +1070,8 @@ function finishMatch22(ending, doubleThrow = false) {
 
 // ---------- Door Frame Recording & Export ----------
 function recordChapterMark(outcome) {
+  const ch = CHAPTERS[S.chapterIndex];
+  const grown = S.chapterIndex === 4 ? (S.grownUp || resolveGrownUp(S.memory)) : null;
   const mark = makeDoorMark({
     chapterIndex: S.chapterIndex,
     gp: S.gp,
@@ -911,8 +1085,12 @@ function recordChapterMark(outcome) {
     caughtHerCheat: S.caughtHerCheat,
     acceptedRule: S.acceptedRule,
     squirrelBackfired: S.squirrelBackfired,
+    talkLine: doorTalkLineForAge(S.memory, ch.age),
+    grownUp: grown,
   });
 
+  S.talk = null;
+  S.talkDelay = 0;
   shareMatch(mark);
   S.marks[S.chapterIndex] = mark;
   if (S.usedTricks.squirrel) S.squirrelUsedInEarlierMatch = true;
@@ -926,6 +1104,8 @@ function recordChapterMark(outcome) {
       gp: S.gp,
       marks: S.marks.slice(),
       ending: outcome,
+      grownUp: grown?.id || '',
+      grownUpTitle: grown?.shortTitle || '',
     });
     openDoorModal('final', mark);
   } else {
@@ -964,9 +1144,12 @@ function openDoorModal(kind, latestMark = null, customEntry = null) {
   } else if (kind === 'final') {
     S.mode = 'final';
     doorHeading.textContent = 'One Childhood, Five Pencil Marks';
-    doorSub.textContent = latestMark?.outcome === 'call_out'
-      ? 'She learned every trick from the best.'
-      : 'Good game, all the way to the top of the frame.';
+    const grown = S.grownUp || resolveGrownUp(S.memory);
+    doorSub.textContent = grown
+      ? `${grown.shortTitle}. ${latestMark?.outcome === 'call_out' ? 'She learned every trick from the best.' : 'Good game, all the way to the top of the frame.'}`
+      : latestMark?.outcome === 'call_out'
+        ? 'She learned every trick from the best.'
+        : 'Good game, all the way to the top of the frame.';
     doorNextBtn.hidden = true;
     doorSaveBtn.hidden = false;
     doorCopyBtn.hidden = false;
@@ -1026,8 +1209,11 @@ function buildTextSummary(marks, gp) {
   const lines = [`Don't You Dare — ${gp}'s Kitchen Door Frame`];
   for (const m of marks) {
     if (!m) continue;
-    lines.push(`• Age ${m.age} (${m.heightCm} cm): ${m.quote}${m.scrawl ? ` [${m.scrawl}]` : ''}`);
+    const talk = m.talkLine ? ` — “${m.talkLine}”` : '';
+    lines.push(`• Age ${m.age} (${m.heightCm} cm): ${m.quote}${talk}${m.scrawl ? ` [${m.scrawl}]` : ''}`);
   }
+  const last = marks[4];
+  if (last?.grownUpLabel) lines.push(`Grew up: ${last.grownUpLabel}`);
   return lines.join('\n');
 }
 
@@ -1054,7 +1240,8 @@ function openGallery() {
     b.textContent = `${entry.gp}’s Door Frame · ${entry.date}`;
     const sm = document.createElement('small');
     const last = entry.marks?.[4];
-    sm.textContent = last ? `Age 22: ${last.quote}` : 'Completed childhood';
+    const who = entry.grownUpTitle ? `${entry.grownUpTitle} · ` : '';
+    sm.textContent = last ? `${who}Age 22: ${last.quote}` : 'Completed childhood';
     btn.append(b, sm);
     btn.onclick = () => {
       galleryModal.hidden = true;
@@ -1342,6 +1529,16 @@ canvas.addEventListener('pointerdown', (e) => {
   const { x, y } = getCanvasPoint(e);
   const ch = CHAPTERS[S.chapterIndex];
 
+  // 0. Conversation reply chips (board remains playable underneath/beside!)
+  if (S.talk?.status === 'asking' && L.talkReplies?.length) {
+    for (let i = 0; i < Math.min(S.talk.replies.length, L.talkReplies.length); i++) {
+      if (inRect(x, y, L.talkReplies[i])) {
+        answerTalk(i);
+        return;
+      }
+    }
+  }
+
   // 1. Door frame peek click
   if (inRect(x, y, L.doorRect) && S.marks.some(Boolean)) {
     openDoorModal('peek');
@@ -1362,10 +1559,13 @@ canvas.addEventListener('pointerdown', (e) => {
 
   // 4. Cover-up tricks & physical table props (Matches 1–3)
   if (!ch.playForReal) {
-    for (const btn of L.tricks) {
-      if (inRect(x, y, btn)) {
-        useTrick(btn.id);
-        return;
+    const portraitTalking = L.portrait && S.talk?.status === 'asking';
+    if (!portraitTalking) {
+      for (const btn of L.tricks) {
+        if (inRect(x, y, btn)) {
+          useTrick(btn.id);
+          return;
+        }
       }
     }
     if (!S.usedTricks.squirrel && inRect(x, y, L.windowRect)) {
@@ -1485,6 +1685,10 @@ soundBtn.onclick = () => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key === ' ' && chair && !lookBar.hidden && e.target !== leaveBtn) { e.preventDefault?.(); if (!e.repeat) chair.look(); return; }
+  if (S.mode === 'match' && S.phase === 'play' && S.talk?.status === 'asking' && (e.key === '1' || e.key === '2' || e.key === '3')) {
+    answerTalk(Number(e.key) - 1);
+    return;
+  }
   if (e.key === 'm' || e.key === 'M') {
     soundBtn.click();
   } else if (e.key === 'Escape') {
@@ -1524,6 +1728,8 @@ export const probe = {
   useTrick,
   callHerOut22,
   skipChainJump,
+  answerTalk,
+  openNextTalk,
   renderDoorFrameDataURL,
 };
 
@@ -1564,6 +1770,22 @@ function step(dt) {
   }
   if (S.biscuitDistract > 0) {
     S.biscuitDistract = Math.max(0, S.biscuitDistract - dt);
+  }
+
+  // Conversation timing & reaction fade
+  if (S.mode === 'match' && S.phase === 'play' && promptEl.hidden && !S.talk && S.talkQueue.length > 0 && S.talkDelay > 0 && !S.drag && !S.chainPiece) {
+    S.talkDelay -= dt;
+    if (S.talkDelay <= 0) openNextTalk();
+  }
+  if (S.talk?.status === 'reacted') {
+    S.talk.reactTimer -= dt;
+    if (S.talk.reactTimer <= 0) S.talk = null;
+  }
+  if (S.faceTimer > 0) {
+    S.faceTimer -= dt;
+    if (S.faceTimer <= 0 && ['snort', 'look', 'nod', 'quiet'].includes(S.mood)) {
+      S.mood = 'think';
+    }
   }
 
   // Natural hover-over-decoy hum timer!
@@ -1621,7 +1843,8 @@ function step(dt) {
   }
 
   // Wandering eye gaze during player turn (and on title screen!)
-  const canWander = (S.mode === 'title') || (S.mode === 'match' && S.phase === 'play' && S.squirrelTimer === 0 && S.biscuitDistract === 0 && !S.humDistract);
+  const talkingNow = S.talk?.status === 'asking';
+  const canWander = (S.mode === 'title') || (S.mode === 'match' && S.phase === 'play' && !talkingNow && S.squirrelTimer === 0 && S.biscuitDistract === 0 && !S.humDistract);
   if (canWander) {
     S.gazeTimer -= dt;
     if (S.gazeTimer <= 0) {

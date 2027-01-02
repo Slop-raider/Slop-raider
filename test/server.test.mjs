@@ -139,6 +139,9 @@ test('server, Ballot desk, and full 5-match childhood playthrough', async (t) =>
     assert.ok(S.squirrelTimer > 4, 'squirrel distracts her on first use');
 
     // Play through Matches 1, 2, 3 (ages 6, 9, 13) by making safe non-jump moves & using tricks!
+    // Also exercise answering her questions, pinning fridge drawings, and the "...never mind." zero-Doubt skip!
+    let answeredCount = 0;
+    let sawNeverMind = false;
     for (let ch = 0; ch < 5; ch++) {
       assert.equal(S.chapterIndex, ch, 'on chapter ' + ch);
       if (ch === 1) {
@@ -162,6 +165,29 @@ test('server, Ballot desk, and full 5-match childhood playthrough', async (t) =>
           continue;
         }
         if (S.phase !== 'play') continue;
+
+        // Pause briefly like a human player when she is about to look up and ask something
+        if (S.talkDelay > 0 && !S.talk) {
+          await page.pump(40);
+        }
+
+        // When she asks a question: answer it (except once at Age 9 to verify "...never mind." skips a jump with 0 Doubt!)
+        if (S.talk?.status === 'asking') {
+          const movesNow = allMoves(S.board, 'p');
+          if (ch === 1 && !sawNeverMind && movesNow.jumps.length > 0 && movesNow.steps.length > 0) {
+            const doubtBefore = S.suspicion;
+            await dragMove(movesNow.steps[0]);
+            await page.pump(18);
+            assert.equal(S.suspicion, doubtBefore, 'moving while she talks adds zero Doubt');
+            assert.match(S.speech, /never mind/i);
+            sawNeverMind = true;
+            continue;
+          }
+          assert.equal(probe.answerTalk(0), true, 'answered her question');
+          answeredCount++;
+          await page.pump(4);
+          continue;
+        }
 
         if (ch === 4 && S.hum22Seen) {
           // Call her out on the final match!
@@ -213,6 +239,10 @@ test('server, Ballot desk, and full 5-match childhood playthrough', async (t) =>
     }
 
     assert.equal(S.marks.filter(Boolean).length, 5, 'all 5 pencil marks recorded');
+    assert.ok(answeredCount >= 3, 'answered conversations across childhood');
+    assert.equal(sawNeverMind, true, 'tested never-mind zero-Doubt skip');
+    assert.ok(S.marks[0].talkLine.length > 0, 'Age 6 door mark carries handwritten talk line');
+    assert.ok(S.marks[4].grownUp.length > 0, 'Age 22 door mark records who she grew up to be');
     assert.equal(S.marks[4].outcome, 'call_out');
     assert.ok(page.audio.starts > 10, 'Web Audio played sounds');
 

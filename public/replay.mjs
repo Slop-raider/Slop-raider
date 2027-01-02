@@ -47,7 +47,7 @@ export function cleanMatch(raw) {
       if (!(e.k === 'tea' ? CHEATS : RULES).includes(e.kind)) throw Error('bad kind');
       out.kind = e.kind;
       out.ok = e.ok === true;
-    } else if (e.k !== 'stop' && !TRICKS.includes(e.k)) throw Error('bad event');
+    } else if (e.k !== 'stop' && e.k !== 'chat' && !TRICKS.includes(e.k)) throw Error('bad event');
     return out;
   });
   return { ch: raw.ch, gp: raw.gp, board: raw.board, ev };
@@ -75,7 +75,7 @@ export function replay(match, { strict = false } = {}) {
   const age = CHAPTERS[match.ch].age;
   if (strict && !CHAPTERS[match.ch].boards.some((_, v) => boardText(dealBoard(match.ch, v)) === match.board)) throw Error('not a real deal');
   let board = boardFromText(match.board);
-  let side = 'p', chain = null, quiet = 0, over = false, turn = null, first = 0;
+  let side = 'p', chain = null, quiet = 0, over = false, turn = null, first = 0, chats = 0;
   const beats = [], turns = [], once = new Set();
   const only = (k) => { if (once.has(k)) throw Error('twice: ' + k); once.add(k); };
   const open = () => (turn ||= { n: turns.length + 1, first, fib: null, last: -1 });
@@ -143,9 +143,13 @@ export function replay(match, { strict = false } = {}) {
       if (!tea) { side = 'p'; first = beats.length; over = checkWinner(board, 'p') === 'g' || quiet >= QUIET_LIMIT; }
       continue;
     }
-    // Tricks and hesitations happen while the grandparent is thinking.
+    // Tricks, chats, and hesitations happen while the grandparent is thinking.
     if (side !== 'p') throw Error('trick out of turn');
-    if (e.k === 'lift') { if (owner(board[e.m[0]][e.m[1]]) !== 'p') throw Error('lifted nothing'); } else only(e.k);
+    if (e.k === 'lift') { if (owner(board[e.m[0]][e.m[1]]) !== 'p') throw Error('lifted nothing'); }
+    else if (e.k === 'chat') {
+      chats++;
+      if (chats > 4) throw Error('too many chats');
+    } else only(e.k);
     if (e.m) beat.at = e.m;
     beats.push(beat);
   }
