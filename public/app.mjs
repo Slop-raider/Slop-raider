@@ -18,6 +18,10 @@ import { computeLayout, squareCenter, pixelToSquare, renderScene } from './art.m
 import { drawDoorFramePoster, renderDoorFrameDataURL } from './doorframe.mjs';
 import { Sound } from './sound.mjs';
 import { Link, whoAmI } from './link.mjs';
+import { Chair } from './chair.mjs';
+import { herLayout, drawHerSide } from './herside.mjs';
+import { LOOKS, FIB_PAST, boardText, noteText, replay, starFib, talkedAbout } from './replay.mjs';
+import { TIN } from './tin.mjs';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -50,10 +54,16 @@ const galleryModal = document.getElementById('gallery-modal');
 const galleryList = document.getElementById('gallery-list');
 const galCloseBtn = document.getElementById('gal-close');
 
+const $ = (id) => document.getElementById(id);
+const sitBtn = $('sit-chair'), noteBtn = $('open-note'), doorChairBtn = $('door-chair'), shareLine = $('share-line');
+const lookBar = $('look-bar'), lookBtn = $('look-up'), leaveBtn = $('leave-chair');
+const seatModal = $('seat-modal'), seatHeading = $('seat-heading'), seatSub = $('seat-sub'), seatRows = $('seat-rows'), seatAsk = $('seat-ask'), seatTell = $('seat-tell'), seatKeep = $('seat-keep');
+const noteModal = $('note-modal'), noteTextEl = $('note-text'), noteStar = $('note-star'), noteShow = $('note-show'), noteNext = $('note-next'), noteClose = $('note-close');
+
 const sound = new Sound();
 
 const S = {
-  mode: 'title', // 'title' | 'match' | 'mark' | 'final'
+  mode: 'title', // 'title' | 'match' | 'mark' | 'final' | 'chair'
   phase: 'play', // 'play' | 'anim' | 'girl_think' | 'tea' | 'rule' | 'caught' | 'accidental' | 'hum22_beat' | 'ending22'
   gp: 'Grandpa',
   chapterIndex: 0,
@@ -103,9 +113,17 @@ const S = {
   rewards: { vote: false, proposal: false },
   pendingMarks: [],
   peekingDoor: false,
+  written: null, // this match so far, for whoever sits in her chair
+  chairOut: false,
+  notes: [],
+  freshNotes: 0,
 };
 
 let L = computeLayout(window.innerWidth || 1100, window.innerHeight || 720);
+let HL = null; // the same kitchen laid out from her chair
+let chair = null; // the match being watched
+let seat = null; // where that match came from
+let swing = null; // the camera on its way round the table
 
 function announce(text) {
   statusEl.textContent = text;
@@ -140,9 +158,24 @@ function refreshGalleryButton() {
 }
 
 // ---------- Server & Ballot Bridge ----------
+let known = false; // has the server told us who we are on this line?
 const link = new Link((msg) => {
   if (msg.t === 'table' && msg.stats) {
     S.stats = msg.stats;
+  } else if (msg.t === 'auth' || msg.t === 'guest') {
+    known = true;
+    flushChair();
+  } else if (msg.t === 'lost' || msg.t === 'taken') {
+    known = false;
+  } else if (msg.t === 'seat') {
+    takeSeat(msg);
+  } else if (msg.t === 'shared' || msg.t === 'unshared') {
+    keepChair({ outbox: cellar.outbox.filter((m) => m.id !== msg.id) });
+  } else if (msg.t === 'seated') {
+    if (seat?.ticket === msg.ticket) seat.tally = msg;
+    showTally();
+  } else if (msg.t === 'notes') {
+    pinNotes(msg.notes);
   } else if (msg.t === 'run') {
     S.runKey = msg.key || '';
     S.seed = msg.seed || 0;
@@ -284,11 +317,21 @@ function startMatch(chapterIndex, keepCaught = false) {
   S.girlTimer = 0;
   hidePrompt();
   doorModal.hidden = true;
+  S.written = ch.playForReal ? null : { ch: chapterIndex, gp: S.gp, board: boardText(S.board), ev: [], at: S.clock };
 
   // Start her eyes on an interesting square
   pickNextGaze(false);
   announce(`${ch.title}. ${ch.subtitle} ${S.speech}`);
 }
+
+// Writes down what the grandparent just did, and how long they took over it.
+function jot(k, more = {}) {
+  const w = S.written;
+  if (!w) return;
+  w.ev.push({ k, d: Math.round(Math.max(0, Math.min(6, S.clock - w.at)) * 10), ...more });
+  w.at = S.clock;
+}
+const flat = (move) => [...move.from, ...move.to];
 
 // ---------- Cover-Up Tricks (Matches 1–3) ----------
 function useTrick(id) {
@@ -303,6 +346,7 @@ function useTrick(id) {
     // Pull her eyes onto a non-jump square
     const { steps } = allMoves(S.board, 'p');
     const decoy = steps[0]?.from || [4, 3];
+    jot('hum', { m: decoy.slice() });
     S.gaze = { mode: 'board', r: decoy[0], c: decoy[1], isJump: false, jumpMove: null };
     S.gazeTimer = 6.0;
     S.mood = 'think';
@@ -311,6 +355,7 @@ function useTrick(id) {
     announce(S.speech);
   } else if (id === 'sigh') {
     S.usedTricks.sigh = true;
+    jot('sigh');
     sound.sigh();
     if (S.suspicion > 0) S.suspicion = Math.max(0, S.suspicion - 1);
     S.mood = 'happy';
@@ -323,6 +368,7 @@ function useTrick(id) {
     announce(S.speech);
   } else if (id === 'biscuits') {
     S.usedTricks.biscuits = true;
+    jot('biscuits');
     S.biscuitDistract = 5.5;
     sound.biscuits();
     S.mood = 'happy';
@@ -335,6 +381,7 @@ function useTrick(id) {
     announce(S.speech);
   } else if (id === 'squirrel') {
     S.usedTricks.squirrel = true;
+    jot('squirrel');
     sound.squirrel();
     if (!S.squirrelUsedInEarlierMatch) {
       // First time ever! Works like magic!
@@ -376,6 +423,7 @@ function useTrick(id) {
 function executePlayerMove(move) {
   const ch = CHAPTERS[S.chapterIndex];
   const boardBefore = S.board;
+  jot('p', { m: flat(move) });
   const distracted = (S.squirrelTimer > 0 && !S.squirrelIgnored) || S.biscuitDistract > 0 || S.humDistract;
 
   const evalRes = analyzePlayerMove(boardBefore, move, {
@@ -477,6 +525,7 @@ function skipChainJump() {
   const ch = CHAPTERS[S.chapterIndex];
   if (!S.chainPiece || S.phase !== 'play') return;
   const [r, c] = S.chainPiece;
+  jot('stop');
   const distracted = (S.squirrelTimer > 0 && !S.squirrelIgnored) || S.biscuitDistract > 0 || S.humDistract;
   if (!ch.playForReal && !distracted && S.gaze.mode === 'board' && Math.abs(S.gaze.r - r) <= 1 && Math.abs(S.gaze.c - c) <= 1) {
     S.suspicion = Math.min(ch.suspicionMax, S.suspicion + 1);
@@ -547,6 +596,7 @@ function triggerTeaCheat(cheat) {
         onA: () => {
           S.teaMoment = false;
           S.letHerCheat = true;
+          jot('tea', { m: flat(cheat), kind: cheat.kind, ok: true });
           sound.milkSpoon();
           S.mood = 'happy';
           S.speech = ch.age === 6 ? '“Is my tea ready?”' : '“Thanks for the tea!”';
@@ -559,6 +609,7 @@ function triggerTeaCheat(cheat) {
         onB: () => {
           S.teaMoment = false;
           S.caughtHerCheat = true;
+          jot('tea', { m: flat(cheat), kind: cheat.kind, ok: false });
           S.board = S.boardBeforeCheat;
           sound.clack();
           S.mood = 'blush';
@@ -608,6 +659,7 @@ function runGranddaughterTurn(chainFrom = null) {
             aLabel: '“Oh right, of course.”',
             onA: () => {
               S.acceptedRule = true;
+              jot('rule', { m: flat(move), kind: inv.kind, ok: true });
               sound.safeSkip();
               S.mood = 'happy';
               S.speech = '“See? I told you!”';
@@ -615,6 +667,7 @@ function runGranddaughterTurn(chainFrom = null) {
             },
             bLabel: '“Is that in the box?”',
             onB: () => {
+              jot('rule', { m: flat(move), kind: inv.kind, ok: false });
               S.mood = 'happy';
               S.speech = '“Uh-huh, on the back!”';
               startNextPlayerTurn();
@@ -668,6 +721,7 @@ function runGranddaughterTurn(chainFrom = null) {
 
 function executeGranddaughterMove(move) {
   const boardBefore = S.board;
+  jot('g', { m: flat(move) });
   const { board: nextBoard, captured, crowned, moreJumps } = applyMove(boardBefore, move);
   S.board = nextBoard;
   S.phase = 'anim';
@@ -859,6 +913,7 @@ function recordChapterMark(outcome) {
     squirrelBackfired: S.squirrelBackfired,
   });
 
+  shareMatch(mark);
   S.marks[S.chapterIndex] = mark;
   if (S.usedTricks.squirrel) S.squirrelUsedInEarlierMatch = true;
   sound.pencil();
@@ -881,7 +936,7 @@ function recordChapterMark(outcome) {
 function renderPosterCanvas(marksOverride = null, gpOverride = null) {
   const pctx = posterCanvas.getContext('2d');
   drawDoorFramePoster(pctx, posterCanvas.width, posterCanvas.height, {
-    marks: marksOverride || S.marks,
+    marks: starred(marksOverride || S.marks),
     gp: gpOverride || S.gp,
     stats: S.stats,
   });
@@ -891,6 +946,9 @@ function openDoorModal(kind, latestMark = null, customEntry = null) {
   S.peekingDoor = kind === 'peek';
   copyNote.textContent = '';
   updateRewardLine();
+  doorChairBtn.hidden = kind !== 'mark' && kind !== 'final';
+  shareLine.hidden = kind !== 'mark' || !latestMark?.shareId;
+  shareLine.textContent = 'This match goes across the table. Somebody will sit in her chair and watch your face.';
 
   if (kind === 'mark') {
     S.mode = 'mark';
@@ -947,7 +1005,7 @@ function openDoorModal(kind, latestMark = null, customEntry = null) {
 
 function downloadPoster(marks, gp) {
   try {
-    const url = renderDoorFrameDataURL({ marks, gp, stats: S.stats });
+    const url = renderDoorFrameDataURL({ marks: starred(marks), gp, stats: S.stats });
     if (!url) {
       copyNote.textContent = 'Door frame rendered!';
       return;
@@ -1007,6 +1065,242 @@ function openGallery() {
   galleryModal.hidden = false;
 }
 
+// ---------- Her Chair ----------
+// What this browser remembers about the other side of the table.
+const CHAIR_KEY = 'dontyoudare_chair';
+const cellar = { out: false, sat: 0, tin: 0, mine: [], seen: [], outbox: [], verdicts: [], read: {}, stars: [] };
+try {
+  const kept = JSON.parse(window.localStorage.getItem(CHAIR_KEY) || '{}') || {};
+  for (const k of Object.keys(cellar)) if (typeof kept[k] === typeof cellar[k] && Array.isArray(kept[k]) === Array.isArray(cellar[k])) cellar[k] = kept[k];
+} catch {}
+
+function keepChair(change) {
+  Object.assign(cellar, change);
+  try { window.localStorage.setItem(CHAIR_KEY, JSON.stringify(cellar)); } catch {}
+}
+
+function starred(marks) {
+  return marks.map((m) => (m?.shareId && cellar.stars.includes(m.shareId) ? { ...m, star: true } : m));
+}
+
+function newShareId() {
+  const b = crypto.getRandomValues(new Uint8Array(12));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+// A match she won, with at least one fib in it, goes across the table. Only board, moves and tricks.
+function shareMatch(mark) {
+  keepChair({ out: true });
+  if (!S.written || mark.outcome === 'accidental_win') return;
+  const { ch, gp, board, ev } = S.written;
+  const match = { ch, gp, board, ev };
+  S.written = null;
+  try { if (!replay(match, { strict: true }).fibs.length) return; } catch { return; }
+  mark.shareId = newShareId();
+  keepChair({ mine: [mark.shareId, ...cellar.mine].slice(0, 80), outbox: [...cellar.outbox, { id: mark.shareId, match }].slice(-4) });
+  flushChair();
+}
+
+function flushChair() {
+  if (!link.live || !known) return;
+  for (const m of cellar.outbox) link.send({ t: 'share', ...m });
+  for (const v of cellar.verdicts) link.send({ t: 'verdict', ...v });
+  if (cellar.verdicts.length) keepChair({ verdicts: [] });
+  askForNotes();
+}
+
+function askForNotes() { link.send({ t: 'notes', ids: cellar.mine }); }
+
+function pinNotes(notes) {
+  S.notes = [];
+  for (const n of Array.isArray(notes) ? notes : []) {
+    try { S.notes.push({ ...n, game: replay(n.match) }); } catch {}
+  }
+  const won = S.notes.filter((n) => starFib(n.sat, n.game.fibs.length) >= 0 && !cellar.stars.includes(n.id)).map((n) => n.id);
+  if (won.length) keepChair({ stars: [...won, ...cellar.stars].slice(0, 200) });
+  const fresh = (n) => n.sat.length > (cellar.read[n.id] || 0);
+  S.notes.sort((a, b) => fresh(b) - fresh(a));
+  S.freshNotes = S.notes.filter(fresh).length;
+  refreshTitle();
+}
+
+function refreshTitle() {
+  refreshGalleryButton();
+  S.chairOut = cellar.out || loadGallery().length > 0;
+  sitBtn.hidden = !S.chairOut;
+  noteBtn.hidden = !S.notes.length;
+  noteBtn.className = S.freshNotes ? 'fresh' : '';
+  noteBtn.textContent = S.freshNotes > 1 ? `${S.freshNotes} new notes on the fridge` : S.freshNotes ? 'A new note on the fridge' : 'Notes on the fridge';
+}
+
+function backToTitle() {
+  S.mode = 'title';
+  titleEl.hidden = false;
+  if (link.live) askForNotes();
+  refreshTitle();
+}
+
+// Asks for the match fewest people have seen; the tin is there when there is none.
+function sitDown() {
+  sound.unlock();
+  if (S.mode !== 'chair') seat = { from: S.mode };
+  const wanted = seat = { from: seat.from };
+  S.mode = 'chair';
+  titleEl.hidden = true;
+  doorModal.hidden = true;
+  hidePrompt();
+  if (!link.send({ t: 'sit', mine: cellar.mine, seen: cellar.seen })) return takeSeat({ none: true });
+  setTimeout(() => { if (seat === wanted) takeSeat({ none: true }); }, 1500);
+}
+
+function takeSeat(msg) {
+  if (!seat || seat.match || S.mode !== 'chair') return;
+  seat.real = Boolean(msg.match);
+  seat.match = msg.match || TIN[cellar.tin % TIN.length];
+  if (msg.match) { seat.ticket = msg.ticket; keepChair({ seen: [msg.tag, ...cellar.seen].slice(0, 150) }); }
+  else keepChair({ tin: (cellar.tin + 1) % TIN.length });
+  try { watch({ teach: cellar.sat === 0, onOver: showSeatResult }); } catch (err) {
+    console.error('Could not play that match:', err);
+    if (msg.match) { seat = { from: seat.from }; takeSeat({ none: true }); } else chairLeft();
+  }
+}
+
+function watch(options) {
+  const arriving = !chair;
+  chair = new Chair(seat.match, { sound, announce, ...options });
+  HL = herLayout(L.w, L.h, chair.age);
+  lookBar.hidden = false;
+  lookBtn.hidden = Boolean(chair.review);
+  if (arriving) { swing = { t: 0, way: 1 }; sound.swing(); }
+}
+
+function leaveChair() {
+  lookBar.hidden = true;
+  seatModal.hidden = true;
+  hidePrompt();
+  sound.swing();
+  swing = { t: 0, way: -1 };
+}
+
+function chairLeft() {
+  const from = seat?.from;
+  chair = null;
+  seat = null;
+  swing = null;
+  if (from === 'mark' || from === 'final') {
+    S.mode = from;
+    doorModal.hidden = false;
+  } else backToTitle();
+}
+
+function showSeatResult(result) {
+  seat.result = result;
+  lookBar.hidden = true;
+  const { gp } = seat.match, caught = result.rows.filter((r) => r.fate === 'caught').length, fibs = chair.game.fibs.length;
+  seatHeading.textContent = 'You won!';
+  seatSub.textContent = (caught === 0 ? `And ${gp} let you, ${fibs === 1 ? 'once' : fibs + ' times'}. You caught none of it.`
+    : `${gp} fibbed ${fibs === 1 ? 'once' : fibs + ' times'}. You caught ${caught === fibs ? (fibs === 1 ? 'it' : 'every one') : caught}.`)
+    + (seat.real ? ' Somebody really played this match.' : ' This match came out of the biscuit tin.');
+  seatRows.replaceChildren();
+  const FATES = { caught: 'You caught it', past: 'Got past you', spent: 'No looks left', wrong: 'You doubted them' };
+  for (const r of result.rows) {
+    const li = document.createElement('li'), what = document.createElement('span'), fate = document.createElement('b');
+    li.className = r.fate;
+    what.textContent = `Move ${r.n}: ${r.kind === 'honest' ? 'an honest move' : FIB_PAST[r.kind].toLowerCase()}`;
+    fate.textContent = FATES[r.fate];
+    li.append(what, fate);
+    seatRows.append(li);
+  }
+  seatAsk.textContent = `${gp} is waiting. What do you do?`;
+  seatTell.textContent = caught ? '“I saw that.”' : '“Did you let me win?”';
+  seatKeep.textContent = 'Hug them: “I won!”';
+  seatTell.onclick = () => endSeat('tell');
+  seatKeep.onclick = () => endSeat('keep');
+  seatModal.hidden = false;
+  announce(`${seatHeading.textContent} ${seatSub.textContent}`);
+}
+
+function endSeat(ending) {
+  seatModal.hidden = true;
+  chair.end(ending);
+  keepChair({ sat: cellar.sat + 1 });
+  if (seat.ticket) {
+    const v = { ticket: seat.ticket, looks: seat.result.looks, ending };
+    if (!link.send({ t: 'verdict', ...v })) keepChair({ verdicts: [...cellar.verdicts, v].slice(-5) });
+  }
+  if (ending === 'tell' && !seat.result.caught) chair.view.mine = '“Did you let me win?”';
+  const { gp } = seat.match;
+  showPrompt({
+    title: ending === 'keep' ? 'You kept the secret' : 'You told them',
+    text: ending === 'keep'
+      ? `${gp} holds on a moment longer than usual. At twenty-two you’ll hum, look at the wrong piece, and keep it again.`
+      : `${gp} laughs until the teacups rattle. Next time, they’ll have to lie better.`,
+    aLabel: 'Sit here again',
+    onA: () => sitDown(),
+    bLabel: 'Get down',
+    onB: () => leaveChair(),
+  });
+  seat.ended = promptText.textContent;
+  showTally();
+}
+
+function showTally() {
+  const t = seat?.tally;
+  if (!t || !seat.ended || promptEl.hidden || t.sits < 2) return;
+  promptText.textContent = `${seat.ended} ${t.sits} people have watched this match. ${t.caught} caught a fib.`;
+}
+
+// ---------- Notes on the Fridge ----------
+let noteAt = 0;
+function openNote(at = 0) {
+  if (!S.notes.length) return;
+  noteAt = at % S.notes.length;
+  const n = S.notes[noteAt], star = starFib(n.sat, n.game.fibs.length);
+  sound.paper();
+  noteTextEl.textContent = noteText(n.sat, n.game.fibs);
+  noteStar.textContent = star >= 0 ? `★ Nobody caught move ${n.game.fibs[star].n}. Gold star on your door frame.` : `You were ${n.match.gp}. She was ${n.game.age}.`;
+  noteNext.hidden = S.notes.length < 2;
+  noteModal.hidden = false;
+  if (n.sat.length > (cellar.read[n.id] || 0)) {
+    S.freshNotes = Math.max(0, S.freshNotes - 1);
+    const ids = new Set([...S.notes.map((x) => x.id), ...cellar.mine]);
+    keepChair({ read: Object.fromEntries(Object.entries({ ...cellar.read, [n.id]: n.sat.length }).filter(([id]) => ids.has(id))) });
+  }
+  refreshTitle();
+  announce(noteTextEl.textContent);
+}
+
+function showFib(n, index) {
+  noteModal.hidden = true;
+  titleEl.hidden = true;
+  S.mode = 'chair';
+  seat = { from: 'title', match: n.match };
+  watch({
+    review: index,
+    onReviewed: (turn) => {
+      const seen = n.sat.filter((s) => s[0] & (1 << turn.fibIndex)).length, next = n.game.fibs[index + 1];
+      showPrompt({
+        title: `Move ${turn.n}: ${FIB_PAST[turn.fib.kind].toLowerCase().replace('your', 'her')}`,
+        text: seen ? `${seen} of ${n.sat.length} saw this. Look at that face. Who would believe it?` : 'Nobody caught this one. Look at that face. Beautifully done.',
+        aLabel: 'Back to the kitchen',
+        onA: () => leaveChair(),
+        bLabel: next ? `Show me move ${next.n}` : '',
+        onB: next ? () => showFib(n, index + 1) : null,
+      });
+    },
+  });
+}
+
+sitBtn.onclick = () => sitDown();
+doorChairBtn.onclick = () => sitDown();
+noteBtn.onclick = () => openNote(0);
+noteNext.onclick = () => openNote(noteAt + 1);
+noteClose.onclick = () => { noteModal.hidden = true; };
+noteShow.onclick = () => { const n = S.notes[noteAt]; showFib(n, talkedAbout(n.sat, n.game.fibs.length).index); };
+lookBtn.onclick = () => { chair?.look(); };
+leaveBtn.onclick = () => leaveChair();
+setInterval(() => { if (S.mode === 'title' && link.live) askForNotes(); }, 45_000).unref?.();
+
 // ---------- Pointer / Touch Controls ----------
 function inRect(x, y, r) {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -1033,6 +1327,16 @@ function findSnapMove(px, py) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  const at = getCanvasPoint(e);
+  if (S.mode === 'chair' && chair && !swing && Math.hypot(at.x - HL.face.x, at.y - HL.face.y) <= HL.face.r * 1.12) {
+    chair.look();
+    return;
+  }
+  if (S.mode === 'title') {
+    if (S.notes.length && inRect(at.x, at.y, L.noteRect)) openNote(0);
+    else if (S.chairOut && L.chairRect && inRect(at.x, at.y, L.chairRect)) sitDown();
+    return;
+  }
   if (S.mode !== 'match' || S.phase !== 'play') return;
   sound.unlock();
   const { x, y } = getCanvasPoint(e);
@@ -1108,6 +1412,8 @@ canvas.addEventListener('pointerdown', (e) => {
       moved: false,
     };
     sound.pickup();
+    const lifts = S.written?.ev.filter((v) => v.k === 'lift').length || 0;
+    if (lifts < 12 && S.written?.ev.at(-1)?.k !== 'lift') jot('lift', { m: [sq.r, sq.c] });
     canvas.setPointerCapture?.(e.pointerId);
   }
 });
@@ -1165,9 +1471,7 @@ doorNextBtn.onclick = () => {
 };
 doorAgainBtn.onclick = () => {
   doorModal.hidden = true;
-  S.mode = 'title';
-  titleEl.hidden = false;
-  refreshGalleryButton();
+  backToTitle();
 };
 doorCloseBtn.onclick = () => {
   doorModal.hidden = true;
@@ -1180,10 +1484,13 @@ soundBtn.onclick = () => {
 };
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === ' ' && chair && !lookBar.hidden && e.target !== leaveBtn) { e.preventDefault?.(); if (!e.repeat) chair.look(); return; }
   if (e.key === 'm' || e.key === 'M') {
     soundBtn.click();
   } else if (e.key === 'Escape') {
     if (!galleryModal.hidden) galleryModal.hidden = true;
+    else if (!noteModal.hidden) noteModal.hidden = true;
+    else if (S.mode === 'chair' && chair && !swing && !lookBar.hidden) leaveChair();
     else if (S.peekingDoor) { doorModal.hidden = true; S.peekingDoor = false; }
   }
 });
@@ -1197,10 +1504,11 @@ function resize() {
   canvas.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   L = computeLayout(w, h);
+  if (chair) HL = herLayout(w, h, chair.age);
 }
 window.addEventListener('resize', resize);
 resize();
-refreshGalleryButton();
+refreshTitle();
 
 let lastT = performance.now();
 export const probe = {
@@ -1209,11 +1517,41 @@ export const probe = {
   sound,
   link,
   error: undefined,
+  get chair() { return chair; },
+  get HL() { return HL; },
+  get swing() { return swing; },
+  cellar,
   useTrick,
   callHerOut22,
   skipChainJump,
   renderDoorFrameDataURL,
 };
+
+// The camera goes round the table: one side of the kitchen slides out as the other slides in.
+function drawChairSide(dt) {
+  if (swing) {
+    swing.t += dt / 1.05;
+    if (swing.t >= 1) {
+      const back = swing.way < 0;
+      swing = null;
+      if (back) { chairLeft(); return false; }
+    }
+  } else chair.step(dt, HL);
+  chair.view.swinging = Boolean(swing);
+  lookBtn.disabled = !chair.canLook;
+  lookBtn.textContent = chair.canLook ? '“You did that on purpose.”' : chair.looks ? `Look up (${chair.looks} of ${LOOKS} left)` : 'No looks left';
+  if (!swing) { drawHerSide(ctx, HL, chair.match.gp, chair.view); return true; }
+  const t = swing.way > 0 ? swing.t : 1 - swing.t, e = t * t * (3 - 2 * t), x = Math.round(e * L.w);
+  ctx.save();
+  ctx.translate(-x, 0);
+  renderScene(ctx, L, CHAPTERS[S.chapterIndex], S);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(L.w - x, 0);
+  drawHerSide(ctx, HL, chair.match.gp, chair.view);
+  ctx.restore();
+  return true;
+}
 
 function step(dt) {
   S.clock += dt;
@@ -1234,6 +1572,7 @@ function step(dt) {
     if (S.hoverDecoy.time >= 0.85) {
       const hr = S.hoverDecoy.r, hc = S.hoverDecoy.c;
       S.usedTricks.hum = true;
+      jot('hum', { m: [hr, hc] });
       S.humDistract = true;
       S.hoverDecoy = null;
       sound.hum(false);
@@ -1296,13 +1635,15 @@ function frame(now) {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
     lastT = now;
     step(dt);
+    if (S.mode === 'chair' && chair && drawChairSide(dt)) return;
     const ch = CHAPTERS[S.chapterIndex];
     renderScene(ctx, L, ch, S);
   } catch (err) {
     probe.error = err;
     console.error('Frame failed:', err);
+  } finally {
+    requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
 }
 
 requestAnimationFrame(frame);

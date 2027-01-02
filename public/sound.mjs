@@ -137,6 +137,30 @@ export class Sound {
     this.tone(130, 0.24, { type: 'sine', vol: 0.12, delay: 0.12, endFreq: 98, attack: 0.01 });
   }
 
+  // Caught: a kettle that isn't there starts to whistle
+  fluster() {
+    this.tone(760, 0.5, { type: 'sine', vol: 0.07, endFreq: 1240, attack: 0.05 });
+    this.tone(1240, 0.3, { type: 'sine', vol: 0.05, delay: 0.46, endFreq: 1190, attack: 0.02 });
+    this.tone(196, 0.12, { type: 'triangle', vol: 0.12, endFreq: 150 });
+  }
+
+  // Doubted for nothing
+  hurt() {
+    this.tone(330, 0.3, { type: 'sine', vol: 0.09, endFreq: 294, attack: 0.03 });
+    this.tone(262, 0.55, { type: 'sine', vol: 0.08, delay: 0.26, endFreq: 233, attack: 0.04 });
+  }
+
+  // Walking round the table
+  swing() {
+    this.noise(0.5, { freq: 420, q: 0.8, vol: 0.07 });
+    this.noise(0.09, { freq: 300, q: 2, vol: 0.14, delay: 0.75 });
+  }
+
+  paper() {
+    this.noise(0.12, { freq: 3200, q: 1, vol: 0.06 });
+    this.noise(0.1, { freq: 2500, q: 1.2, vol: 0.05, delay: 0.13 });
+  }
+
   // Quiet chuckle when you skip a jump unobserved
   safeSkip() {
     this.tone(330, 0.09, { type: 'sine', vol: 0.05, endFreq: 370 });

@@ -234,6 +234,73 @@ test('server, Ballot desk, and full 5-match childhood playthrough', async (t) =>
     assert.equal(page.el('title').hidden, false);
     assert.equal(page.el('open-gallery').hidden, false);
 
+  });
+
+  await t.test('her chair: watch a match, look up, choose; then find the note on the fridge', async () => {
+    const mine = probe.cellar.mine.slice();
+    assert.ok(mine.length >= 1, 'her wins went across the table');
+    await until(() => probe.cellar.outbox.length === 0, 'server took them');
+    assert.equal(page.el('sit-chair').hidden, false);
+    assert.equal(page.el('open-note').hidden, true);
+
+    // Nobody else has played yet, so this one comes out of the tin.
+    page.el('sit-chair').click();
+    await page.until(() => probe.chair && !probe.swing);
+    assert.equal(page.el('title').hidden, true);
+    assert.equal(page.el('look-bar').hidden, false);
+    await pumpUntil(() => probe.chair.canLook && probe.chair.turn.fib, 'a fib to catch', 6000);
+    page.tap(probe.HL.face.x, probe.HL.face.y);
+    assert.equal(probe.chair.view.mood, 'fib');
+    await pumpUntil(() => !page.el('seat-modal').hidden, 'result', 9000);
+    assert.match(page.el('seat-rows').textContent, /You caught it/);
+    assert.match(page.el('seat-sub').textContent, /biscuit tin/);
+    page.el('seat-keep').click();
+    assert.equal(probe.chair.view.mood, 'hug');
+
+    // Somebody else's match is waiting for the next one.
+    const kid = await connect('kid');
+    kid.send({ t: 'share', id: 'kid-secret-share-id', match: { ch: 0, gp: 'Grandpa', ...probe.chair.match } });
+    await until(() => kid.last('shared'), 'kid shared');
+    page.el('prompt-a').click();
+    await page.until(() => probe.chair.phase !== 'ending');
+    await pumpUntil(() => !page.el('seat-modal').hidden, 'second result', 9000);
+    assert.match(page.el('seat-sub').textContent, /really played/);
+    await sleep(15);
+    page.el('seat-tell').click();
+    await until(() => { kid.send({ t: 'notes' }); return kid.last('notes')?.notes.length === 1; }, 'kid has a note');
+    page.el('prompt-b').click();
+    await pumpUntil(() => S.mode === 'title', 'back in the kitchen');
+    assert.equal(page.el('title').hidden, false);
+    assert.equal(page.el('look-bar').hidden, true);
+
+    // Two sitters believe everything in nana's matches: a note, and a gold star.
+    for (const who of ['ann', 'bob']) {
+      const c = await connect(who);
+      for (let i = 0; i <= mine.length; i++) {
+        c.got.length = 0;
+        c.send({ t: 'sit', seen: [] });
+        const seat = await until(() => c.last('seat'), 'a seat');
+        if (seat.none) break;
+        await sleep(15);
+        c.send({ t: 'verdict', ticket: seat.ticket, looks: [], ending: 'keep' });
+        await until(() => c.last('seated'), 'seated');
+      }
+      c.close();
+    }
+    probe.link.send({ t: 'notes', ids: [] });
+    await until(() => S.notes.length === mine.length, 'notes for nana');
+    assert.match(page.el('open-note').textContent, /new note/);
+    page.el('open-note').click();
+    assert.match(page.el('note-text').textContent, /Two people sat in my chair. Both believed you/);
+    assert.match(page.el('note-star').textContent, /Gold star/);
+    assert.ok(probe.cellar.stars.includes(mine[0]));
+    page.el('note-show').click();
+    await pumpUntil(() => probe.chair?.phase === 'reviewed', 'the moment again', 3000);
+    assert.match(page.el('prompt-text').textContent, /Nobody caught/);
+    page.el('prompt-a').click();
+    await pumpUntil(() => S.mode === 'title', 'home');
+    assert.ok(JSON.parse(page.store.get('dontyoudare_frames_nana'))[0].marks.some((m) => m.shareId === mine[0]), 'the saved frame knows its star');
+
     probe.link.taken = true;
     probe.link.ws.close();
   });
@@ -267,6 +334,8 @@ test('server, Ballot desk, and full 5-match childhood playthrough', async (t) =>
     stop();
     desk.up = false;
     const disk = JSON.parse(await readFile(file, 'utf8'));
+    assert.ok(disk.matches.length >= 2, 'matches are kept');
+    assert.ok(!/nana|kid/i.test(JSON.stringify(disk).replaceAll('kid-secret-share-id', '')), 'without names');
     assert.ok(disk.completed >= 1);
     assert.ok(disk.callOut >= 1);
 

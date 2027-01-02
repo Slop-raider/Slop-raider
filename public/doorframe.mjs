@@ -70,6 +70,25 @@ function drawDoodle(ctx, kind, x, y, scale = 1) {
   ctx.restore();
 }
 
+// For a fib nobody caught.
+export function drawGoldStar(ctx, x, y, r) {
+  ctx.save();
+  ctx.fillStyle = '#f0b62e';
+  ctx.strokeStyle = '#8f620d';
+  ctx.lineWidth = Math.max(1, r * 0.14);
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5 + 0.12, q = i % 2 ? r * 0.45 : r;
+    if (i) ctx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+    else ctx.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
 function wrapText(ctx, text, maxW) {
   const words = String(text || '').split(' ');
   const lines = [];
@@ -220,6 +239,8 @@ export function drawDoorFramePoster(ctx, w, h, { marks = [], gp = 'Grandpa', sta
     ctx.lineTo(markLineEnd - 3, y + 1.4);
     ctx.stroke();
     ctx.restore();
+
+    if (m.star) drawGoldStar(ctx, (markStartX + markLineEnd) / 2, y - h * 0.021, w * 0.021);
 
     // Age & Height label (neat grandparent pencil)
     ctx.textAlign = 'left';

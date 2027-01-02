@@ -8,7 +8,7 @@ import { recorder } from './recorder.mjs';
 
 const outDir = process.argv[2] || 'shots';
 const sizeArg = process.argv[3] || 'wide';
-const dims = sizeArg === 'phone' ? { width: 412, height: 820 } : { width: 1100, height: 720 };
+const dims = sizeArg === 'phone' ? { width: 412, height: 820 } : sizeArg === 'short' ? { width: 780, height: 380 } : { width: 1100, height: 720 };
 
 await mkdir(outDir, { recursive: true });
 const page = openPage({ ...dims, keep: true });
@@ -68,7 +68,57 @@ S.gaze = { mode: 'board', r: 2, c: 5, isJump: true };
 S.tip = 'You can call her out — or take the win. Both are good.';
 await snap('05-age22-hum');
 
-// 6. Final Shareable Door Frame Poster (720x1280)
+// 6. Her side of the table: thinking, tricks, caught, hurt, hugging, and the title with a note up
+const { replay } = await import('../public/replay.mjs');
+const { TIN } = await import('../public/tin.mjs');
+probe.link.taken = true;
+async function sit(i) {
+  S.mode = 'title';
+  probe.cellar.tin = i;
+  page.el('sit-chair').hidden = false;
+  page.el('sit-chair').click();
+  await page.pump(2);
+}
+const until = async (test) => { for (let i = 0; i < 9000 && !test(probe.chair?.view); i++) await page.pump(1); };
+async function away() { page.el('leave-chair').onclick(); await until(() => S.mode === 'title'); }
+await sit(0);
+await until(() => probe.swing?.t > 0.5);
+await snap('07-swing');
+await until((v) => v.rolling > 0.2 && v.rolling < 0.66);
+await snap('08-her-biscuits');
+await until(() => probe.chair.canLook && probe.chair.turn.fib);
+await snap('09-her-window');
+probe.chair.look();
+await page.pump(25);
+await snap('10-her-caught');
+await until((v) => v.hum && v.anim);
+await snap('13-her-hum');
+await away();
+await sit(0);
+await until(() => probe.chair.canLook && !probe.chair.turn.fib);
+probe.chair.look();
+await page.pump(25);
+await snap('12-her-hurt');
+await away();
+await sit(1);
+await until((v) => v.squirrel > 0.3 && v.squirrel < 0.6);
+await snap('11-her-squirrel');
+await until(() => probe.chair.phase === 'over');
+page.el('seat-keep').click();
+await page.pump(20);
+await snap('14-her-hug');
+await away();
+await sit(5);
+await until((v) => v.anim?.hers);
+await snap('15-her-age13');
+await away();
+S.notes = [{ id: 'x', match: TIN[0], sat: [[0, 3, 'keep']], game: replay(TIN[0]) }];
+S.freshNotes = 1;
+S.mode = 'title';
+S.chairOut = true;
+await snap('16-title');
+
+// 7. Final Shareable Door Frame Poster (720x1280)
 const finalMarks = [
   S.marks[0],
   S.marks[1],
@@ -76,6 +126,7 @@ const finalMarks = [
   S.marks[3],
   makeDoorMark({ chapterIndex: 4, gp: 'Grandpa', outcome: 'call_out' }),
 ];
+finalMarks[0].star = true;
 const pctx = recorder({ keep: true });
 drawDoorFramePoster(pctx, 720, 1280, {
   marks: finalMarks,
@@ -86,5 +137,6 @@ await writeFile(
   join(outDir, '06-doorframe-poster.json'),
   JSON.stringify({ width: 720, height: 1280, ops: pctx.ops, layers: [] })
 );
+if (probe.error) throw probe.error;
 console.log('Captured snapshots in', outDir);
 process.exit(0);

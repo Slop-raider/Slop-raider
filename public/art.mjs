@@ -3,8 +3,9 @@
 // expressive granddaughter with real eye-tracking across 5 ages, wooden 6x6 board, and table props.
 
 import { SIZE, isDark, owner, isKing } from './checkers.mjs';
+import { drawGoldStar } from './doorframe.mjs';
 
-function rrect(ctx, x, y, w, h, r) {
+export function rrect(ctx, x, y, w, h, r) {
   const rad = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + rad, y);
@@ -19,7 +20,7 @@ function rrect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function wrapLines(ctx, text, maxW) {
+export function wrapLines(ctx, text, maxW) {
   const words = String(text || '').split(' ');
   const out = [];
   let line = '';
@@ -123,7 +124,15 @@ export function computeLayout(w, h) {
     ? { x: boardX + boardSize * 0.5 - 85, y: boardY + boardSize + 14, w: 170, h: 42 }
     : { x: rightX + 6, y: boardY + 12, w: Math.min(172, propAreaW - 8), h: 46 };
 
+  // On the title: her chair pulled out beside the card, and a note under a fridge magnet
+  const cardEdge = w / 2 + Math.min(w * 0.46, 235);
+  const chairRect = w - cardEdge > 190 ? { x: cardEdge + 14, y: tableY - 118, w: 104, h: 190 } : null;
+  const noteRect = portrait
+    ? { x: fridgeRect.x + fridgeRect.w * 0.34, y: fridgeRect.y + 18, w: 46, h: 40 }
+    : { x: fridgeRect.x + fridgeRect.w - 84, y: fridgeRect.y + fridgeRect.h * 0.52, w: 58, h: 50 };
+
   return {
+    chairRect, noteRect,
     w, h, portrait, doorW, tableY,
     boardX, boardY, boardSize, sq,
     girlX, girlY, girlScale,
@@ -242,6 +251,7 @@ function drawDoorFrameStrip(ctx, L, state) {
     ctx.moveTo(x + w * 0.22, my);
     ctx.lineTo(x + w * 0.82, my - 1);
     ctx.stroke();
+    if (mark.star) drawGoldStar(ctx, x + w * 0.72, my - 11, 7);
 
     if (w >= 60) {
       ctx.fillStyle = /LIAR/.test(mark.scrawl) ? '#9a2f26' : '#4a3d33';
@@ -1351,12 +1361,58 @@ function drawHUD(ctx, L, ch, state) {
   ctx.restore();
 }
 
+// Her chair, pulled out and waiting for somebody.
+function drawEmptyChair(ctx, L, clock) {
+  const { x, y, w, h } = L.chairRect;
+  ctx.save();
+  ctx.fillStyle = `rgba(255, 226, 133, ${0.28 + 0.14 * Math.sin(clock * 2.6)})`;
+  ctx.beginPath(); ctx.ellipse(x + w / 2, y + h * 0.5, w * 0.78, h * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8b5c3b';
+  ctx.strokeStyle = '#4e311d';
+  ctx.lineWidth = 2.4;
+  for (const q of [0.1, 0.78]) { rrect(ctx, x + w * q, y + h * 0.6, w * 0.12, h * 0.4, 4); ctx.fill(); ctx.stroke(); }
+  rrect(ctx, x + w * 0.08, y, w * 0.84, h * 0.62, 14); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#6c4529';
+  for (const q of [0.24, 0.46, 0.68]) { rrect(ctx, x + w * q, y + h * 0.09, w * 0.1, h * 0.42, 4); ctx.fill(); }
+  ctx.fillStyle = '#a06d47';
+  rrect(ctx, x, y + h * 0.58, w, h * 0.1, 6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#cf5744';
+  ctx.strokeStyle = '#7e2f24';
+  rrect(ctx, x + 6, y + h * 0.45, w - 12, h * 0.15, 9); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,245,228,0.45)';
+  for (let i = 0; i < 4; i++) ctx.fillRect(x + 15 + i * 21, y + h * 0.47, 8, h * 0.11);
+  ctx.restore();
+}
+
+function drawFridgeNote(ctx, L, fresh, clock) {
+  const { x, y, w, h } = L.noteRect;
+  ctx.save();
+  ctx.translate(x + w / 2, y);
+  ctx.rotate(0.07 + (fresh ? Math.sin(clock * 3) * 0.05 : 0));
+  ctx.fillStyle = 'rgba(60,34,14,0.25)';
+  ctx.fillRect(-w / 2 + 3, 5, w, h);
+  ctx.fillStyle = fresh ? '#fff2b0' : '#fffbea';
+  ctx.fillRect(-w / 2, 0, w, h);
+  ctx.strokeStyle = '#6a6596';
+  ctx.lineWidth = 1.8;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.moveTo(-w * 0.36, h * (0.38 + i * 0.19));
+    ctx.quadraticCurveTo(0, h * (0.32 + i * 0.19), w * (i === 2 ? 0.05 : 0.36), h * (0.38 + i * 0.19)); ctx.stroke();
+  }
+  ctx.fillStyle = '#c04a38';
+  ctx.beginPath(); ctx.arc(0, 4, 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
 export function renderScene(ctx, L, ch, state) {
+  const title = state.mode === 'title';
   ctx.save();
   drawWallAndLighting(ctx, L, ch);
   drawFridge(ctx, L, ch);
+  if (title && state.notes?.length) drawFridgeNote(ctx, L, state.freshNotes > 0, state.clock);
   drawWindowAndSquirrel(ctx, L, ch, state);
-  drawGranddaughter(ctx, L, ch, state);
+  if (title && state.chairOut && L.chairRect) drawEmptyChair(ctx, L, state.clock);
+  else drawGranddaughter(ctx, L, ch, state);
   drawTable(ctx, L);
   drawTableProps(ctx, L, ch, state);
   drawBoard(ctx, L, ch, state);
