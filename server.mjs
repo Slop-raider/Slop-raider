@@ -1,22 +1,22 @@
-// HTTP and WebSocket front door for Seven Kilos. See PLATFORM.md for the contract.
+// HTTP and WebSocket front door for Don't You Dare. See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { Border } from './border.mjs';
+import { Kitchen } from './kitchen.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL = 'Work one shift and get 3 grateful postcards at dawn → Vote · Get all 5 → Idea';
+const GOAL = 'Reach age 13 (3 pencil marks) → Vote · Finish all 5 matches → Idea';
 const MAX_CONNECTIONS = 400;
 const MAX_PER_IP = 32;
 const LONGEST_MESSAGE = 8192;
 
-const TYPES = { html: 'text/html', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
+const TYPES = { html: 'text/html', mjs: 'text/javascript', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
 const assets = new Map();
 const publicDir = new URL('./public/', import.meta.url);
 for (const file of await readdir(publicDir)) {
@@ -76,11 +76,11 @@ function report(id, kind, body) {
 const clients = new Set();
 let keep = null;
 const file = storePath();
-const world = load(file, (saved) => new Border(saved, () => keep?.changed(), report));
+const kitchen = load(file, (saved) => new Kitchen(saved, () => keep?.changed(), report));
 try {
-  keep = keeper(file, () => world.pack());
+  keep = keeper(file, () => kitchen.pack());
 } catch (err) {
-  console.warn('Border in memory only:', err.message);
+  console.warn('Kitchen in memory only:', err.message);
 }
 
 async function authenticate(c) {
@@ -90,13 +90,12 @@ async function authenticate(c) {
     const { auth, progress } = await platform('auth/ensure', { player_id, token: secret, name });
     if (!auth?.player_id || !auth.token) throw Error('no identity in the answer');
     if (c.line.closed) return;
-    // Newest tab takes over.
     for (const o of clients) if (o !== c && o.id === auth.player_id) o.line.close(4001);
     c.claims = { player_id: auth.player_id, token: auth.token, name: auth.name || '' };
     c.send({ t: 'auth', auth: c.claims, progress });
     c.id = auth.player_id;
     c.name = plainName(auth.name);
-    c.send(world.desk(c));
+    c.send(kitchen.table());
   } catch (err) {
     console.warn('Ballot desk unavailable, playing as guest:', err.message);
     c.send({ t: 'guest' });
@@ -107,17 +106,17 @@ async function authenticate(c) {
 function onMessage(c, m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return c.line.close(1008);
   const now = performance.now();
-  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + 400;
+  c.bucket = Math.max(c.bucket ?? -Infinity, now - 6000) + 250;
   if (c.bucket > now + 2000) return c.line.close(1008);
   if (m.t === 'hello') {
     if (c.greeted) return;
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
-    c.send(world.desk(c));
+    c.send(kitchen.table());
     authenticate(c);
   } else if (c.greeted) {
-    world.hear(c, m);
+    kitchen.hear(c, m);
   }
 }
 
@@ -184,7 +183,7 @@ server.on('upgrade', (req, stream, head) => {
     }
     const c = {
       ip,
-      mark: ip ? createHash('sha256').update('seven kilos ' + ip).digest('base64url').slice(0, 12) : '',
+      mark: ip ? createHash('sha256').update('dont you dare ' + ip).digest('base64url').slice(0, 12) : '',
       id: '',
       name: 'GUEST',
       claims: {},
@@ -220,7 +219,7 @@ setInterval(() => {
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
 server.listen(port, host, () => {
-  console.log('Seven Kilos listening on', host + ':' + server.address().port, '| kept in', file || 'memory only');
+  console.log("Don't You Dare listening on", host + ':' + server.address().port, '| kept in', file || 'memory only');
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, () => { keep?.flush(); process.exit(0); });
   }

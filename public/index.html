@@ -3,89 +3,121 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Seven Kilos</title>
+<title>Don’t You Dare</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#2b1a30;color:#2b1a30;font:600 15px/1.45 "Trebuchet MS","Nunito",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#4a301e;color:#332115;font:600 15px/1.45 "Trebuchet MS","Nunito",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 canvas#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;display:block;outline:none}
 [hidden]{display:none!important}
 button{font:inherit;cursor:pointer;border:0;color:inherit}
-button:focus-visible,input:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
-#sound{position:fixed;top:10px;right:10px;z-index:5;min-height:36px;border-radius:18px;padding:0 14px;background:rgba(43,26,48,.72);color:#ffe9c2;font-size:13px}
-#sound:hover{background:rgba(74,46,80,.95)}
-#sound.reading{top:auto;bottom:19px;right:8px;z-index:7}
-@media (max-width:640px){#sound.reading{display:none}}
-.btn{min-height:50px;border-radius:12px;padding:0 24px;background:#a8423a;color:#fff3d6;font-size:17px;font-weight:700;border:3px solid #2b1a30;box-shadow:0 5px 0 #2b1a30}
-.btn:hover{background:#c04f44}
-.btn:active{transform:translateY(4px);box-shadow:0 1px 0 #2b1a30}
-.btn.quiet{background:#e9d3a2;color:#2b1a30}
-.btn.quiet:hover{background:#f6e5bd}
-.btn:disabled{opacity:.55;cursor:default}
-#title{position:fixed;left:50%;top:25%;transform:translate(-50%,-50%);z-index:4;text-align:center;width:min(92vw,520px);color:#fff3d6;text-shadow:0 2px 0 #2b1a30,0 0 22px rgba(20,10,40,.75)}
-#title h1{margin:0;font:700 clamp(36px,10.5vmin,84px)/1 Georgia,"Times New Roman",serif;letter-spacing:-.01em}
-#title p{margin:10px auto 15px;font-size:clamp(15px,2.5vmin,18px);max-width:23em;text-shadow:0 1px 3px #201631,0 0 10px #201631}
-@media(max-aspect-ratio:1/1){#title{top:28%}#title h1{font-size:clamp(38px,12vw,66px)}}
-@media(max-width:600px) and (max-height:740px){#title{top:28%}#title p{margin:6px auto 10px;font-size:14px}}
-@media(min-aspect-ratio:1/1) and (max-height:580px){#title h1{font-size:9vmin}#title{top:26%}#title p{font-size:13px;max-width:30em}#title .btn{min-height:37px;font-size:15px}}
-#note{position:fixed;left:16px;bottom:18px;z-index:5;width:min(290px,calc(100vw - 32px));text-align:left;background:#fbf3dc;border:3px solid #2b1a30;border-radius:4px;padding:14px 16px;transform:rotate(-1.5deg);box-shadow:0 8px 20px rgba(20,8,36,.45);font:500 15px/1.4 Georgia,serif}
-#note b{display:block;font:700 13px "Trebuchet MS",sans-serif;color:#a8423a;margin-bottom:4px}
-#note em{display:block;margin:4px 0}
-#mail-actions{position:fixed;left:0;right:0;bottom:max(16px,2.6vh);display:flex;justify-content:center;gap:12px;z-index:6}
-#mail-actions .btn{padding:0 16px}
-#board-button,.photo{position:fixed;background:transparent;border-radius:6px;z-index:3}
-#board-button{z-index:5}
-#board-button:hover{outline:2px solid #ffe090}
-.photo{z-index:6}
-@media (max-width:480px){#mail-actions{gap:6px}#mail-actions .btn{font-size:15px;padding:0 10px}}
-@media (max-height:460px){#mail-actions{bottom:9px}#mail-actions .btn{min-height:38px;font-size:15px}}
-#report{position:fixed;left:10px;top:10px;z-index:6;min-height:38px;border-radius:19px;padding:0 16px;background:#26404e;color:#d8f4ee;font-size:13px;white-space:nowrap}
-.sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:min(94vw,520px);max-height:94vh;overflow:auto;background:#fbf3dc;border:4px solid #2b1a30;border-radius:12px;padding:20px 22px;box-shadow:0 16px 44px rgba(20,8,36,.6)}
-.sheet h2{margin:0;font:700 26px/1.15 Georgia,serif;color:#a8423a}
-.sheet p{margin:6px 0 12px}
-#shelf{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;background:#8a5638;border:3px solid #2b1a30;border-radius:8px;padding:8px}
-#shelf button{background:#6a3f2e;border-radius:7px;padding:0;line-height:0;border:3px solid transparent}
-#shelf button:hover{background:#7d4c38}
-#shelf button[aria-pressed=true]{background:#f4d690;border-color:#2b1a30}
-#shelf canvas{width:100%;height:auto;pointer-events:none}
-#line{width:100%;margin:12px 0 4px;padding:12px;font:italic 500 18px Georgia,serif;color:#2b1a30;background:#fffaea;border:3px solid #2b1a30;border-radius:8px}
-#why{min-height:1.45em;margin:0 0 10px;font-size:14px;color:#a8423a}
-.row{display:flex;gap:10px;flex-wrap:wrap}
-.row .btn{flex:1 1 auto}
-#reward{font-weight:700;color:#2f6a5c}
-@media (max-width:520px){#shelf{grid-template-columns:repeat(4,1fr)}}
-@media (max-height:460px){#title p{margin:5px auto 8px}.sheet{padding:12px 16px}#shelf{grid-template-columns:repeat(12,1fr);gap:3px;padding:4px}#note{bottom:8px}}
+button:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
+
+#sound{position:fixed;top:10px;right:10px;z-index:8;min-height:36px;border-radius:18px;padding:0 14px;background:rgba(54,34,20,.82);color:#fff2d4;font-size:13px}
+#sound:hover{background:rgba(82,52,30,.96)}
+
+.btn{min-height:46px;border-radius:12px;padding:8px 20px;background:#a83f31;color:#fff6e0;font-size:16px;font-weight:700;border:2.5px solid #3c2214;box-shadow:0 4px 0 #3c2214;transition:transform .06s}
+.btn:hover{background:#be4c3d}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #3c2214}
+.btn.quiet{background:#efe0be;color:#352216}
+.btn.quiet:hover{background:#f8eccf}
+.btn.warm{background:#4b765f;color:#fff7e4}
+.btn.warm:hover{background:#598b70}
+
+#title{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;width:min(92vw,470px);background:rgba(252,244,225,.95);border:3.5px solid #4a2e1a;border-radius:16px;padding:24px 26px;text-align:center;box-shadow:0 18px 46px rgba(32,16,6,.52)}
+#title h1{margin:0;font:700 clamp(32px,6.8vw,48px)/1.05 Georgia,"Times New Roman",serif;color:#8c2e22}
+#title .sub{margin:10px auto 18px;font:italic 500 16px/1.45 Georgia,serif;color:#513926;max-width:28em}
+#title .choices{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#title .choices .btn{flex:1 1 170px}
+#title .small-row{margin-top:12px;display:flex;justify-content:center;gap:10px}
+#title .link-btn{background:transparent;color:#7a583b;text-decoration:underline;font-size:13px;padding:4px 8px}
+
+.prompt-card{position:fixed;left:50%;bottom:max(14px,2.4vh);transform:translateX(-50%);z-index:7;width:min(94vw,520px);background:#fcf4e1;border:3px solid #4a2e1a;border-radius:14px;padding:16px 18px;box-shadow:0 12px 34px rgba(28,14,5,.48)}
+.prompt-card h3{margin:0 0 6px;font:700 20px/1.2 Georgia,serif;color:#8c2e22}
+.prompt-card p{margin:0 0 12px;color:#422c1d;font-size:15px}
+.prompt-card .row{display:flex;gap:10px;flex-wrap:wrap}
+.prompt-card .row .btn{flex:1 1 160px;min-height:42px;font-size:15px}
+
+.modal{position:fixed;inset:0;z-index:9;background:rgba(36,20,10,.66);display:flex;align-items:center;justify-content:center;padding:14px}
+.sheet{width:min(95vw,520px);max-height:94vh;overflow:auto;background:#fbf2dc;border:3.5px solid #4a2e1a;border-radius:16px;padding:18px 20px;box-shadow:0 20px 52px rgba(20,10,4,.62);text-align:center}
+.sheet h2{margin:0 0 4px;font:700 24px/1.15 Georgia,serif;color:#8c2e22}
+.sheet .sub{margin:0 0 12px;font:italic 500 15px/1.4 Georgia,serif;color:#5c422e}
+.sheet .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+.sheet .row .btn{flex:1 1 150px;min-height:44px;font-size:15px}
+#poster-wrap{display:flex;justify-content:center;margin:8px 0}
+#poster-canvas{width:min(100%,300px);height:auto;border-radius:8px;border:2px solid #8a6c4c;box-shadow:0 8px 22px rgba(42,24,10,.28)}
+#reward-line{margin:8px 0 0;font-weight:700;color:#2f6853;font-size:14px;min-height:1.2em}
+#copy-note{margin:6px 0 0;font-size:13px;color:#7a583b;min-height:1.2em}
+#gallery-list{display:grid;gap:10px;text-align:left;margin:10px 0}
+.gal-item{background:#f3e6ca;border:2px solid #8b6d4c;border-radius:10px;padding:10px 12px;cursor:pointer;text-align:left;width:100%}
+.gal-item:hover{background:#f8eed8}
+.gal-item b{display:block;font-family:Georgia,serif;color:#533525}
+.gal-item small{color:#785d46}
+
 #status{position:fixed;left:-9999px}
+@media (max-height:540px){
+  #title{padding:14px 18px}
+  #title .sub{margin:6px auto 10px;font-size:14px}
+  .sheet{padding:12px 14px}
+  #poster-canvas{width:min(100%,210px)}
+}
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="A customs desk at night. Drag things out of the suitcase to the tray on the left, hold them to the ear on the right to hear their story, tap containers to open them, and tap the stamp when the case is seven kilos or less."></canvas>
+<canvas id="c" tabindex="0" aria-label="A cozy kitchen checkers table. Drag your wooden pieces to move them, watch your granddaughter's eyes across the board, and lose without her noticing."></canvas>
 <div id="status" role="status" aria-live="polite"></div>
 <button id="sound" type="button">Sound on</button>
-<section id="title"><h1>Seven Kilos</h1><p>You’re the last customs officer before the afterlife. Pack what matters and a few small comforts. Five travellers will write at dawn.</p><button id="go" class="btn" type="button">Open the shutter</button></section>
-<button id="note" type="button" hidden><b id="note-head"></b><em id="note-line"></em><span id="note-text"></span></button>
-<button id="board-button" type="button" aria-label="Read your pinned postcards" title="Your postcards"></button>
-<div id="photos"></div>
-<div id="mail-actions">
-  <button id="back" class="btn quiet" type="button" hidden>Back</button>
-  <button id="pin" class="btn" type="button" hidden>Pin to board</button>
-  <button id="next" class="btn" type="button" hidden>Next postcard</button>
-  <button id="older" class="btn quiet" type="button" hidden>Older</button>
+
+<section id="title">
+  <h1>Don’t You Dare</h1>
+  <p class="sub">She’s six, her tongue is out, and her whole left side is wide open. You could win in two moves. Your job is to lose — and make it look real.</p>
+  <div class="choices">
+    <button id="play-grandpa" class="btn" type="button">Sit down as Grandpa</button>
+    <button id="play-grandma" class="btn warm" type="button">Sit down as Grandma</button>
+  </div>
+  <div class="small-row">
+    <button id="open-gallery" class="link-btn" type="button" hidden>Saved door frames</button>
+  </div>
+</section>
+
+<section id="prompt" class="prompt-card" hidden aria-live="polite">
+  <h3 id="prompt-title"></h3>
+  <p id="prompt-text"></p>
+  <div class="row">
+    <button id="prompt-a" class="btn" type="button"></button>
+    <button id="prompt-b" class="btn quiet" type="button" hidden></button>
+  </div>
+</section>
+
+<div id="door-modal" class="modal" hidden>
+  <section class="sheet" aria-labelledby="door-heading">
+    <h2 id="door-heading">A Pencil Mark on the Door Frame</h2>
+    <p id="door-sub" class="sub"></p>
+    <div id="poster-wrap">
+      <canvas id="poster-canvas" width="420" height="740"></canvas>
+    </div>
+    <p id="reward-line"></p>
+    <p id="copy-note"></p>
+    <div class="row">
+      <button id="door-next" class="btn" type="button">A few years later →</button>
+      <button id="door-save" class="btn warm" type="button" hidden>Save Door Frame PNG</button>
+      <button id="door-copy" class="btn quiet" type="button" hidden>Copy Summary</button>
+      <button id="door-again" class="btn" type="button" hidden>Play Again</button>
+      <button id="door-close" class="btn quiet" type="button" hidden>Back to Table</button>
+    </div>
+  </section>
 </div>
-<button id="report" type="button" hidden>Unkind? Take this line off the border</button>
-<section id="pack" class="sheet" hidden aria-labelledby="pack-title">
-  <h2 id="pack-title">Now you. One thing.</h2>
-  <p id="pack-text">Tuck something into a stranger’s suitcase. Another officer will find it, hold it to their ear and hear your sentence.</p>
-  <div id="shelf"></div>
-  <input id="line" type="text" maxlength="110" autocomplete="off" aria-label="Its one sentence" placeholder="Its one sentence">
-  <p id="why"></p>
-  <div class="row"><button id="tuck" class="btn" type="button">Tuck it in</button><button id="skip" class="btn quiet" type="button">Keep it</button></div>
-</section>
-<section id="end" class="sheet" hidden aria-labelledby="end-title">
-  <h2 id="end-title">End of shift</h2>
-  <p id="end-text"></p>
-  <p id="reward"></p>
-  <div class="row"><button id="again" class="btn" type="button">Another shift</button></div>
-</section>
+
+<div id="gallery-modal" class="modal" hidden>
+  <section class="sheet" aria-labelledby="gal-heading">
+    <h2 id="gal-heading">Saved Door Frames</h2>
+    <p class="sub">No two childhoods are quite alike.</p>
+    <div id="gallery-list"></div>
+    <div class="row">
+      <button id="gal-close" class="btn quiet" type="button">Close</button>
+    </div>
+  </section>
+</div>
+
 <script type="module" src="./app.mjs"></script>
 </body>
 </html>
