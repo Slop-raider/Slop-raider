@@ -4,7 +4,7 @@ import { Mabel } from './mabel.mjs';
 import { ARCH, BACK, FLOOR, FRONT, PLACES, bedTop, newRoom, packRoom, unpackRoom } from './room.mjs';
 import { COATS, KINDS } from './items.mjs';
 import { anchor, behind, drapeBox, draped, headCovered, parts, topAt, wearAt } from './wear.mjs';
-import { AGAIN, BILL, CAUGHT, CLAIMS, DOUBT, LOZENGE, NIGHTS, QUESTIONS, SCRIPT, SILENCE, WHOLE } from './words.mjs';
+import { AGAIN, BILL, CAUGHT, CLAIMS, DOUBT, LOZENGE, NIGHTS, QUESTIONS, RUMORS, RUMOR_DOUBT, SCRIPT, SILENCE, WHOLE, contradictionLine, pivotChatter, rumorFits } from './words.mjs';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -23,17 +23,18 @@ export class Game {
   // ---------- A booking, and keeping it ----------
   reset() {
     this.room = newRoom(); this.night = 0; this.bill = []; this.trust = 60; this.caught = 0; this.lies = []; this.coughs = 0; this.used = {};
+    this.rumor = null; this.rumors = []; this.rumorStreak = 0;
     this.items = START_ITEMS.map((kind) => ({ kind, home: true, x: 0, y: 0, vy: 0, picture: kind === 'frame' }));
     this.worn = []; this.phase = 'title'; this.t = 0; this.clear();
     this.m = new Mabel(760, FLOOR); this.place = null; this.hook();
   }
   clear() {
-    Object.assign(this, { slips: [], q: null, test: null, v: null, boss: null, crowd: [], flying: [], sus: 0, claim: null, covers: new Set(), seen: { grey: 0, lump: 0, head: 0, part: '' }, calm: 80, gas: 0, breath: 1, holding: false, gasp: 0, cough: 0, coughLog: [], nextSlip: 3, nextAsk: 0, buns: 3, trolley: null, floorBuns: [], fx: [], shake: 0, hand: { x: 800, y: 400, mode: null }, lure: null, goal: null, toast: null, hint: '', after: 0, knock: 0, lines: [], lit: 0, casual: 0, slide: 0, clock: 0, mutter: 0, steps: 0, wedge: 0, side: 0, popped: false, asked: 0, habit: 0, walking: false, patting: false, patted: 0, pushing: false, wait: null, squeeze: 0, bedSat: 0 });
+    Object.assign(this, { slips: [], q: null, test: null, v: null, boss: null, crowd: [], flying: [], sus: 0, claim: null, expected: null, rumorDone: false, covers: new Set(), seen: { grey: 0, lump: 0, head: 0, part: '' }, calm: 80, gas: 0, breath: 1, holding: false, gasp: 0, cough: 0, coughLog: [], nextSlip: 3, nextAsk: 0, buns: 3, trolley: null, floorBuns: [], fx: [], shake: 0, hand: { x: 800, y: 400, mode: null }, lure: null, goal: null, toast: null, hint: '', after: 0, knock: 0, lines: [], lit: 0, casual: 0, slide: 0, clock: 0, mutter: 0, steps: 0, wedge: 0, side: 0, popped: false, asked: 0, habit: 0, walking: false, patting: false, patted: 0, pushing: false, wait: null, squeeze: 0, bedSat: 0 });
     this.you = this.you || { x: 930, to: 930, dir: 1, walk: 0, phase: 0, sweat: 0 }; this.you.say = null; this.you.pat = 0;
   }
   hook() { this.m.onstep = (x) => this.thump(x); }
   pack() {
-    return { v: 1, night: this.night, room: packRoom(this.room), bill: this.bill.map((b) => [b.k, b.text, b.n, b.night]), trust: Math.round(this.trust), caught: this.caught, lies: this.lies.slice(), used: { ...this.used }, items: [...this.items, ...this.worn].filter((i) => i.kind !== 'bun').slice(0, 40).map((i) => (i.color ? [i.kind, i.color, i.fur ? 1 : 0] : [i.kind, i.picture ? 1 : 0])) };
+    return { v: 1, night: this.night, room: packRoom(this.room), bill: this.bill.map((b) => [b.k, b.text, b.n, b.night]), trust: Math.round(this.trust), caught: this.caught, lies: this.lies.slice(), used: { ...this.used }, rumor: this.rumor || null, rumors: this.rumors.slice(), streak: this.rumorStreak || 0, items: [...this.items, ...this.worn].filter((i) => i.kind !== 'bun').slice(0, 40).map((i) => (i.color ? [i.kind, i.color, i.fur ? 1 : 0] : [i.kind, i.picture ? 1 : 0])) };
   }
   unpack(s) {
     if (!s || s.v !== 1 || !Number.isInteger(s.night) || s.night < 0 || s.night > 4) return false;
@@ -41,8 +42,17 @@ export class Game {
     this.bill = (Array.isArray(s.bill) ? s.bill : []).filter((b) => Array.isArray(b) && typeof b[1] === 'string').slice(0, 80).map(([k, text, n, night]) => ({ k: String(k), text, n: Number(n) || 1, night: Number(night) || 0 }));
     this.trust = clamp(Number(s.trust) || 60, 0, 100); this.caught = Number(s.caught) || 0; this.lies = (Array.isArray(s.lies) ? s.lies : []).filter((x) => typeof x === 'string').slice(0, 60);
     for (const k in PLACES) { const n = clamp(Number(s.used?.[k]) || 0, 0, 5); if (n) this.used[k] = n; }
+    const okR = (id) => typeof id === 'string' && Object.hasOwn(RUMORS, id);
+    this.rumor = okR(s.rumor) ? s.rumor : null;
+    this.rumors = (Array.isArray(s.rumors) ? s.rumors : []).filter(okR).slice(0, 12);
+    this.rumorStreak = clamp(Number(s.streak) || 0, 0, 5);
     this.items = (Array.isArray(s.items) ? s.items : []).filter((i) => Array.isArray(i) && KINDS[i[0]]).map(([kind, a, fur]) => (kind === 'coat' ? { kind, color: COATS.includes(a) ? a : COATS[0], fur: !!fur, home: false, x: 0, y: 0, vy: 0 } : { kind, picture: kind === 'frame' && !!a, home: START_ITEMS.includes(kind), x: 0, y: 0, vy: 0 }));
     return true;
+  }
+  spreadRumor(id) {
+    if (!id || id === 'what' || !Object.hasOwn(RUMORS, id)) return;
+    if (this.rumor === id) { this.rumorStreak = Math.min(5, (this.rumorStreak || 0) + 1); this.event('rumor_kept', id); }
+    else { const prev = this.rumor; this.rumor = id; if (this.rumors[this.rumors.length - 1] !== id) this.rumors.push(id); this.rumorStreak = 1; this.event(prev ? 'rumor_pivot' : 'rumor_set', prev ? { from: prev, to: id } : id); }
   }
   charge(k, n = 1, text = BILL[k]) {
     const had = this.bill.find((b) => b.k === k);
@@ -67,7 +77,7 @@ export class Game {
   ready() { if (this.phase === 'prep') { this.clock = Math.min(this.clock, 0.01); } }
   open() { if (this.phase === 'knock') this.enter(); }
   enter() {
-    this.phase = 'visit'; this.room.door.want = 1; this.sfx('door'); this.nextSlip = 5.5; this.nextAsk = 6;
+    this.phase = 'visit'; this.room.door.want = 1; this.sfx('door'); this.nextSlip = 5.5; this.nextAsk = 6; this.expected = this.rumor; this.rumorDone = false;
     if (this.place) { this.habit = this.used[this.place] || 0; this.used[this.place] = this.habit + 1; } const who = this.info.who; this.v = this.visitor(who === 'guest' ? 'bride' : who); this.script = this[who](); this.cmd = null;
     if (!this.covers.size) this.youSay(this.night ? this.pick(SCRIPT.you.open) : SCRIPT.you.open[0], 3);
     this.letGo();
@@ -278,41 +288,83 @@ export class Game {
   }
 
   // ---------- Questions and terrible answers ----------
-  // Somebody has stopped in front of the very thing she is in. The same place two nights running looks worse.
+  // Somebody has stopped in front of the very thing she is in. The same place two nights running looks worse,
+  // unless the hotel staff already expect what you claimed was in there.
   *doubt(p) {
     if (this.place !== p || p === 'bed' || this.claim) return;
     yield { look: () => this.at(p), t: 0.9 }; if (this.place !== p) return;
-    this.sus = Math.max(this.sus, 30 + 14 * Math.min(3, this.habit)); this.ask('body', this.pick(this.habit ? AGAIN[p] : DOUBT[p])); yield { t: 0.5 };
+    const expLines = this.expected && RUMOR_DOUBT[p]?.[this.expected];
+    if (expLines) { this.sus = Math.max(this.sus, 24); this.ask('body', this.pick(expLines)); }
+    else { this.sus = Math.max(this.sus, 30 + 14 * Math.min(3, this.habit)); this.ask('body', this.pick(this.habit ? AGAIN[p] : DOUBT[p])); }
+    yield { t: 0.5 };
   }
   ask(about, line) {
     if (this.q || this.test || !this.v) return; const who = QUESTIONS[this.v.who] ? this.v.who : 'guest', Q = QUESTIONS[who];
     const part = about === 'body' || about === 'head' || about === 'feet' ? (this.seen.head > 0.9 && this.seen.lump < 0.5 && !headCovered(this.worn) ? 'elephant' : 'body') : about;
     let ids;
     if (part === 'body' || part === 'elephant') {
-      const fit = WHOLE.filter((k) => k !== 'what' && k !== this.claim && CLAIMS[k].fits(this)), rest = WHOLE.filter((k) => !fit.includes(k) && k !== this.claim && k !== 'what' && k !== 'damp');
-      const good = this.claim ? [this.claim] : [this.pick(fit.length ? fit : ['statue'])], more = fit.filter((k) => !good.includes(k));
-      ids = [good[0], more.length && this.rnd() < 0.6 ? this.pick(more) : this.pick(rest.filter((k) => !good.includes(k))), 'what'];
+      const fit = WHOLE.filter((k) => k !== 'what' && k !== this.claim && rumorFits(this, k)), rest = WHOLE.filter((k) => !fit.includes(k) && k !== this.claim && k !== 'what' && k !== 'damp');
+      if (!this.claim && this.expected && RUMORS[this.expected]) {
+        const altFit = fit.filter((k) => k !== this.expected && k !== 'damp'), alt = altFit.length ? this.pick(altFit) : (fit.includes('damp') && this.expected !== 'damp' ? 'damp' : this.pick(rest.filter((k) => k !== this.expected)));
+        ids = [this.expected, alt, 'what'];
+      } else {
+        const specific = fit.filter((k) => k !== 'damp'), pool = specific.length ? specific : fit;
+        const good = this.claim ? [this.claim] : [this.pick(pool.length ? pool : ['statue'])], more = pool.filter((k) => !good.includes(k));
+        ids = [good[0], more.length && this.rnd() < 0.6 ? this.pick(more) : this.pick(rest.filter((k) => !good.includes(k))), 'what'];
+      }
     } else ids = Object.keys(CLAIMS).filter((k) => CLAIMS[k].part === part);
     ids = [...new Set(ids)].slice(0, 3); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-    this.q = { about: part, line: line || this.pick(Q[part] || Q.body), options: ids.map((id) => ({ id, text: this.claim === id ? CLAIMS[id].still : CLAIMS[id].say })), t: 12 }; this.asked++;
+    this.q = { about: part, line: line || this.pick(Q[part] || Q.body), options: ids.map((id) => ({ id, text: this.claim === id || this.expected === id ? CLAIMS[id].still : CLAIMS[id].say })), t: 12 }; this.asked++;
     this.vSay(this.q.line, 13); this.sfx('ask'); this.letGo(); this.event('ask', part);
   }
-  cloak() { this.q = { about: 'cloak', line: 'Is this the cloakroom?', t: 12, options: [{ id: 'c0', text: 'Yes. That’s the coat stand.' }, { id: 'c1', text: 'Only for very large coats.' }, { id: 'c2', text: 'It’s a bedroom.' }] }; this.vSay(this.q.line, 13); this.sfx('ask'); this.letGo(); }
+  cloak() {
+    const rg = this.expected && RUMORS[this.expected]?.guest;
+    this.q = {
+      about: 'cloak',
+      line: rg ? rg.ask : 'Is this the cloakroom?',
+      t: 12,
+      options: rg
+        ? rg.opts.map((text, i) => ({ id: 'c' + i, text }))
+        : [{ id: 'c0', text: 'Yes. That’s the coat stand.' }, { id: 'c1', text: 'Only for very large coats.' }, { id: 'c2', text: 'It’s a bedroom.' }],
+    };
+    this.vSay(this.q.line, 13); this.sfx('ask'); this.letGo();
+  }
   choose(i) {
     const q = this.q; if (!q) return; const o = q.options[i]; if (!o) return; this.q = null; this.v.say = null; this.youSay(o.text, 2.6); this.nextAsk = 8;
     const note = (text) => { if (!this.lies.includes(text)) this.lies.push(text); this.event('lie', text); }; note(o.text.replace(/’/g, "'"));
-    if (q.about === 'cloak') { this.wait = { t: 1.6, then: () => this.vSay(o.id === 'c2' ? 'How modern. Where do the coats go?' : o.id === 'c1' ? 'Then you’ll love these.' : 'It’s very sturdy. Is it Danish?') }; for (const k of ['body', 'feet', 'trunk', 'tail', 'ear']) this.covers.add(k); return; }
-    const c = CLAIMS[o.id], whole = !c.part, same = this.claim === o.id, clash = whole && this.claim && !same && o.id !== 'what', good = c.fits(this) && !clash;
-    if (!good) { this.worry(clash ? 13 : 11); this.wait = { t: 1.7, then: () => this.vSay(clash ? 'A moment ago it was something else.' : c.lose) }; return; }
-    for (const k of c.covers) this.covers.add(k); if (whole && o.id !== 'what') this.claim = o.id; this.sus = Math.max(8, this.sus - 12);
-    if (!c.ask || same) { this.wait = { t: 1.7, then: () => { this.vSay(same ? 'So you said.' : c.win); this.sus = Math.max(4, this.sus - 16); this.event('win', o.id); } }; return; }
-    this.wait = { t: 1.7, then: () => { this.vSay(c.ask); this.test = { id: o.id, c, ...c.test, stage: 'go', t: 0 }; } };
+    if (q.about === 'cloak') {
+      const rg = this.expected && RUMORS[this.expected]?.guest, idx = Number(o.id.slice(1)) || 0;
+      const reply = rg ? rg.reply[idx] : (o.id === 'c2' ? 'How modern. Where do the coats go?' : o.id === 'c1' ? 'Then you’ll love these.' : 'It’s very sturdy. Is it Danish?');
+      this.wait = { t: 1.6, then: () => this.vSay(reply) };
+      if (o.id === 'c0') { if (this.expected) this.spreadRumor(this.expected); else this.spreadRumor('coats'); }
+      for (const k of ['body', 'feet', 'trunk', 'tail', 'ear']) this.covers.add(k); return;
+    }
+    const c = CLAIMS[o.id], whole = !c.part, same = this.claim === o.id, clash = whole && this.claim && !same && o.id !== 'what';
+    const doubleDown = whole && !this.claim && this.expected === o.id, pivot = whole && !this.claim && this.expected && this.expected !== o.id && o.id !== 'what';
+    const fits = whole ? (o.id === 'what' ? c.fits(this) : rumorFits(this, o.id)) : c.fits(this), good = fits && !clash;
+    if (!good) {
+      this.worry(clash ? 13 : 11);
+      const loseLine = clash ? 'A moment ago it was something else.' : doubleDown ? `That doesn’t look like ${RUMORS[o.id].a} at all!` : c.lose;
+      this.wait = { t: 1.7, then: () => this.vSay(loseLine) }; return;
+    }
+    for (const k of c.covers) this.covers.add(k); if (whole && o.id !== 'what') this.claim = o.id;
+    if (pivot) {
+      this.worry(5); const clashLine = contradictionLine(this.expected, o.id, (a) => this.pick(a));
+      if (!c.ask) { this.spreadRumor(o.id); this.wait = { t: 1.7, then: () => { this.vSay(`${clashLine} ${c.win}`); this.sus = Math.max(8, this.sus - 14); this.event('win', o.id); } }; return; }
+      this.wait = { t: 1.7, then: () => { this.vSay(`${clashLine} ${c.ask}`); this.test = { id: o.id, c, ...c.test, stage: 'go', t: 0, pivot: true }; } }; return;
+    }
+    this.sus = Math.max(4, this.sus - (doubleDown ? 20 : 12));
+    if (!c.ask || same) {
+      if (whole && o.id !== 'what') this.spreadRumor(o.id);
+      this.wait = { t: 1.7, then: () => { this.vSay(same ? 'So you said.' : c.win); this.sus = Math.max(0, this.sus - (doubleDown ? 20 : 16)); this.event('win', o.id); } }; return;
+    }
+    this.wait = { t: 1.7, then: () => { this.vSay(doubleDown ? `Ah, yes—${RUMORS[o.id].the}! ${c.ask}` : c.ask); this.test = { id: o.id, c, ...c.test, stage: 'go', t: 0, doubleDown }; } };
   }
   press() { const t = this.test; if (t?.kind === 'shout' && t.stage === 'prompt') { this.youSay(t.word, 1.6); this.sfx('shout', t.word); this.youJump = 1; if (t.id === 'lamp') this.lit = 1; if (t.id === 'bell') this.sfx('ding'); this.finish(true); } }
   finish(ok) {
     const t = this.test, v = this.v; this.test = null; v.sit = 0; v.lean = 0; v.arm = null; v.lift = 0; v.can = false; v.pull = false; if (v.gaveHat) { v.gaveHat = false; v.hatOff = false; }
     this.vSay(ok ? t.c.win : t.c.lose); this.nextAsk = 9; v.pause = 1.5;
-    if (ok) { this.sus = Math.max(0, this.sus - 26); this.calm = Math.min(100, this.calm + 8); this.sfx('win'); this.event('win', t.id); this.m.joy = 0.8; } else { for (const k of t.c.covers) this.covers.delete(k); if (this.claim === t.id) this.claim = null; this.worry(20); this.sfx('lose'); this.event('lose', t.id); }
+    if (ok) { if (RUMORS[t.id]) this.spreadRumor(t.id); this.sus = Math.max(0, this.sus - (t.doubleDown ? 32 : t.pivot ? 22 : 26)); this.calm = Math.min(100, this.calm + 8); this.sfx('win'); this.event('win', t.id); this.m.joy = 0.8; } else { for (const k of t.c.covers) this.covers.delete(k); if (this.claim === t.id) this.claim = null; this.worry(20); this.sfx('lose'); this.event('lose', t.id); }
   }
   testTick(dt) {
     const t = this.test, v = this.v, m = this.m; t.t += dt; v.att = null; v.on = true;
@@ -344,8 +396,9 @@ export class Game {
     for (const k in this.tally) if (this.tally[k] > most) { most = this.tally[k]; part = k; } this.tally = {};
     const k = ease(6, dt), S = this.seen; S.grey = lerp(S.grey, grey, k); S.lump = lerp(S.lump, lump, k); S.head = lerp(S.head, head, k); if (part) S.part = part;
     if (this.info.who === 'guest') grey *= 0.45; // they have already decided what she is
-    const wrong = this.claim && grey > 0.5 ? 1.35 : 1, odd = this.covers.has('body') ? 0 : lump * 1.7;
-    const rate = (grey * 3.3 + odd) * wrong * (1 + this.night * 0.05);
+    const rumorMatch = !this.claim && this.expected && rumorFits(this, this.expected);
+    const wrong = this.claim && grey > 0.5 ? 1.35 : 1, odd = this.covers.has('body') ? 0 : lump * (rumorMatch ? 0.7 : 1.7);
+    const rate = (grey * 3.3 + odd) * wrong * (1 + this.night * 0.05) * (rumorMatch ? (this.rumorStreak >= 2 ? 0.55 : 0.65) : 1);
     if (rate > 0.4) this.sus = Math.min(100, this.sus + Math.min(rate, 26) * dt); else this.sus = Math.max(0, this.sus - 2.6 * dt);
     if (Math.abs(m.c.vx) > 34 && grey + lump > 0.6) { this.sus = Math.min(100, this.sus + 9 * dt); if (this.claim && this.mutter <= 0) { this.mutter = 7; this.vSay({ sofa: 'The sofa is leaving.', lamp: 'The lamp is leaving.', aunt: 'Your aunt is very light on her feet.', statue: 'The statue has somewhere to be.' }[this.claim] || 'It moved.'); } }
     else if (this.claim && grey > 0.8 && this.mutter <= 0 && !v.say) { const n = { sofa: 'A sofa', lamp: 'A lamp', aunt: 'An aunt', statue: 'A statue', coats: 'Coats', lining: 'Curtains', damp: 'Damp', duck: 'A duck' }[this.claim], w = { ear: 'with ears', tail: 'with a tail', trunk: 'with a trunk', head: 'with eyelashes', feet: 'with toenails' }[S.part]; if (n && w) { this.mutter = 8; this.vSay(`${n}… ${w}.`); } }
@@ -377,7 +430,10 @@ export class Game {
     this.vSay(S.last); yield { go: 1400 }; yield { look: () => this.spot(), t: 1.6 };
   }
   *maid() {
-    const S = SCRIPT.maid, r = this.room, v = this.v; v.duster = true; yield { go: 1330 }; this.vSay(S.hello[0]); yield { look: () => this.youHead(), t: 2.4 };
+    const S = SCRIPT.maid, r = this.room, v = this.v, rm = this.expected && RUMORS[this.expected]?.maid;
+    v.duster = true; if (rm?.act === 'shawl') { v.shawl = true; v.duster = false; } else if (rm?.act === 'fluff') { v.vacuum = true; v.duster = false; } else if (rm?.act === 'damp') { v.bucket = true; }
+    yield { go: 1330 }; this.vSay(rm ? rm.hello : S.hello[0]); yield { look: () => this.youHead(), t: 2.8 };
+    v.shawl = false; v.vacuum = false; v.duster = true;
     const jobs = this.shuffle(['window', 'wardrobe', ...(r.bath.x < 400 ? ['swap'] : ['bath'])]);
     for (const j of jobs) {
       const p = j === 'swap' ? 'bath' : j; this.vSay(j === 'swap' ? S.swap : S[j] || 'I’ll do the bath next.'); this.next = p; yield { look: () => this.at(p), t: 3.4 }; yield { go: this.stand(p) };
@@ -390,26 +446,86 @@ export class Game {
       v.busy = false; v.on = true; v.arm = null; this.next = null; this.vSay(S.turn); yield { look: () => this.youHead(), t: 1.1 }; yield { look: () => ({ x: 800, y: 620 }), t: 1.3 }; yield { look: () => this.spot(), t: 2.2 };
     }
     yield { go: clamp(this.m.c.x + 190, 500, 1400) };
-    if (!this.place || this.place === 'bed') { this.vSay(S.dust); yield { look: () => this.spot(), t: 1.4 }; v.arm = { x: -80, y: 10 }; this.sfx('dust'); this.slipOut('sneeze'); yield { look: () => this.spot(), t: 4 }; v.arm = null; } else yield { look: () => this.spot(), t: 3 };
+    const curR = this.claim && RUMORS[this.claim] ? this.claim : this.expected, rmNow = curR && RUMORS[curR]?.maid;
+    if (rmNow) {
+      const fits = rumorFits(this, curR), open = !this.place || this.place === 'bed';
+      if (!fits && !this.claim && open) {
+        this.ask('body', rmNow.mismatch); yield { look: () => this.spot(), t: 0.8 };
+      } else if (rmNow.act === 'shawl') {
+        v.shawl = true; v.duster = false; v.lean = 0.32; this.vSay(rmNow.say); yield { look: () => this.spot(), t: 1.8 };
+        const shawl = { kind: 'shawl', home: false, x: clamp(this.m.c.x + 120, 120, 1480), y: 740, vy: 0 };
+        if (open) this.wear(shawl, this.m.back.x, this.m.back.y); else this.items.push(shawl);
+        this.charge('shawl'); v.shawl = false; v.lean = 0; v.duster = true;
+        if (fits) { this.sus = Math.max(0, this.sus - 14); this.vSay(rmNow.fitWin); this.m.joy = 1; this.heart(); this.event('rumor_scene', 'maid_shawl'); }
+        yield { look: () => this.spot(), t: 2.4 };
+      } else if (rmNow.act === 'fluff') {
+        v.vacuum = true; v.duster = false; v.busy = true; v.arm = { x: -80, y: 16 }; this.vSay(rmNow.say); yield { look: () => this.spot(), t: 1.2 };
+        this.m.nudge(this.m.c.x, this.m.c.y - 40, -18, 90, 130); this.puff(this.m.c.x, this.m.c.y - 40, 8); this.sfx('dust');
+        if (open) this.slipOut('sneeze');
+        yield { look: () => this.spot(), t: 3.4 }; v.busy = false; v.arm = null; v.vacuum = false; v.duster = true;
+        if (fits) { this.sus = Math.max(0, this.sus - 14); this.vSay(rmNow.fitWin); this.event('rumor_scene', 'maid_fluff'); yield { look: () => this.spot(), t: 1.6 }; }
+      } else {
+        this.vSay(rmNow.say); yield { look: () => this.spot(), t: 1.4 }; v.arm = { x: -80, y: 10 }; this.sfx('dust');
+        if (open && ['polish', 'brush', 'pat'].includes(rmNow.act)) this.slipOut('sneeze');
+        yield { look: () => this.spot(), t: 3.2 }; v.arm = null;
+        if (fits) { this.sus = Math.max(0, this.sus - 12); this.vSay(rmNow.fitWin); this.event('rumor_scene', 'maid_' + rmNow.act); yield { look: () => this.spot(), t: 1.5 }; }
+      }
+    } else if (!this.place || this.place === 'bed') { this.vSay(S.dust); yield { look: () => this.spot(), t: 1.4 }; v.arm = { x: -80, y: 10 }; this.sfx('dust'); this.slipOut('sneeze'); yield { look: () => this.spot(), t: 4 }; v.arm = null; } else yield { look: () => this.spot(), t: 3 };
     this.vSay(S.last); yield { look: () => this.youHead(), t: 1.6 };
   }
   shove(dx) { const m = this.m; for (const p of [m.c, m.head, ...m.pts]) p.x += dx; for (const p of [...m.trunk, ...m.tail]) { p.x += dx; p.px += dx; } for (const f of m.feet) { f.x += dx; f.from += dx; f.to += dx; } }
   *waiter() {
-    const S = SCRIPT.waiter; this.trolley = { x: 1560, buns: 40, to: 1180 }; this.v.trolley = true; yield { go: 1300 }; this.vSay(S.hello[0]); yield { look: () => this.youHead(), t: 2.6 };
+    const S = SCRIPT.waiter, rw = this.expected && RUMORS[this.expected]?.waiter;
+    this.trolley = { x: 1560, buns: 40, to: 1180 }; this.v.trolley = true; yield { go: 1300 }; this.vSay(rw ? rw.hello : S.hello[0]); yield { look: () => this.youHead(), t: 2.8 };
     this.trolley.to = clamp(this.m.c.x < 800 ? this.m.c.x + 380 : this.m.c.x - 360, 620, 1240); yield { go: clamp(this.trolley.to + 170, 560, 1400) }; this.v.trolley = false; let told = 40;
     for (let i = 0; i < 4; i++) {
-      this.vSay(S.chat[i % 3]); yield { look: () => this.youHead(), t: 2.6 }; yield { look: () => this.spot(), t: 2.4 }; yield { look: () => ({ x: 800 + i * 120, y: 420 }), t: 2.4 }; const near = this.place || this.pick(['window', 'wardrobe']); yield { look: () => this.at(near), t: 1.6 }; if (i === 1) yield* this.doubt(near);
+      const chat = i === 2 && this.rumors.length > 1 ? pivotChatter(this.rumors) : S.chat[i % 3];
+      this.vSay(chat || S.chat[i % 3]); yield { look: () => this.youHead(), t: 2.6 }; yield { look: () => this.spot(), t: 2.4 }; yield { look: () => ({ x: 800 + i * 120, y: 420 }), t: 2.4 }; const near = this.place || this.pick(['window', 'wardrobe']); yield { look: () => this.at(near), t: 1.6 }; if (i === 1) yield* this.doubt(near);
+      const curW = this.claim && RUMORS[this.claim] ? this.claim : this.expected, rwNow = curW && RUMORS[curW]?.waiter;
+      if (i === 1 && rwNow && !this.rumorDone) {
+        this.rumorDone = true; const fits = rumorFits(this, curW), open = !this.place || this.place === 'bed', side = this.m.c.x < 1100 ? 1 : -1;
+        yield { go: clamp(this.m.c.x + side * 195, 520, 1400) };
+        if (!fits && !this.claim && open) {
+          this.ask('body', rwNow.mismatch); yield { t: 0.6 };
+        } else if (rwNow.act === 'tray') {
+          // Sets a bun down on the 'sofa' without looking!
+          this.v.offerBun = true; this.vSay(rwNow.say); yield { look: () => ({ x: this.trolley.x, y: 620 }), t: 1.6 }; this.v.offerBun = false;
+          if (this.trolley.buns > 0) { this.trolley.buns--; told = this.trolley.buns; if (open) this.eat(); else this.floorBuns.push({ x: clamp(this.m.c.x + side * 60, 80, 1520), y: 680, vy: 0, place: null }); this.sfx('flump', 0.6); }
+          if (fits) { this.sus = Math.max(0, this.sus - 14); this.vSay(rwNow.fitWin); this.event('rumor_scene', 'waiter_tray'); }
+          yield { look: () => ({ x: this.trolley.x, y: 620 }), t: 1.6 };
+        } else if (rwNow.act === 'bun') {
+          // Offers your aunt a bun directly!
+          this.v.offerBun = true; this.v.lean = 0.25; this.vSay(rwNow.say); yield { look: () => this.spot(), t: 1.8 }; this.v.offerBun = false; this.v.lean = 0;
+          if (this.trolley.buns > 0) { this.trolley.buns--; told = this.trolley.buns; if (open) this.eat(); else this.floorBuns.push({ x: clamp(this.m.c.x + side * 80, 80, 1520), y: 740, vy: 0, place: null }); }
+          if (fits) { this.sus = Math.max(0, this.sus - 14); this.vSay(rwNow.fitWin); this.event('rumor_scene', 'waiter_bun'); }
+          yield { look: () => this.spot(), t: 1.6 };
+        } else if (rwNow.act === 'crumb') {
+          this.v.offerBun = true; this.vSay(rwNow.say); yield { look: () => this.spot(), t: 1.4 }; this.v.offerBun = false;
+          if (this.trolley.buns > 0) { this.trolley.buns--; told = this.trolley.buns; this.floorBuns.push({ x: clamp(this.m.c.x + side * 70, 80, 1520), y: 700, vy: 0, place: this.place || null }); this.sfx('flump', 0.5); }
+          if (fits) { this.sus = Math.max(0, this.sus - 12); this.vSay(rwNow.fitWin); this.event('rumor_scene', 'waiter_crumb'); }
+          yield { look: () => this.spot(), t: 1.5 };
+        } else {
+          this.vSay(rwNow.say); yield { look: () => this.spot(), t: 1.9 };
+          if (fits) { this.sus = Math.max(0, this.sus - 12); this.vSay(rwNow.fitWin); this.event('rumor_scene', 'waiter_' + rwNow.act); yield { look: () => this.spot(), t: 1.4 }; }
+        }
+        yield { go: clamp(this.trolley.x + 170, 560, 1400) };
+      }
       this.vSay(S.count[i % 3]); yield { look: () => ({ x: this.trolley.x, y: 620 }), t: 2.8 };
       if (this.trolley.buns < told - 1 && !this.covers.has('buns') && !this.q) { this.sus = Math.min(92, this.sus + 12); this.ask('buns'); yield { t: 0.4 }; } else if (this.trolley.buns < told) this.worry(4); told = this.trolley.buns;
     }
     this.vSay(S.last); yield { look: () => this.youHead(), t: 1.8 }; for (const kind of ['cloche', 'napkin', 'doily']) this.items.push({ kind, x: this.trolley.x + (kind === 'cloche' ? 0 : kind === 'napkin' ? 90 : -90), y: 620, vy: 0, home: false }); this.v.trolley = true; yield { go: 1400 };
   }
   *guest() {
-    const line = ['bride', 'uncle', 'granny', 'tall', 'aunt', 'twin', 'twin', 'uncle']; let n = 0; const r = this.room;
+    const line = ['bride', 'uncle', 'granny', 'tall', 'aunt', 'twin', 'twin', 'uncle'], rg = this.expected && RUMORS[this.expected]?.guest; let n = 0; const r = this.room;
     for (let i = 0; i < line.length; i++) {
       if (i) { const old = this.v; old.to = 1500; old.on = false; old.say = null; old.att = null; old.aim = () => ({ x: 1500, y: 500 }); this.crowd.push(old); this.v = this.visitor(line[i]); this.v.coats = true; }
       this.v.coats = true; const side = this.m.c.x < 700 ? 1 : this.rnd() < 0.5 && this.m.c.x > 760 ? -1 : 1; yield { go: clamp(this.m.c.x + side * 260, 500, 1400) };
-      if (i === 0) { this.cloak(); yield { t: 1.8 }; } else this.vSay(i === 7 ? SCRIPT.guest.uncle : SCRIPT.guest.lines[i % SCRIPT.guest.lines.length]);
+      if (i === 0) { this.cloak(); yield { t: 1.8 }; }
+      else {
+        const pool = rg ? rg.lines : SCRIPT.guest.lines;
+        const chatter = i === 3 && this.rumors.length > 1 ? pivotChatter(this.rumors) : null;
+        this.vSay(i === 7 ? (rg ? rg.uncle : SCRIPT.guest.uncle) : chatter || pool[i % pool.length]);
+      }
       if (this.place === 'wardrobe') { r.wardrobe.want = 1; r.wardrobe.open = Math.max(0.5, r.wardrobe.open); } if (this.place === 'window') r.window.want = 0;
       yield { look: () => this.spot(), t: 0.9 };
       for (let k = 0; k < 5; k++) { this.toss(n++); this.v.arm = { x: (this.m.c.x < this.v.x ? -1 : 1) * 74, y: -20 }; yield { look: () => this.spot(), t: 0.34 }; } this.v.coats = false; this.v.arm = null;

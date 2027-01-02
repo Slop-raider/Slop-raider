@@ -42,7 +42,7 @@ button:focus-visible{outline:3px solid #ffe27a;outline-offset:3px}
 #choices{position:fixed;z-index:6;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom));width:min(96vw,980px);display:flex;gap:10px}
 #choices .btn{flex:1 1 0;min-height:64px;font-size:18px;line-height:1.2;background:#fbf3df;color:#33223c;border-color:#3d2c45;box-shadow:0 4px 0 #3d2c45}
 #choices .btn:hover{background:#ffe9a8}
-#toast{position:fixed;z-index:7;left:50%;top:104px;transform:translateX(-50%);max-width:92vw;background:#ffe27a;border:3px solid #3d2c45;border-radius:8px;padding:8px 18px;font-weight:700;text-align:center}
+#toast{position:fixed;z-index:7;left:50%;top:128px;transform:translateX(-50%);max-width:92vw;background:#ffe27a;border:3px solid #3d2c45;border-radius:8px;padding:8px 18px;font-weight:700;text-align:center}
 
 .modal{position:fixed;inset:0;z-index:9;background:rgba(43,16,36,.72);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .middle{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:22px 14px}
@@ -52,6 +52,7 @@ button:focus-visible{outline:3px solid #ffe27a;outline-offset:3px}
 #tonight div{flex:1 1 240px}
 #tonight h2{margin:0 0 4px;font-size:25px;line-height:1.1;color:#ffe9b8}
 #tonight p{margin:0;font-size:16px}
+#tonight p.gossip{margin-top:8px;padding-top:8px;border-top:1px solid rgba(227,183,103,.35);color:#f2cf85;font-style:italic;font-size:15px}
 #final .middle{justify-content:flex-start}
 #bill{width:min(620px,96vw);display:block}
 #billimg{width:min(620px,96vw);display:block}
@@ -120,7 +121,7 @@ button:focus-visible{outline:3px solid #ffe27a;outline-offset:3px}
 
 <section id="card" class="modal" hidden><div class="middle">
   <div class="sheet"><canvas id="slip" aria-label="What was added to your bill tonight"></canvas></div>
-  <div id="tonight"><div><h2 id="next-title">Tuesday</h2><p id="next-note"></p></div><button id="next" class="btn big">Go on</button></div>
+  <div id="tonight"><div><h2 id="next-title">Tuesday</h2><p id="next-note"></p><p id="next-gossip" class="gossip" hidden></p></div><button id="next" class="btn big">Go on</button></div>
 </div></section>
 
 <section id="final" class="modal" hidden><div class="middle">

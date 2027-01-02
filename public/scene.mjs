@@ -5,6 +5,7 @@ import { drawMabel, drawSlip, wearAt } from './wear.mjs';
 import { drawHead } from './mabel.mjs';
 import { CAST, bowler, drawTrolley, person } from './people.mjs';
 import { GAZE } from './game.mjs';
+import { RUMORS, rumorFits } from './words.mjs';
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const VISITOR_Y = BACK + 24;
@@ -21,7 +22,7 @@ function free(ctx, it) { ctx.save(); ctx.translate(it.x, it.y); if (it.y > 795) 
 
 export function visitorPose(g, v, t) {
   const look = { x: clamp((v.look.x - v.x) / 260, -1, 1), y: clamp((v.look.y - (VISITOR_Y - 270)) / 260, -1, 1) }, o = { dir: v.dir, walk: v.walk, phase: v.phase, look, brow: v.brow, talk: v.say ? 1 : 0, t, lean: v.lean, sit: v.sit, arm: v.arm, hatOff: v.hatOff };
-  if (v.holdHat) o.hold = bowler; else if (v.duster) { o.hold = (c) => { c.rotate(v.busy ? Math.sin(t * 13) * 0.5 : 0.2); c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(0, 14); c.lineTo(0, -34); c.stroke(); c.strokeStyle = '#a65f41'; c.lineWidth = 4; c.stroke(); c.lineWidth = 3; c.strokeStyle = INK; for (const [a, b, r, f] of [[-12, -48, 15, '#f2a24e'], [12, -48, 15, '#f2a24e'], [0, -62, 18, '#f7c36a'], [0, -42, 14, '#e88f46']]) { c.fillStyle = f; c.beginPath(); c.arc(a, b, r, 0, TAU); c.fill(); c.stroke(); } }; if (!o.arm) o.arm = { x: 30 * v.dir, y: 50 }; }
+  if (v.holdHat) o.hold = bowler; else if (v.shawl) { o.hold = { kind: 'shawl' }; if (!o.arm) o.arm = { x: 40 * v.dir, y: 40 }; } else if (v.offerBun) { o.hold = (c) => { box(c, -24, 2, 48, 9, 4, '#d5d7e2', 3); drawBun(c, 0, -4, 1.05); }; if (!o.arm) o.arm = { x: 54 * v.dir, y: 34 }; } else if (v.vacuum) { o.hold = (c) => { c.rotate(v.busy ? Math.sin(t * 18) * 0.25 : 0.15); c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(0, 14); c.lineTo(0, -42); c.stroke(); c.strokeStyle = '#c9954a'; c.lineWidth = 4; c.stroke(); box(c, -22, -56, 44, 18, 5, '#a8433f', 3.5); }; if (!o.arm) o.arm = { x: 46 * v.dir, y: 32 }; } else if (v.bucket) { o.hold = (c) => { poly(c, [[-18, -10], [18, -10], [13, 24], [-13, 24]], '#b9bccc', 3.5); c.beginPath(); c.arc(0, -10, 16, Math.PI, 0); c.strokeStyle = INK; c.lineWidth = 3; c.stroke(); }; if (!o.arm) o.arm = { x: 34 * v.dir, y: 52 }; } else if (v.duster) { o.hold = (c) => { c.rotate(v.busy ? Math.sin(t * 13) * 0.5 : 0.2); c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(0, 14); c.lineTo(0, -34); c.stroke(); c.strokeStyle = '#a65f41'; c.lineWidth = 4; c.stroke(); c.lineWidth = 3; c.strokeStyle = INK; for (const [a, b, r, f] of [[-12, -48, 15, '#f2a24e'], [12, -48, 15, '#f2a24e'], [0, -62, 18, '#f7c36a'], [0, -42, 14, '#e88f46']]) { c.fillStyle = f; c.beginPath(); c.arc(a, b, r, 0, TAU); c.fill(); c.stroke(); } }; if (!o.arm) o.arm = { x: 30 * v.dir, y: 50 }; }
   if (v.can) o.hold = (c) => { c.scale(v.dir, 1); box(c, -4, -10, 46, 36, 8, '#4f8a86', 4); c.lineWidth = 8; c.strokeStyle = INK; c.beginPath(); c.moveTo(42, 4); c.lineTo(72, -14); c.stroke(); };
   if (v.coats) o.hold = (c) => { for (let i = 2; i >= 0; i--) { c.save(); c.translate(i * 7 - 6, i * 5); c.rotate(0.2); c.scale(0.9, 0.9); drawItem(c, { kind: 'coat', color: ['#3c4f7c', '#a8433f', '#d3a24c'][i] }); c.restore(); } };
   if (v.trolley) { o.arm = { x: (v.to < v.x ? -1 : 1) * 70, y: 62 }; o.dir = v.to < v.x ? -1 : 1; }
@@ -129,6 +130,31 @@ export function drawHud(ctx, g, w, small) {
     medal(ctx, -88, 48, 27, g.calm / 100, g.calm > 50 ? '#8fe08a' : g.calm > 22 ? '#f5c95a' : '#f0705f', () => { ctx.save(); ctx.translate(-88, 50); ctx.scale(0.3 * (g.m.face < 0 ? -1 : 1) * (Math.sign(g.m.face) || 1), 0.3); ctx.translate(-g.m.head.x, -g.m.head.y); drawHead(ctx, g.m, { trunk: false }); ctx.restore(); });
     medal(ctx, 88, 48, 27, g.sus / 100, g.sus < 40 ? '#f5e3b0' : g.sus < 70 ? '#f5a94a' : '#f0503f', () => { ctx.save(); ctx.translate(88, 48); const h = CAST[g.v.who].h; ctx.scale(0.64, 0.64); person(ctx, g.v.who, 0, h - 44, { dir: -1, brow: g.sus / 80, t, look: { x: -0.7, y: 0.2 }, shadow: false }); ctx.restore(); });
     ctx.fillStyle = '#fff3dc'; ctx.font = '600 13px Georgia, serif'; ctx.textAlign = 'left'; ctx.fillText(g.calm > 50 ? 'calm' : g.calm > 22 ? 'fidgety' : 'bursting', -50, 41); ctx.textAlign = 'right'; ctx.fillText(g.sus < 20 ? 'all well' : g.sus < 45 ? 'hm' : g.sus < 72 ? 'suspicious' : 'certain', 50, 64); ctx.textAlign = 'left';
+  }
+  const activeRumor = g.phase === 'visit' ? (g.claim || g.expected) : g.rumor;
+  if (activeRumor && RUMORS[activeRumor] && ['prep', 'knock', 'dress', 'visit'].includes(g.phase)) {
+    const info = RUMORS[activeRumor], fits = rumorFits(g, activeRumor);
+    const label = g.phase === 'visit' ? `Hotel gossip: ${info.label}` : `Staff expect: ${info.label}`;
+    const tag = fits ? '  ·  fits' : '';
+    const y = g.phase === 'dress' ? 14 : 94;
+    ctx.font = '600 14px Georgia, serif';
+    const tw = ctx.measureText(label + tag).width + 32;
+    rr(ctx, -tw / 2, y, tw, 28, 14);
+    ctx.fillStyle = fits ? 'rgba(42,74,64,.92)' : 'rgba(58,28,48,.88)'; ctx.fill();
+    ctx.strokeStyle = fits ? '#8fe08a' : '#e3b767'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff3dc';
+    if (fits) {
+      const lw = ctx.measureText(label).width, aw = ctx.measureText(tag).width;
+      const sx = -(lw + aw) / 2;
+      ctx.textAlign = 'left';
+      ctx.fillText(label, sx, y + 19);
+      ctx.fillStyle = '#8fe08a';
+      ctx.fillText(tag, sx + lw, y + 19);
+    } else {
+      ctx.fillText(label, 0, y + 19);
+    }
+    ctx.textAlign = 'left';
   }
   ctx.restore();
 }

@@ -5,7 +5,7 @@ import { KINDS } from './items.mjs';
 import { drawHud, drawPlaces, drawGlove, drawRoom, drawTalk } from './scene.mjs';
 import { LOBBY_W, Lobby, Street, drawStreet } from './lobby.mjs';
 import { BILL_W, drawBill, drawSlipBill, photo, slipHeight } from './bill.mjs';
-import { NIGHTS, disguiseName } from './words.mjs';
+import { NIGHTS, RUMORS, disguiseName, rumorFits } from './words.mjs';
 import { Sound } from './sound.mjs';
 import { Link } from './link.mjs';
 
@@ -48,7 +48,18 @@ function start(saved) {
   ui.saved = g.pack(); g.begin(); keep(); if (!ui.key) link.send({ t: 'start' }); view.free = 0;
 }
 function openCard(night) {
-  const n = NIGHTS[g.night]; ui.card = { night, t: 0 }; $('next-title').textContent = `${n.day}. ${n.title}`; $('next-note').textContent = n.note; $('next').textContent = n.day === 'Friday' ? 'Pack' : 'Go on'; $('card').hidden = false; g.hand.mode = null;
+  const n = NIGHTS[g.night]; ui.card = { night, t: 0 }; $('next-title').textContent = `${n.day}. ${n.title}`; $('next-note').textContent = n.note; $('next').textContent = n.day === 'Friday' ? 'Pack' : 'Go on';
+  const ng = $('next-gossip');
+  if (ng) {
+    if (g.rumor && RUMORS[g.rumor]) {
+      const r = RUMORS[g.rumor], prev = g.rumors?.length > 1 ? RUMORS[g.rumors[g.rumors.length - 2]] : null;
+      ng.textContent = prev
+        ? `Word downstairs: staff are baffled (${prev.label}? ${r.label}?), currently expecting ${r.a}. Match it (${r.dressTip}) or pivot again.`
+        : `Word downstairs: staff are expecting ${r.a}. Match it (${r.dressTip}) for less suspicion—or invent a new excuse.`;
+      ng.hidden = false;
+    } else ng.hidden = true;
+  }
+  $('card').hidden = false; g.hand.mode = null;
   ui.saved = g.pack(); keep(); flush(); try { $('next').focus(); } catch {}
 }
 function openFinal() { ui.final = { t: 0, done: false }; $('final').hidden = false; $('billimg').hidden = true; $('bill').hidden = false; $('copy-note').textContent = ''; g.hand.mode = null; g.m.reach = null; keep(); flush(); }
@@ -114,9 +125,14 @@ function hint() {
   const s = g.slips.find((q) => !q.done && (q.out > 0.3 || q.kind === 'rumble')), new_ = (k) => !ui.learned.has(k);
   if (g.phase === 'prep') {
     if (g.place === 'wardrobe' && g.room.wardrobe.open > 0.05) return 'She bulges. Press and hold a door until it clicks.'; if (g.place === 'window' && g.room.window.close < 0.9) return 'Tap the curtains to draw them.'; if (g.place === 'bath' && g.room.bath.foam < 0.75) return g.room.bath.run ? 'Let the bubbles cover her. Then turn the taps off.' : 'Tap the taps and bury her in bubbles.'; if (g.place === 'bed' && !g.worn.some((i) => KINDS[i.kind].slot === 'drape')) return 'Pull the bedspread or the rug over her.';
-    if (g.night === 0) return g.squeeze > 0.3 ? 'She’s wedged. Keep pulling, or push from behind.' : g.place ? 'If you can’t see her, neither can he.' : g.worn.length ? 'Very convincing. Would she pass with a lampshade on her head?' : g.prepT < 11 ? 'Lead Mabel by the trunk to somewhere she can hide.' : 'Or dress her up: drag the lampshade or bedspread onto her.'; if (g.night === 1) return g.prepT < 7 ? 'Tonight you can move her during the visit, while the maid’s back is turned.' : ''; if (g.night === 2) return g.prepT < 7 ? 'The more buns she eats, the calmer she is, and the more she rumbles.' : ''; if (g.night === 3) return g.prepT < 7 ? 'Stand her somewhere roomy. She’s about to be very useful.' : ''; return '';
+    if (g.night === 0) return g.squeeze > 0.3 ? 'She’s wedged. Keep pulling, or push from behind.' : g.place ? 'If you can’t see her, neither can he.' : g.worn.length ? 'Very convincing. Would she pass with a lampshade on her head?' : g.prepT < 11 ? 'Lead Mabel by the trunk to somewhere she can hide.' : 'Or dress her up: drag the lampshade or bedspread onto her.';
+    if (g.rumor && RUMORS[g.rumor] && g.prepT < 9) { const r = RUMORS[g.rumor]; return rumorFits(g, g.rumor) ? `She matches the hotel gossip (${r.label})! Tonight’s visitor will be less suspicious.` : `Word downstairs: ${r.label}. Match it (${r.dressTip}), or try a brand-new lie.`; }
+    if (g.night === 1) return g.prepT < 7 ? 'Tonight you can move her during the visit, while the maid’s back is turned.' : ''; if (g.night === 2) return g.prepT < 7 ? 'The more buns she eats, the calmer she is, and the more she rumbles.' : ''; if (g.night === 3) return g.prepT < 7 ? 'Stand her somewhere roomy. She’s about to be very useful.' : ''; return '';
   }
-  if (g.phase === 'dress') return g.worn.length ? 'Drag things onto her. Drag them off again. Check out when she looks respectable.' : 'Everything that survived the week is on the floor. Dress her for the lobby.';
+  if (g.phase === 'dress') {
+    if (g.rumor && RUMORS[g.rumor]) { const r = RUMORS[g.rumor]; return rumorFits(g, g.rumor) ? `The lobby expects ${r.a}—and she fits the part! Check out when ready.` : `The lobby expects ${r.a}. Dress her to match (${r.dressTip}), or bluff at the desk.`; }
+    return g.worn.length ? 'Drag things onto her. Drag them off again. Check out when she looks respectable.' : 'Everything that survived the week is on the floor. Dress her for the lobby.';
+  }
   if (g.phase === 'visit' && !g.q && !g.test) { if (s && (new_(s.kind) || g.night === 0)) return { ear: 'An ear’s out. Press and hold it to tuck it in.', tail: 'Her tail’s wagging. Press and hold it still.', trunk: 'She’s after the food. Press and hold her trunk.', rumble: 'Her tummy’s going to rumble. Cough over it!', item: 'Something’s slipping off. Press and hold it straight.', gap: 'You can see grey. Press and hold the gap shut.', sneeze: 'She’s going to sneeze. Hold her trunk!' }[s.kind]; if (g.night === 0 && g.seen.grey > 0.7) return 'He can see her. Stand in the way: drag yourself across.'; if (g.night === 0 && g.calm < 45) return 'She’s fidgety. Stroke her, or hold your breath and she’ll hold hers.'; if (g.next && g.place === g.next) return 'She’s about to clean in there. Move Mabel!'; }
   if (g.test?.kind === 'still' && g.test.stage === 'still') return 'Keep Mabel perfectly still.'; if (g.phase === 'lobby' && lobby) { if (lobby.stuck) return lobby.out ? '' : 'Push!'; if (g.m.c.x < 760) return 'Press ahead of Mabel to lead her on. Stop when anyone looks.'; if (s && s.kind !== 'rumble') return 'Something’s come loose. Press and hold it.'; }
   return '';
@@ -141,7 +157,16 @@ function draw() {
   if (street || g.phase === 'bill') { const k = Math.max(W / 1200, H / 900) * (W < H ? 1 : 1), ox = W < H ? W / 2 - 700 * k : (W - 1200 * k) / 2; ctx.save(); ctx.translate(ox, H - 900 * k); ctx.scale(k, k); drawStreet(ctx, g, g.t); ctx.restore(); if (street?.flash) { ctx.fillStyle = `rgba(255,255,255,${clamp(street.flash, 0, 1)})`; ctx.fillRect(0, 0, W, H); } return; }
   ctx.save(); ctx.translate(-view.x * s, view.ty); ctx.scale(s, s); if (lobby) lobby.draw(ctx, view); else { drawRoom(ctx, g, view); drawPlaces(ctx, g, view, PLACES); drawTalk(ctx, g, view); drawGlove(ctx, g, view); } ctx.restore(); frameEdge(W, H); if (g.phase !== 'title' && !lobby) drawHud(ctx, g, W, W < 560 || H < 480); if (lobby && g.phase === 'lobby') lobbyHud(W);
 }
-function lobbyHud(W) { const w = Math.min(300, W * 0.5), x = (W - w) / 2, k = g.sus / 100; ctx.fillStyle = 'rgba(58,28,48,.9)'; ctx.fillRect(x - 10, 12, w + 20, 42); ctx.strokeStyle = '#e3b767'; ctx.lineWidth = 2; ctx.strokeRect(x - 10, 12, w + 20, 42); ctx.fillStyle = '#fff3dc'; ctx.font = '600 14px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(k < 0.25 ? 'Nobody has noticed' : k < 0.6 ? 'People are looking' : 'People are whispering', W / 2, 30); ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(x, 38, w, 7); ctx.fillStyle = k < 0.5 ? '#f5e3b0' : k < 0.8 ? '#f5a94a' : '#f0503f'; ctx.fillRect(x, 38, w * k, 7); }
+function lobbyHud(W) {
+  const w = Math.min(300, W * 0.5), x = (W - w) / 2, k = g.sus / 100; ctx.fillStyle = 'rgba(58,28,48,.9)'; ctx.fillRect(x - 10, 12, w + 20, 42); ctx.strokeStyle = '#e3b767'; ctx.lineWidth = 2; ctx.strokeRect(x - 10, 12, w + 20, 42); ctx.fillStyle = '#fff3dc'; ctx.font = '600 14px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText(k < 0.25 ? 'Nobody has noticed' : k < 0.6 ? 'People are looking' : 'People are whispering', W / 2, 30); ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(x, 38, w, 7); ctx.fillStyle = k < 0.5 ? '#f5e3b0' : k < 0.8 ? '#f5a94a' : '#f0503f'; ctx.fillRect(x, 38, w * k, 7);
+  if (g.rumor && RUMORS[g.rumor]) {
+    const r = RUMORS[g.rumor], fits = rumorFits(g, g.rumor), txt = `Lobby expects: ${r.label}${fits ? ' · fits' : ''}`;
+    ctx.font = '600 13px Georgia, serif'; const tw = Math.min(W - 24, ctx.measureText(txt).width + 28);
+    ctx.fillStyle = fits ? 'rgba(42,74,64,.92)' : 'rgba(58,28,48,.88)'; ctx.fillRect(W / 2 - tw / 2, 60, tw, 24);
+    ctx.strokeStyle = fits ? '#8fe08a' : '#e3b767'; ctx.lineWidth = 1.5; ctx.strokeRect(W / 2 - tw / 2, 60, tw, 24);
+    ctx.fillStyle = fits ? '#d7f7d4' : '#ffe9b8'; ctx.textAlign = 'center'; ctx.fillText(txt, W / 2, 76); ctx.textAlign = 'left';
+  }
+}
 
 let last = 0, wasPhase = '';
 function tick(now) {

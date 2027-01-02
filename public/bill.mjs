@@ -2,7 +2,7 @@
 import { handWidth, write } from './hand.mjs';
 import { INK, box, rr } from './room.mjs';
 import { drawStreet } from './lobby.mjs';
-import { disguiseName } from './words.mjs';
+import { RUMORS, disguiseName } from './words.mjs';
 const TAU = Math.PI * 2;
 export const BILL_W = 900;
 const INKS = '#2b2f5c';
@@ -34,7 +34,8 @@ export function drawBill(ctx, g, { done = 1, draw = true } = {}) {
   y = 196 + 560; const head = y; y += 82; for (const b of items) add(b.text, { n: b.n, x: 78, most: wide - 30, color: b.loud ? '#a3283a' : INKS });
   if (!items.length) add('Nothing whatever', { n: '', x: 78 }); let liesY = 0; if (lies.length) { y += 6; liesY = y; y += 66; for (const l of lies) add('"' + l + '"', { n: '', x: 96, size: 14.5, color: '#4a4468' }); if (more > 0) add(`and ${more} more of these`, { n: '', x: 96, size: 14.5, color: '#4a4468' }); }
   y += 2; const total = y; y += 104; const elephants = g.caught; add('Vase, blue: untouched. Thank you.', { n: '', x: 78, size: 15 }); const H = Math.round(y + 62); if (!draw) return H;
-  paper(ctx, 0, 0, W - 10, H - 12); crest(ctx, W / 2 - 5, 74, 1.05); ctx.textAlign = 'center'; ctx.fillStyle = '#8c2f42'; ctx.font = '700 40px Georgia, serif'; ctx.fillText('The Grand Hotel', W / 2 - 5, 152); ctx.fillStyle = '#7a5a4a'; ctx.font = '600 16px Georgia, serif'; ctx.fillText('ROOM 402   ·   FIVE NIGHTS   ·   ONE GUEST, APPARENTLY', W / 2 - 5, 180); ctx.textAlign = 'left';
+  const tag = g.rumors?.length > 2 ? 'STAFF STILL ARGUING' : g.rumor && RUMORS[g.rumor] ? RUMORS[g.rumor].billHead : 'ONE GUEST, APPARENTLY';
+  paper(ctx, 0, 0, W - 10, H - 12); crest(ctx, W / 2 - 5, 74, 1.05); ctx.textAlign = 'center'; ctx.fillStyle = '#8c2f42'; ctx.font = '700 40px Georgia, serif'; ctx.fillText('The Grand Hotel', W / 2 - 5, 152); ctx.fillStyle = '#7a5a4a'; ctx.font = '600 16px Georgia, serif'; ctx.fillText(`ROOM 402   ·   FIVE NIGHTS   ·   ${tag}`, W / 2 - 5, 180); ctx.textAlign = 'left';
   photo(ctx, g, 128, 206, 630, 520); clip(ctx, 210, 206);
   const title = (t, yy) => { ctx.fillStyle = '#8c2f42'; ctx.font = '700 20px Georgia, serif'; ctx.fillText(t, 78, yy); ctx.strokeStyle = '#c9954a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(78, yy + 12); ctx.lineTo(W - 88, yy + 12); ctx.stroke(); }; title('To your account', head + 20); if (liesY) title('Explanations given', liesY + 8);
   const n = plan.length, at = done * (n + 1); plan.forEach((p, i) => { const d = Math.max(0, Math.min(1, at - i)); if (!d) return; write(ctx, p.text, p.x, p.y, p.size || size, { done: d, color: p.color || INKS }); if (p.n && d > 0.95) { const e = p.x + handWidth(p.text, p.size || size) + 26; ctx.fillStyle = '#b9a48a'; for (let x = W - 142; x > e; x -= 12) { ctx.beginPath(); ctx.arc(x, p.y - 2, 1.5, 0, TAU); ctx.fill(); } write(ctx, p.n, W - 92, p.y, p.size || size, { align: 'right', color: INKS }); } });

@@ -21,6 +21,7 @@ export const KINDS = {
   veil: { name: 'Somebody’s veil', slot: 'head', theme: 'guest', tall: 16 },
   tophat: { name: 'Top hat', slot: 'head', theme: 'guest', tall: 66 },
   bouquet: { name: 'Bouquet', slot: 'trunk', theme: 'guest' },
+  shawl: { name: 'Auntie’s shawl', slot: 'back', theme: 'guest' },
   coat: { name: 'Coat', slot: 'coat', theme: 'coats' },
   stick: { name: 'Bit of bed', slot: 'back', theme: 'coats' },
 };
@@ -73,6 +74,13 @@ export function drawItem(ctx, it, { lit = 0 } = {}) {
     case 'bouquet':
       ctx.strokeStyle = '#4f7d52'; ctx.lineWidth = 5; for (const o of [-14, 0, 14]) { ctx.beginPath(); ctx.moveTo(0, 26); ctx.lineTo(o, -16); ctx.stroke(); } ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
       for (const [a, b, c] of [[-18, -18, '#f4a0ba'], [16, -18, '#fff6ea'], [0, -32, '#e0574f'], [-4, -8, '#fff6ea'], [26, -2, '#f4a0ba'], [-26, 0, '#e0574f']]) { ctx.fillStyle = c; circle(ctx, a, b, 12); ctx.beginPath(); ctx.arc(a, b, 5, 0.4, 4); ctx.stroke(); } break;
+    case 'shawl':
+      ctx.beginPath(); ctx.moveTo(-64, -18); ctx.quadraticCurveTo(0, -34, 64, -18); ctx.quadraticCurveTo(44, 18, 0, 50); ctx.quadraticCurveTo(-44, 18, -64, -18); ctx.closePath();
+      ctx.fillStyle = '#9c4260'; ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#f2cf85'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-50, -10); ctx.quadraticCurveTo(0, 26, 50, -10); ctx.moveTo(-36, -15); ctx.quadraticCurveTo(0, 8, 36, -15); ctx.stroke();
+      ctx.strokeStyle = INK; ctx.lineWidth = 3; for (let i = -5; i <= 5; i++) { const fx = i * 11, fy = 46 - Math.abs(i) * 11; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + i * 0.7, fy + 15); ctx.stroke(); }
+      ctx.fillStyle = '#e3b767'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; circle(ctx, 0, -18, 8);
+      break;
     case 'coat': coat(ctx, it); break;
     case 'stick': ctx.save(); ctx.rotate(0.2); box(ctx, -7, -74, 14, 120, 4, '#a65f41', 4); ctx.fillStyle = '#e3b767'; circle(ctx, 0, -80, 10); ctx.restore(); break;
     default: { // folded cloth, in the hand or on the floor

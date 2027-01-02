@@ -73,25 +73,412 @@ export const NIGHTS = [
 ];
 
 export const BILL = {
-  bed1: 'Bed, four-poster, sat on once', bed2: 'Bed, remaining parts of', arch: 'Archway, widened', ceiling: 'Ceiling, moved', tiles: 'Bathroom tiles, surprised', flood: 'Bath water, used as carpet', rail: 'Curtain rail, leaned on', wdoor: 'Wardrobe door, left standing', buns: 'Buns', fruit: 'Fruit from the bowl', lozenge: 'Lozenge', coats: 'Coats, other people’s', lampshade: 'Lampshade, worn', sneeze: 'Sneeze, large', lobby: 'Revolving door, no longer', hatcoat: 'Hat, returned damp',
+  bed1: 'Bed, four-poster, sat on once', bed2: 'Bed, remaining parts of', arch: 'Archway, widened', ceiling: 'Ceiling, moved', tiles: 'Bathroom tiles, surprised', flood: 'Bath water, used as carpet', rail: 'Curtain rail, leaned on', wdoor: 'Wardrobe door, left standing', buns: 'Buns', fruit: 'Fruit from the bowl', lozenge: 'Lozenge', coats: 'Coats, other people’s', lampshade: 'Lampshade, worn', shawl: 'Shawl, lent to Belgian aunt', sneeze: 'Sneeze, large', lobby: 'Revolving door, no longer', hatcoat: 'Hat, returned damp',
 };
 export const LOBBY = {
   waiter: 'Mind the buns, please.', maid: 'I know that bedspread.', uncle: 'It’s my friend! The coat stand!', bride: 'What a tall lady.',
   child: 'That lady is an elephant.', granny: 'Don’t be rude, darling.', child2: 'But she IS.',
+  porter: 'Mind the revolving door, sir.',
   desk: ['Checking out. I see.', 'And who, may I ask, is this?'],
   after: 'I trust you both enjoyed your… I trust you enjoyed your stay.',
   door: 'She’s stuck in the revolving door. Push!',
 };
 export const DESK = [ // what you say at the front desk, and how it reads afterwards
-  { id: 'aunt', say: 'My aunt. She’s been ill.', theme: 'guest', win: 'I do hope she gets smaller. Better. I said better.' },
+  { id: 'aunt', rumor: 'aunt', say: 'My aunt. She’s been ill.', theme: 'guest', win: 'I do hope she gets smaller. Better. I said better.' },
   { id: 'duchess', say: 'The Duchess of somewhere.', theme: 'guest', win: 'Your Grace. We had no idea. Well. We had some idea.' },
-  { id: 'luggage', say: 'Just my luggage.', theme: 'coats', win: 'You came with one small bag.' },
-  { id: 'sofa', say: 'A sofa I’m fond of.', theme: 'sofa', win: 'Then it is probably our sofa.' },
-  { id: 'lamp', say: 'My reading lamp.', theme: 'lamp', win: 'You must read enormous books.' },
-  { id: 'art', say: 'A gift for a museum.', theme: 'statue', win: 'I thought I felt something.' },
-  { id: 'pet', say: 'Not a pet, as you see.', theme: 'sign', win: 'The label is quite clear.' },
+  { id: 'luggage', rumor: 'coats', say: 'Just my winter coats.', theme: 'coats', win: 'You came with one small bag. And now a wardrobe.' },
+  { id: 'sofa', rumor: 'sofa', say: 'A sofa I’m fond of.', theme: 'sofa', win: 'Remarkably sturdy upholstery. Is it ours?' },
+  { id: 'lamp', rumor: 'lamp', say: 'My reading lamp.', theme: 'lamp', win: 'You must read enormous books.' },
+  { id: 'art', rumor: 'statue', say: 'A modern statue for a museum.', theme: 'statue', win: 'I thought I felt it breathe. Very avant-garde.' },
+  { id: 'duck', rumor: 'duck', say: 'My duck. From the bath.', theme: 'duck', win: 'A remarkably dry duck. Do send us a postcard.' },
+  { id: 'lining', rumor: 'lining', say: 'My custom curtain lining.', theme: 'lining', win: 'I hope it keeps the draught off on the train.' },
+  { id: 'picture', rumor: 'picture', say: 'My painting of an elephant.', theme: 'picture', win: 'Unmistakably a painting. Walk carefully, painting.' },
+  { id: 'pet', rumor: 'sign', say: 'Not a pet, as you see.', theme: 'sign', win: 'The label is quite clear. Farewell, non-pet.' },
+  { id: 'damp', rumor: 'damp', say: 'I’m taking the damp with me.', theme: 'damp', win: 'Room 402 feels lighter already.' },
   { id: 'who', say: 'What elephant?', theme: '', win: 'Precisely what I shall be telling the owners.' },
 ];
+
+// ---------- Hotel gossip: how a Monday lie follows you all week ----------
+export function rumorFits(g, id) {
+  if (!id || !CLAIMS[id]) return false;
+  if (CLAIMS[id].fits(g)) return true;
+  const worn = (k) => g.worn.some((i) => i.kind === k);
+  const mobile = g.phase === 'dress' || g.phase === 'lobby';
+  if (id === 'duck') return (mobile && (worn('cap') || worn('towel'))) || (worn('cap') && worn('towel'));
+  if (id === 'lining') return mobile && (worn('bedspread') || worn('rug') || worn('curtain'));
+  if (id === 'damp') return mobile && (g.worn.length > 0 || g.seen.grey < 1.2);
+  return false;
+}
+
+export const RUMOR_DOUBT = {
+  bath: { duck: ['Is the duck still in the bath?', 'Still giving that duck a soak?'] },
+  window: { lining: ['Still that remarkably thick curtain lining?', 'Checking the lined curtains again?'] },
+  wardrobe: { coats: ['Are the winter coats still breathing in there?', 'Still keeping all those winter coats in here?'] },
+};
+
+export const RUMORS = {
+  sofa: {
+    label: 'heirloom sofa', a: 'a sofa', the: 'the sofa', billHead: 'GUEST AND HEIRLOOM SOFA', deskId: 'sofa',
+    dressTip: 'bedspread, rug, cushions, or bed',
+    maid: {
+      hello: 'The manager says you brought an heirloom sofa. I’ll give it a good fluffing.',
+      act: 'fluff', say: 'Just going to fluff and vacuum the sofa.',
+      fitWin: 'Lovely firm stuffing. Remarkably warm, too.',
+      mismatch: 'Hold on. The manager swore there was a sofa in here. What is THAT?',
+    },
+    waiter: {
+      hello: 'Room service. They said to set the tray right on your heirloom sofa.',
+      act: 'tray', say: 'I’ll just pop a bun down on the sofa without looking.',
+      fitWin: 'Flat as a sideboard. Superb upholstery.',
+      mismatch: 'Excuse me—downstairs said you had a sofa. What am I looking at?',
+    },
+    guest: {
+      ask: 'Oh! The staff told us about the heirloom sofa! Mind if we pile forty coats on it?',
+      opts: ['Yes, right onto the sofa.', 'Only for very large coats.', 'It’s a bedroom, not a lounge.'],
+      reply: ['What a generous sofa! Is it Danish?', 'Then you’ll love these forty.', 'How modern. We’ll still use the sofa.'],
+      lines: ['What a marvellous sofa!', 'So roomy! Plenty of sofa left!', 'Mind the fur one on your sofa.', 'I must sit on this sofa later.', 'Best heirloom sofa in the hotel!'],
+      uncle: 'I love this sofa. It breathes.',
+    },
+    lobby: {
+      waiter: 'Taking the heirloom sofa with you, sir? Mind the buns.',
+      maid: 'I fluffed that sofa myself on Tuesday!',
+      uncle: 'There’s my favourite sofa! Best seats at the wedding!',
+      bride: 'What a grand travelling sofa!',
+      child: 'That sofa is an elephant.', granny: 'Don’t be rude, darling. It’s a Chesterfield.', child2: 'But it HAS A TRUNK.',
+      porter: 'Shall I fetch the luggage cart for the sofa, sir?',
+      desk: ['Checking out, I see.', 'And a fond farewell to the gentleman’s sofa?'],
+      farewell: 'A fond farewell to the gentleman’s sofa. Do come again.',
+    },
+  },
+  aunt: {
+    label: 'aunt from Belgium', a: 'your aunt', the: 'your aunt', billHead: 'GUEST AND BELGIAN AUNT', deskId: 'aunt',
+    dressTip: 'hat, glasses, shawl, towel, or veil',
+    maid: {
+      hello: 'I heard your aunt from Belgium is staying. I brought her an extra shawl.',
+      act: 'shawl', say: 'Good evening, Madam! Do take this extra shawl—it gets draughty.',
+      fitWin: 'Such a dignified lady. Very quiet, too.',
+      mismatch: 'Wait a moment—they said your aunt from Belgium was in here!',
+    },
+    waiter: {
+      hello: 'Room service. Kitchen sent extra cinnamon buns for your aunt from Belgium.',
+      act: 'bun', say: 'A warm cinnamon bun for your aunt? Don’t be shy, Madam.',
+      fitWin: 'My word, she does enjoy a bun. Good for her.',
+      mismatch: 'Pardon me—the maid said your aunt was resting in here. Who is that?',
+    },
+    guest: {
+      ask: 'Oh, you must be the aunt from Belgium! Everybody adores you. Could you hold our coats, darling?',
+      opts: ['Auntie loves holding coats.', 'Only the very warm ones.', 'Please leave my aunt alone.'],
+      reply: ['What a saint! Such strong shoulders.', 'How practical of her!', 'Of course, dear—just forty quick coats.'],
+      lines: ['So lovely to meet the aunt!', 'Hold this velvet one, Auntie!', 'Is Belgium always this tall?', 'What a poised relative!', 'She barely even blinks!'],
+      uncle: 'I love your aunt. She listens.',
+    },
+    lobby: {
+      waiter: 'Goodbye, Madam! I packed two buns for your aunt!',
+      maid: 'Safe travels, Auntie! Did the shawl keep you warm?',
+      uncle: 'Farewell, Auntie! Best listener at the wedding!',
+      bride: 'Goodbye, Auntie from Belgium! Do write!',
+      child: 'That aunt is an elephant.', granny: 'Don’t be rude, darling. She’s Belgian.', child2: 'But she’s GREY.',
+      porter: 'After you, Madam! Mind the revolving door, Auntie!',
+      desk: ['Checking out, I see.', 'Everybody insists on saying goodbye to your aunt.'],
+      farewell: 'Fondest regards to your aunt from Belgium. Safe journey.',
+    },
+  },
+  lamp: {
+    label: 'enormous lamp', a: 'a lamp', the: 'the lamp', billHead: 'GUEST AND ENORMOUS LAMP', deskId: 'lamp',
+    dressTip: 'lampshade',
+    maid: {
+      hello: 'They said downstairs you’ve got an enormous reading lamp. I’ll polish the shade.',
+      act: 'polish', say: 'Just a quick buff on the giant lamp.',
+      fitWin: 'Gleaming. Lovely warm bulb in that one.',
+      mismatch: 'Wait—the manager said there was a huge lamp in here. Where is it?',
+    },
+    waiter: {
+      hello: 'Room service. Mind if I park the trolley by your famous lamp?',
+      act: 'read', say: 'Let me just read the order slip under your lamp.',
+      fitWin: 'Bit dim, but very atmospheric.',
+      mismatch: 'Hold on—didn’t the maid say you had an enormous lamp?',
+    },
+    guest: {
+      ask: 'Is this the room with the enormous lamp? Can we hang forty coats on it?',
+      opts: ['Yes. Very sturdy lamp.', 'Only if you don’t switch it on.', 'It’s a bedroom, not a lamp shop.'],
+      reply: ['Marvellous! Industrial chic!', 'We’ll leave it dimmed, promise.', 'How moody. Still hanging coats on it.'],
+      lines: ['What a statement lamp!', 'Does it take a very large bulb?', 'Hang my cape on the lamp!', 'So tall! So grey! So modern!', 'Mind the fringe!'],
+      uncle: 'I love this lamp. It’s warm.',
+    },
+    lobby: {
+      waiter: 'Taking the reading lamp home, sir? Mind the buns.',
+      maid: 'I polished that lamp myself! Not a speck of dust!',
+      uncle: 'There’s that splendid lamp! Brightened the whole wedding!',
+      bride: 'What a bold portable lamp!',
+      child: 'That lamp is an elephant.', granny: 'Don’t be rude, darling. It’s Art Deco.', child2: 'It’s WALKING.',
+      porter: 'Careful with the shade in the revolving door, sir!',
+      desk: ['Checking out, I see.', 'Taking the enormous reading lamp with you?'],
+      farewell: 'Safe travels to you and your remarkable lamp.',
+    },
+  },
+  duck: {
+    label: 'duck in the bath', a: 'a duck', the: 'the duck', billHead: 'GUEST AND ONE LARGE DUCK', deskId: 'duck',
+    dressTip: 'bath, or shower cap & towel',
+    maid: {
+      hello: 'The manager mentioned a duck in the bath. I’ve brought fresh towels for it.',
+      act: 'bath', say: 'Here, ducky! Just tidying up around the duck.',
+      fitWin: 'Happy as a duck in… well, room 402.',
+      mismatch: 'Hold on. The manager swore there was a duck in here. What is THAT?',
+    },
+    waiter: {
+      hello: 'Room service. Kitchen wasn’t sure what ducks eat, so we sent forty buns.',
+      act: 'crumb', say: 'Buns are basically bread. Here you go, ducky.',
+      fitWin: 'Biggest appetite on a duck I’ve ever seen.',
+      mismatch: 'Wait—they told the kitchen you had a duck. What am I looking at?',
+    },
+    guest: {
+      ask: 'The porter says there’s a giant duck in 402! Can the duck mind our coats?',
+      opts: ['Yes. Very reliable duck.', 'Only waterproof coats.', 'There is no duck. It’s a bedroom.'],
+      reply: ['Splendid! Ducks are so trustworthy.', 'Sensible! It looks damp.', 'Modest as ever! Hold these, ducky!'],
+      lines: ['Good duck! Hold my mink!', 'Biggest duck I’ve ever seen!', 'Not a single quack—so polite!', 'Where are its feathers? Underneath?', 'What a helpful waterfowl!'],
+      uncle: 'I love this duck. Very dry.',
+    },
+    lobby: {
+      waiter: 'Goodbye, ducky! Save a bun for the pond!',
+      maid: 'Look at the duck, all dressed for travel!',
+      uncle: 'Farewell, my feathered friend!',
+      bride: 'What an enormous duck! Good luck at the wedding photos!',
+      child: 'That duck is an elephant.', granny: 'Don’t be rude, darling. It’s a Muscovy.', child2: 'IT HAS EARS.',
+      porter: 'Mind your beak in the revolving door, ducky!',
+      desk: ['Checking out, I see.', 'And a fond farewell to the bath duck?'],
+      farewell: 'Do bring the duck back next season. Preferably dry.',
+    },
+  },
+  statue: {
+    label: 'modern statue', a: 'a statue', the: 'the statue', billHead: 'GUEST AND MODERN STATUE', deskId: 'art',
+    dressTip: 'silver dish cover, doily, or frame',
+    maid: {
+      hello: 'They told me there’s a modern statue in here. I shan’t dare move the art.',
+      act: 'statue', say: 'I’ll only dust very gently around the sculpture.',
+      fitWin: 'So lifelike. Almost seems to breathe.',
+      mismatch: 'Wait—they said there was a modern statue in 402. What is that?',
+    },
+    waiter: {
+      hello: 'Room service. The maid says your sculpture is practically breathing.',
+      act: 'admire', say: 'Forty buns. And one deeply moving piece of modern art.',
+      fitWin: 'I don’t understand it, which means it’s priceless.',
+      mismatch: 'Excuse me—I was expecting a modern statue.',
+    },
+    guest: {
+      ask: 'Ooh, the modern statue everyone’s talking about! Such a bold coat rack—may we?',
+      opts: ['Yes. Interactive sculpture.', 'Only tasteful coats, please.', 'Do not hang coats on the art.'],
+      reply: ['Brilliant! A living installation!', 'Only our very best wool!', 'So prickly, artists! Just forty quick coats.'],
+      lines: ['So avant-garde!', 'Look how it holds a velvet cape!', 'Is it granite? It feels squishy!', 'True art makes you wonder.', 'Pure genius!'],
+      uncle: 'I love this statue. It’s soft.',
+    },
+    lobby: {
+      waiter: 'Off to the gallery, sir? Mind the buns!',
+      maid: 'I never laid a finger on the sculpture, honest!',
+      uncle: 'Goodbye, magnificent monument!',
+      bride: 'So brave to travel with a sculpture that size!',
+      child: 'That statue is an elephant.', granny: 'Don’t be rude, darling. It’s abstract.', child2: 'It just SNEEZED.',
+      porter: 'Easy with the plinth in the revolving door, sir!',
+      desk: ['Checking out, I see.', 'Shipping the modern statue to the Tate?'],
+      farewell: 'An honour to house such bold, mobile sculpture.',
+    },
+  },
+  coats: {
+    label: 'mountain of winter coats', a: 'winter coats', the: 'the winter coats', billHead: 'GUEST AND WINTER COATS', deskId: 'luggage',
+    dressTip: 'coats or wardrobe',
+    maid: {
+      hello: 'Word downstairs is you’ve got a mountain of winter coats. I’ll give them a brush.',
+      act: 'brush', say: 'Just taking the lint off your winter coats.',
+      fitWin: 'Heavy tweed, that. Must keep the chill out.',
+      mismatch: 'Hang on—I thought this room was full of winter coats!',
+    },
+    waiter: {
+      hello: 'Room service. Still feeling the cold with all those winter coats, sir?',
+      act: 'check', say: 'Hope a cinnamon bun didn’t roll into your winter coats.',
+      fitWin: 'Very cosy pile. Not a crumb on them.',
+      mismatch: 'Wait—the maid said it was a pile of winter coats.',
+    },
+    guest: {
+      ask: 'The staff said this is where the winter coats live! We’ve brought forty more!',
+      opts: ['Pile them right on top.', 'Only very large coats.', 'Those are MY winter coats.'],
+      reply: ['Birds of a feather! Coats of a rack!', 'Perfect—these are enormous!', 'Sharing is caring at a wedding!'],
+      lines: ['What a glorious mountain of coats!', 'Mine’s the grey one underneath!', 'So warm! Practically radiating heat!', 'Forty coats and room for more!', 'Best cloakroom in the city!'],
+      uncle: 'I love these coats. They hug back.',
+    },
+    lobby: {
+      waiter: 'Taking all the winter coats at once, sir?',
+      maid: 'I brushed those coats on Tuesday! Still spotless!',
+      uncle: 'Look! My coat’s still in that pile!',
+      bride: 'So sensible to wear all your coats at once!',
+      child: 'Those coats are an elephant.', granny: 'Don’t be rude, darling. It’s winter.', child2: 'Coats don’t have FEET.',
+      porter: 'Need a hand with the… luggage, sir?',
+      desk: ['Checking out, I see.', 'Taking the entire winter wardrobe with you?'],
+      farewell: 'Do keep warm. You certainly have the coats for it.',
+    },
+  },
+  lining: {
+    label: 'thick curtain lining', a: 'curtain lining', the: 'the curtain lining', billHead: 'GUEST AND LINED CURTAINS', deskId: 'lining',
+    dressTip: 'curtains, bedspread, or rug',
+    maid: {
+      hello: 'The manager won’t stop praising your curtain lining. I’ll have a quick feel.',
+      act: 'pat', say: 'Let’s inspect this famous draught-proof lining.',
+      fitWin: 'My word, not a whisper of breeze gets through that.',
+      mismatch: 'Wait—where’s all that thick curtain lining the manager mentioned?',
+    },
+    waiter: {
+      hello: 'Room service. Heard the draught is completely cured by your curtains.',
+      act: 'draught', say: 'Not a flicker of breeze! Superb lining.',
+      fitWin: 'Keeps the buns warm, too. Marvellous.',
+      mismatch: 'Pardon me—I thought you just had very thick curtains?',
+    },
+    guest: {
+      ask: 'Everybody’s raving about the lined curtains! Can we drape forty coats on the lining?',
+      opts: ['Yes. Very load-bearing lining.', 'Only the heavy coats.', 'Please don’t touch the drapery.'],
+      reply: ['Luxury tailoring!', 'These velvet ones weigh a ton!', 'Too late, darling—up they go!'],
+      lines: ['What sumptuous fabric!', 'Not a draught in sight!', 'Best curtains I’ve ever hung a coat on!', 'Such generous folds!', 'Is it Belgian velvet?'],
+      uncle: 'I love these curtains. They sigh.',
+    },
+    lobby: {
+      waiter: 'Taking the curtain lining with you, sir? Fair enough.',
+      maid: 'I knew those curtains were heavy, I just didn’t know they walked!',
+      uncle: 'Farewell, splendid drapery!',
+      bride: 'What a dramatic travelling cloak!',
+      child: 'Those curtains are an elephant.', granny: 'Don’t be rude, darling. It’s heavy brocade.', child2: 'Brocade doesn’t TRUMPET.',
+      porter: 'Mind the hem in the revolving door, sir!',
+      desk: ['Checking out, I see.', 'Taking our… your custom curtain lining?'],
+      farewell: 'May your next room be equally draught-free.',
+    },
+  },
+  picture: {
+    label: 'painting of an elephant', a: 'a painting', the: 'the painting', billHead: 'GUEST AND OIL PAINTING', deskId: 'picture',
+    dressTip: 'picture frame',
+    maid: {
+      hello: 'They said you’ve got a lifelike painting of an elephant. I do love art.',
+      act: 'peer', say: 'Ooh, let me admire the elephant painting up close.',
+      fitWin: 'Remarkable brushwork. You can practically hear it breathe.',
+      mismatch: 'Hold on—where did the painting of an elephant go? What is THAT?',
+    },
+    waiter: {
+      hello: 'Room service. The maid says your elephant painting practically leaps off the wall.',
+      act: 'paint', say: 'Could swear that painting just sniffed my buns.',
+      fitWin: 'Masterful realism. The eyes follow the trolley.',
+      mismatch: 'Excuse me—they said there was a painting in here.',
+    },
+    guest: {
+      ask: 'Is that the famous elephant painting? It’s practically 3D! Mind holding our coats?',
+      opts: ['Yes. Very thick impasto.', 'Hang them on the frame.', 'Don’t hang coats on fine art!'],
+      reply: ['Museum quality!', 'What a sturdy gilt frame!', 'Art is for living with, darling!'],
+      lines: ['So realistic!', 'It’s practically standing in the room!', 'The grey tones are extraordinary!', 'Mind the wet paint—no, it’s dry!', 'A masterpiece!'],
+      uncle: 'I love this painting. It’s warm.',
+    },
+    lobby: {
+      waiter: 'Off to Sotheby’s with the painting, sir?',
+      maid: 'There’s that lifelike painting! Still following me with its eyes!',
+      uncle: 'Goodbye, old master!',
+      bride: 'Such realistic perspective! It’s practically walking!',
+      child: 'That painting is a REAL elephant.', granny: 'Don’t be rude, darling. It’s trompe-l’oeil.', child2: 'It’s stepping on the carpet!',
+      porter: 'Careful with the gilt corners in the door, sir!',
+      desk: ['Checking out, I see.', 'Taking the elephant painting home with you?'],
+      farewell: 'A true masterpiece. Do frame it somewhere sturdy.',
+    },
+  },
+  sign: {
+    label: 'strict No Pets sign', a: 'a No Pets sign', the: 'the sign', billHead: 'NO PETS, OFFICIALLY', deskId: 'pet',
+    dressTip: 'No Pets sign',
+    maid: {
+      hello: 'I heard you’re very strict about the No Pets sign. Quite right too.',
+      act: 'sign', say: 'Let me just straighten the No Pets sign.',
+      fitWin: 'Clear as day. Not a pet in sight.',
+      mismatch: 'Wait—where’s the No Pets sign? And what is that?',
+    },
+    waiter: {
+      hello: 'Room service. Strictly no pets on the trolley either, sir.',
+      act: 'sign', say: 'Lovely clear signage. Keeps everything above board.',
+      fitWin: 'Rules are rules. Forty buns, zero pets.',
+      mismatch: 'Excuse me—without the sign, I’m not sure what that is.',
+    },
+    guest: {
+      ask: 'Oh, how civilised—No Pets, just a cloakroom! May we hang forty coats here?',
+      opts: ['Yes. Strictly coats, no pets.', 'Only non-pet coats.', 'It’s a bedroom. Still no pets.'],
+      reply: ['Marvellous! Love a clear rule.', 'Not a terrier among them!', 'How orderly! Forty coats it is.'],
+      lines: ['So glad there are no pets!', 'What a law-abiding coat stand!', 'Read the sign—plain as day!', 'Completely pet-free!', 'Such clear hotel policy!'],
+      uncle: 'I love a clear sign. Very reassuring.',
+    },
+    lobby: {
+      waiter: 'No pets here, sir! Just a gentleman checking out.',
+      maid: 'I do appreciate a guest who reads the signs.',
+      uncle: 'Farewell, clearly labelled non-pet!',
+      bride: 'So refreshing—not a pet in sight!',
+      child: 'That sign is ON an elephant.', granny: 'Don’t be rude, darling. Can’t you read?', child2: 'It says NO PETS on a PET.',
+      porter: 'Right this way, sir—and your completely legal companion.',
+      desk: ['Checking out, I see.', 'Still strictly no pets, I gather?'],
+      farewell: 'Thank you for observing our No Pets policy.',
+    },
+  },
+  damp: {
+    label: 'creeping damp', a: 'the damp', the: 'the damp', billHead: 'GUEST AND SEVERE DAMP', deskId: 'damp',
+    dressTip: 'cover her head',
+    maid: {
+      hello: 'The manager said the damp in 402 is dreadful. I’ve brought a bucket.',
+      act: 'damp', say: 'Oh dear, that damp really is bulging out into the room.',
+      fitWin: 'I’ll report it to maintenance. Dreadful grey colour.',
+      mismatch: 'Wait—the manager said it was damp! Damp doesn’t have a face!',
+    },
+    waiter: {
+      hello: 'Room service. Kitchen heard about the damp. Buns absorb moisture.',
+      act: 'damp', say: 'My word, the damp has crossed the carpet since Tuesday.',
+      fitWin: 'Very persistent damp. I’ll leave extra napkins.',
+      mismatch: 'Excuse me—is THAT the damp everyone’s been whispering about?',
+    },
+    guest: {
+      ask: 'Goodness, the damp really IS enormous! Can we pile our damp coats on it?',
+      opts: ['Yes. Damp to damp.', 'Only raincoats, please.', 'That is not damp. Well, slightly.'],
+      reply: ['Makes total sense!', 'All forty are soaked anyway!', 'How humble! Up go the coats!'],
+      lines: ['Worst damp I’ve ever seen!', 'It’s practically three-dimensional damp!', 'So grey! Very authentic!', 'Hope it dries by Friday!', 'Charming old hotel, terrible damp!'],
+      uncle: 'I love this damp. Surprisingly dry.',
+    },
+    lobby: {
+      waiter: 'Taking the damp with you, sir? Very public-spirited.',
+      maid: 'Well! The damp’s finally clearing up!',
+      uncle: 'Goodbye, damp! Don’t forget to drip!',
+      bride: 'So thoughtful to remove the damp yourself!',
+      child: 'That damp is an elephant.', granny: 'Don’t be rude, darling. Old buildings have character.', child2: 'Damp doesn’t have TOENAILS.',
+      porter: 'Easy now, don’t let the damp jam the door, sir!',
+      desk: ['Checking out, I see.', 'And removing the room’s damp personally?'],
+      farewell: 'Most considerate of you to take the damp along. Safe journey.',
+    },
+  },
+};
+
+const ZINGERS = {
+  'aunt>lamp': 'I thought your aunt was a lampshade?',
+  'lamp>aunt': 'First a reading lamp, and now your aunt from Belgium?',
+  'sofa>duck': 'The manager swore it was a sofa. Now it’s a duck?',
+  'duck>sofa': 'You told downstairs it was a duck in the bath!',
+  'sofa>aunt': 'So the heirloom sofa is actually your aunt?',
+  'aunt>sofa': 'Wait—didn’t you say your aunt was staying in here?',
+  'duck>aunt': 'I thought your aunt was the duck in the bath?',
+  'aunt>duck': 'Your aunt from Belgium is a duck now?',
+  'sofa>lamp': 'Yesterday it was a sofa, and today it’s a lamp?',
+  'statue>aunt': 'So the modern statue is your aunt from Belgium?',
+};
+export function contradictionLine(fromId, toId, pick = (a) => a[0]) {
+  const key = `${fromId}>${toId}`;
+  if (ZINGERS[key]) return ZINGERS[key];
+  const f = RUMORS[fromId], t = RUMORS[toId];
+  if (!f || !t) return 'Wait—that’s not what downstairs said!';
+  return pick([
+    `I thought ${f.the} was ${t.a}?`,
+    `Yesterday it was ${f.a}, and now it’s ${t.a}?`,
+    `Downstairs they swore it was ${f.a}.`,
+  ]);
+}
+export function pivotChatter(rumors) {
+  if (!rumors || rumors.length < 2) return null;
+  const a = RUMORS[rumors[rumors.length - 2]], b = RUMORS[rumors[rumors.length - 1]];
+  if (!a || !b) return null;
+  return `First ${a.a}, then ${b.a}—make up your mind!`;
+}
+
 // How she looked, for the caption under the photograph.
 export function disguiseName(kinds) {
   const k = new Set(kinds), coats = kinds.filter((x) => x === 'coat').length;
@@ -104,6 +491,8 @@ export function disguiseName(kinds) {
   if (k.has('veil')) return 'Mabel, as somebody’s bride';
   if (k.has('frame')) return 'Mabel, as a portrait';
   if (k.has('tophat') && k.has('hat')) return 'Mabel, as two gentlemen';
+  if (k.has('shawl') && (k.has('hat') || k.has('glasses') || k.has('cap'))) return 'Mabel, as your aunt from Belgium';
+  if (k.has('shawl')) return 'Mabel, looking very cosy';
   if (coats >= 4) return 'Mabel, as a cloakroom';
   if (k.has('tophat')) return 'Mabel, as a gentleman';
   if (k.has('cap') || k.has('towel')) return 'Mabel, as a lady just out of the bath';

@@ -4,7 +4,7 @@ import { drawItem } from './items.mjs';
 import { drawMabel, drawSlip, parts } from './wear.mjs';
 import { CAST, bowler, drawTrolley, person } from './people.mjs';
 import { bubble, drawFx, drawGlove, drawRings } from './scene.mjs';
-import { CAUGHT, DESK, LOBBY } from './words.mjs';
+import { CAUGHT, DESK, LOBBY, RUMORS, contradictionLine, pivotChatter, rumorFits } from './words.mjs';
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -17,6 +17,7 @@ export class Lobby {
     this.g = g; g.phase = 'lobby'; g.slips = []; g.sus = 0; g.calm = 60 + g.trust * 0.4; g.place = null; g.covers = new Set(); g.claim = null; g.q = null; g.test = null; g.v = null; g.nextSlip = 5; g.lure = null; g.floorBuns = []; g.goal = null; g.room.table.fruit = 0; g.hand.mode = null; g.m.reach = null; g.m.grabbed = false; g.m.duck = 0;
     const m = g.m; m.place(330, FLOOR); m.dir = m.face = 1; m.pose = 'stand'; m.want = 0; g.you.x = g.you.to = 640; g.you.say = null;
     this.t = 0; this.walk = false; this.stuck = 0; this.out = false; this.desk = 'before'; this.fright = 0; this.caughtT = -1; this.toasted = new Set();
+    this.rumor = g.rumor && RUMORS[g.rumor] ? g.rumor : null; this.rl = this.rumor ? RUMORS[this.rumor].lobby : null;
     const P = (who, x, cycle, more = {}) => ({ who, x, dir: -1, t: cycle * 0.4, away: cycle, look: 1.6, state: 'away', walk: 0, phase: 0, say: null, brow: 0, ...more });
     this.people = [P('waiter', 980, 2.9), P('maid', 1430, 2.5), P('uncle', 1840, 3), P('bride', 1975, 3), P('granny', 2270, 3), P('child', 2350, 0, { state: 'look', free: true }), P('manager', DESK_X + 90, 0, { desk: true }), P('porter', 3060, 2.7)];
     g.trolley = { x: 1120, buns: 14 }; g.items = [];
@@ -38,8 +39,27 @@ export class Lobby {
     if (this.stuck >= 2) { this.out = true; this.outT = 0; g.sfx('bigpop'); g.shake = 1; m.c.vx = 700; g.charge('lobby'); for (let i = 0; i < 20; i++) g.spark('dust', DOOR_X + (g.rnd() - 0.5) * 200, 600 + g.rnd() * 160); g.event('out'); }
   }
   choose(i) {
-    const g = this.g, q = g.q; if (!q || !q.options[i]) return; const o = q.options[i], d = DESK.find((e) => e.id === o.id), themes = g.themes(), good = d.theme === '' ? g.seen.grey < 1.2 : themes.includes(d.theme), boss = this.people.find((p) => p.desk); g.q = null; boss.say = null;
-    g.youSay(d.say, 2.4); const text = d.say.replace(/’/g, "'"); if (!g.lies.includes(text)) g.lies.push(text); g.best = d.say; this.wait = { t: 2, then: () => { this.say(boss, good ? d.win : 'I see. I see. I see.', 3.4); if (good) { g.sus = Math.max(0, g.sus - 40); g.sfx('win'); g.event('win', 'desk'); } else { g.sus = Math.min(99, g.sus + 30); g.sfx('lose'); } this.wait = { t: 3.4, then: () => { this.say(boss, LOBBY.after, 3.4); this.desk = 'after'; } }; } };
+    const g = this.g, q = g.q; if (!q || !q.options[i]) return; const o = q.options[i], d = DESK.find((e) => e.id === o.id), themes = g.themes();
+    const good = d.theme === '' ? g.seen.grey < 1.2 : d.rumor ? rumorFits(g, d.rumor) : themes.includes(d.theme);
+    const doubleDown = this.rumor && d.rumor === this.rumor, pivot = this.rumor && d.rumor && d.rumor !== this.rumor;
+    const boss = this.people.find((p) => p.desk); g.q = null; boss.say = null;
+    g.youSay(d.say, 2.4); const text = d.say.replace(/’/g, "'"); if (!g.lies.includes(text)) g.lies.push(text); g.best = d.say;
+    this.wait = {
+      t: 2,
+      then: () => {
+        if (good) {
+          const reply = pivot ? `${contradictionLine(this.rumor, d.rumor, (a) => g.pick(a))} ${d.win}` : d.win;
+          this.say(boss, reply, 3.6);
+          if (d.rumor) { g.spreadRumor(d.rumor); this.rumor = g.rumor; this.rl = RUMORS[this.rumor]?.lobby || null; }
+          g.sus = Math.max(0, g.sus - (doubleDown ? 50 : 40)); g.sfx('win'); g.event('win', 'desk');
+        } else {
+          this.say(boss, doubleDown ? `That is not ${RUMORS[this.rumor].a}. I see. I see.` : 'I see. I see. I see.', 3.4);
+          g.sus = Math.min(99, g.sus + 30); g.sfx('lose');
+        }
+        const farewell = good && this.rl?.farewell ? this.rl.farewell : LOBBY.after;
+        this.wait = { t: 3.6, then: () => { this.say(boss, farewell, 3.6); this.desk = 'after'; } };
+      },
+    };
   }
   update(dt) {
     dt = Math.min(dt, 0.05); const g = this.g, m = g.m, h = g.hand; this.t += dt; g.t += dt;
@@ -63,22 +83,35 @@ export class Lobby {
     g.peopleTick(dt); g.loose(dt); y.sweat = lerp(y.sweat, this.caughtT >= 0 ? 1 : clamp(g.sus / 70, 0, 1), ease(3, dt)); if (!y.walk || y.walk < 0.1) y.dir = this.stuck ? 1 : -1;
   }
   ask() {
-    const g = this.g, boss = this.people.find((p) => p.desk), themes = g.themes(); this.once('desk', () => this.say(boss, LOBBY.desk[0], 1.9)); if (this.deskT == null) this.deskT = 0; this.deskT += 1 / 60; if (this.deskT < 2) return;
-    const fit = DESK.filter((d) => d.theme && themes.includes(d.theme)), rest = DESK.filter((d) => d.theme && !themes.includes(d.theme)), opts = [fit.length ? g.pick(fit) : g.pick(rest)]; opts.push(g.pick((fit.length > 1 && g.rnd() < 0.5 ? fit : rest).filter((d) => !opts.includes(d))), DESK.find((d) => d.id === 'who')); for (let i = 2; i > 0; i--) { const j = Math.floor(g.rnd() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
-    g.q = { about: 'desk', line: LOBBY.desk[1], t: 99, options: opts.map((d) => ({ id: d.id, text: d.say })) }; this.say(boss, LOBBY.desk[1], 99); g.sfx('ask'); g.hand.mode = null; g.event('ask', 'desk');
+    const g = this.g, boss = this.people.find((p) => p.desk), themes = g.themes();
+    const desk0 = this.rl ? this.rl.desk[0] : LOBBY.desk[0];
+    const desk1 = this.rumor && g.rumors?.length > 1
+      ? `The staff say ${RUMORS[g.rumors[g.rumors.length - 2]].a}, and ${RUMORS[this.rumor].a}. Which is it?`
+      : this.rl ? this.rl.desk[1] : LOBBY.desk[1];
+    this.once('desk', () => this.say(boss, desk0, 1.9)); if (this.deskT == null) this.deskT = 0; this.deskT += 1 / 60; if (this.deskT < 2) return;
+    const fits = (d) => d.theme && (d.rumor ? rumorFits(g, d.rumor) : themes.includes(d.theme));
+    const fit = DESK.filter(fits), rest = DESK.filter((d) => d.theme && !fits(d));
+    const opts = [];
+    if (this.rumor) { const main = DESK.find((d) => d.id === RUMORS[this.rumor].deskId); if (main) opts.push(main); }
+    if (!opts.length) opts.push(fit.length ? g.pick(fit) : g.pick(rest));
+    const altFit = fit.filter((d) => !opts.includes(d)), altRest = rest.filter((d) => !opts.includes(d));
+    opts.push(altFit.length ? g.pick(altFit) : g.pick(altRest), DESK.find((d) => d.id === 'who'));
+    for (let i = 2; i > 0; i--) { const j = Math.floor(g.rnd() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+    g.q = { about: 'desk', line: desk1, t: 99, options: opts.map((d) => ({ id: d.id, text: d.say })) }; this.say(boss, desk1, 99); g.sfx('ask'); g.hand.mode = null; g.event('ask', 'desk');
   }
   watch(dt, speed) {
     const g = this.g, m = g.m; let worry = 0, seen = false;
+    const rumorMatch = this.rumor && rumorFits(g, this.rumor);
     for (const p of this.people) {
       const near = Math.abs(p.x - m.c.x) < SIGHT; p.brow = lerp(p.brow, p.state === 'look' && near ? clamp(0.25 + g.sus / 90, 0, 1) : 0, ease(5, dt)); if (this.caughtT >= 0) { p.dir = m.c.x < p.x ? -1 : 1; continue; }
-      if (p.free) { p.dir = m.c.x < p.x ? -1 : 1; if (near) { this.once('child', () => { this.say(p, LOBBY.child, 2.6); const gr = this.people.find((q) => q.who === 'granny'); this.wait ||= { t: 2.8, then: () => { this.say(gr, LOBBY.granny, 2.2); this.wait = { t: 2.3, then: () => this.say(p, LOBBY.child2, 2.2) }; } }; }); } continue; }
+      if (p.free) { p.dir = m.c.x < p.x ? -1 : 1; if (near) { this.once('child', () => { this.say(p, this.rl?.child || LOBBY.child, 2.6); const gr = this.people.find((q) => q.who === 'granny'); this.wait ||= { t: 2.8, then: () => { this.say(gr, this.rl?.granny || LOBBY.granny, 2.2); this.wait = { t: 2.3, then: () => this.say(p, this.rl?.child2 || LOBBY.child2, 2.2) }; } }; }); } continue; }
       if (p.desk) { p.state = near ? 'look' : 'away'; if (near && this.desk === 'after') { p.state = 'away'; p.dir = 1; } continue; } // once answered, he finds he has a great deal of writing to do
       {
-        p.t += dt; if (p.state === 'away' && p.t > p.away) { p.state = 'turn'; p.t = 0; if (near) g.sfx('hm'); } else if (p.state === 'turn' && p.t > 0.75) { p.state = 'look'; p.t = 0; if (near && LOBBY[p.who]) this.once(p.who, () => this.say(p, LOBBY[p.who])); } else if (p.state === 'look' && p.t > p.look) { p.state = 'away'; p.t = 0; p.away = 2.1 + g.rnd() * 1.9; }
+        p.t += dt; if (p.state === 'away' && p.t > p.away) { p.state = 'turn'; p.t = 0; if (near) g.sfx('hm'); } else if (p.state === 'turn' && p.t > 0.75) { p.state = 'look'; p.t = 0; const line = p.who === 'porter' && g.rumors?.length > 1 ? pivotChatter(g.rumors) : (this.rl?.[p.who] || LOBBY[p.who]); if (near && line) this.once(p.who, () => this.say(p, line)); } else if (p.state === 'look' && p.t > p.look) { p.state = 'away'; p.t = 0; p.away = 2.1 + g.rnd() * 1.9; }
       }
       const toward = m.c.x < p.x ? -1 : 1; p.dir = p.state === 'away' ? -toward : toward; if (p.state !== 'look' || !near) continue; seen = true;
       let grey = 0; for (const q of parts(m, g.worn, null, g.room)) if (!q.worn && q.part !== 'feet') grey += q.w * (q.part === 'body' ? 0.3 : q.part === 'trunk' ? 0.5 : 0.8); for (const s of g.slips) if (s.out > 0.3 && s.kind !== 'rumble') grey += s.kind === 'item' ? 0.8 : 1.5; g.seen.grey = grey;
-      worry += (Math.min(9, grey * (1.15 - 0.16 * Math.min(4, g.themes().length + g.worn.length * 0.3))) + (speed > 30 ? 24 : 0)) * (g.holding ? 0.35 : 1);
+      worry += (Math.min(9, grey * (1.15 - 0.16 * Math.min(4, g.themes().length + g.worn.length * 0.3))) * (rumorMatch ? 0.58 : 1) + (speed > 30 ? 24 : 0)) * (g.holding ? 0.35 : 1);
     }
     if (this.caughtT < 0 && !g.q && !this.out) { if (worry > 1.5) g.sus = Math.min(100, g.sus + worry * dt); else g.sus = Math.max(0, g.sus - dt * (seen ? 1 : 7)); if (g.sus >= 100) this.catch(); }
   }
