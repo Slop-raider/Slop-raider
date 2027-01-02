@@ -2,7 +2,7 @@
 import { Pen, clamp, ease } from './ink.mjs';
 import { KINDS, SHELF } from './kinds.mjs';
 import { PEOPLE } from './people.mjs';
-import { deal, plan, fullCase, LIMIT, EARS } from './shift.mjs';
+import { deal, plan, fullCase, fmtKg, fmtMass, LIMIT, EARS } from './shift.mjs';
 import { Bench } from './bench.mjs';
 import { Link, whoAmI } from './link.mjs';
 import { Sound } from './sound.mjs';
@@ -19,7 +19,7 @@ const NOT_MINE = ['That’s not mine, you know.', 'I’ve never seen that before
 const HEAVY = ['The gate weighs it too. It’s very thorough.', 'Is that a lot, then?', 'I did wonder.'];
 const CAUGHT = ['Ah.', 'I can explain that.', 'How did that get in there?'];
 
-const S = { mode: 'title', t: 0, clock: 0, heap: { total: 0, top: [] }, shifts: store.get('shifts') || 0, dawn: 0, rain: 1, shake: 0, says: [], night: null, trips: [], bags: [], i: -1, bench: null, ears: EARS, heat: 0, needle: B.needleAngle(0), spin: 0, zip: 0, open: 0, arrive: 0, stamp: 0, ink: 0, lean: 0, ear: 0, mood: {}, tip: '', tipK: 1, looked: false, heard: new Set(), card: 0, cardAge: 0 };
+const S = { mode: 'title', t: 0, clock: 0, heap: { total: 0, top: [] }, shifts: store.get('shifts') || 0, dawn: 0, rain: 1, shake: 0, says: [], night: null, trips: [], bags: [], i: -1, bench: null, ears: EARS, heat: 0, needle: B.needleAngle(0), spin: 0, zip: 0, open: 0, arrive: 0, stamp: 0, ink: 0, lean: 0, ear: 0, hand: 0, handNear: false, spark: 0, counter: { phase: 'idle', ban: null, item: null, tried: false, done: false, quieted: false, quietAt: -9, age: 0, stage: 0 }, mood: {}, tip: '', tipK: 1, looked: false, heard: new Set(), card: 0, cardAge: 0 };
 export const probe = { S, sound, get L() { return L; } };
 let L = null, dpr = 1, screen = '', dirty = true;
 const steady = !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -56,12 +56,13 @@ function begin(key, night) {
 }
 function next() {
   S.i++; const trip = S.trip = S.trips[S.i]; if (!trip) return dawn();
-  Object.assign(S, { mode: 'arrive', clock: 0, warmth: 0, zip: 0, open: 0, arrive: 0, stamp: 0, ink: 0, lean: 0, warned: false, tried: false, ears: EARS, says: [], story: null, heard: new Set(), mood: {}, pokes: 0, mine: trip.mine ? 'waiting' : '', lifted: 0, tapped: 0 });
+  Object.assign(S, { mode: 'arrive', clock: 0, warmth: 0, zip: 0, open: 0, arrive: 0, stamp: 0, ink: 0, lean: 0, hand: 0, handNear: false, spark: 0, counter: { phase: 'idle', ban: null, item: null, banFrom: 'case', itemFrom: 'case', stayHold: false, tried: false, done: false, quieted: false, quietAt: -9, age: 0, stage: 0 }, warned: false, tried: false, ears: EARS, says: [], story: null, heard: new Set(), mood: {}, pokes: 0, mine: trip.mine ? 'waiting' : '', lifted: 0, tapped: 0 });
   S.bench = new Bench(trip, L, tell); S.total = S.bench.weight; S.spoken = 0;
 }
 function say(text, more = {}) {
   if (!text) return; if (more.now) S.says = S.says.slice(0, 0); if (S.says.length > 2) S.says.splice(1, S.says.length - 2);
-  const q = S.trip.person; S.says.push({ text, age: 0, long: Math.max(1.5, 0.95 + text.length * 0.058), low: lowness(q), voice: q.voice, ...more });
+  const q = S.trip.person; const base = more.slow ? Math.max(2.6, 1.35 + text.length * 0.064) : Math.max(1.5, 0.95 + text.length * 0.058);
+  S.says.push({ text, age: 0, long: base, low: lowness(q), voice: q.voice, ...more });
 }
 // Lines for one, or for two who won't wait for each other.
 function speak(words, more = {}) { if (Array.isArray(words)) words.forEach((w, n) => w && say(w, { ...more, now: more.now && !n, twin: n })); else say(words, more); }
@@ -81,7 +82,20 @@ function tell(what, o, b, ...more) {
   }
   if (what === 'tray') {
     sound.lift('paper', 0.2);
-    if (o.heart) { sound.breath(); feel('o', 1, 2.6); S.says = []; if (q.two) speak(['…', '…'], { hush: true }); setTimeout(() => S.trip === trip && S.mode === 'work' && bench.side(b) === 'tray' && (feel('frown', 1, 3), speak(o.react && !q.two ? o.react : q.sigh)), 1300); } else if (o.ban) { sound.breath(false); feel('smile', 0.4, 2.2); speak(o.react || (q.two ? ['You started it.', '…I did, a bit.'] : pick(RELIEF[o.ban])), { now: true }); } else if (o.stranger) { feel('side', 0.3, 1.5); speak(q.two ? ['Is that yours?', 'I thought it was yours.'] : pick(NOT_MINE), { now: true }); } else { feel(q.id === 'cordelia' ? 'o' : 'side', 0.1, 1.5); speak(o.react, { now: true }); }
+    if (o.heart) { sound.breath(); feel('o', 1, 2.6); S.says = []; if (q.two) speak(['…', '…'], { hush: true }); setTimeout(() => S.trip === trip && S.mode === 'work' && bench.side(b) === 'tray' && (feel('frown', 1, 3), speak(o.react && !q.two ? o.react : q.sigh)), 1300); }
+    else if (o.ban) {
+      sound.breath(false);
+      if (o.mend && !S.counter.quieted && !S.counter.done) {
+        S.counter.quieted = true; S.counter.quietAt = S.clock;
+        feel('flat', 0.6, 3); speak(o.mend.quiet, { now: true, soft: true, slow: true });
+      } else {
+        const freshQuiet = o.mend && S.clock - S.counter.quietAt < 2.2;
+        feel('smile', 0.4, 2.2);
+        speak(o.react || (q.two ? ['You started it.', '…I did, a bit.'] : pick(RELIEF[o.ban])), { now: !freshQuiet });
+      }
+    }
+    else if (o.stranger) { feel('side', 0.3, 1.5); speak(q.two ? ['Is that yours?', 'I thought it was yours.'] : pick(NOT_MINE), { now: true }); }
+    else { feel(q.id === 'cordelia' ? 'o' : 'side', 0.1, 1.5); speak(o.react, { now: true }); }
   }
   if (what === 'case') { if (o.heart) { sound.breath(false); feel('smile', 0.5, 2); speak(q.dog ? '(Everything is all right again.)' : q.two ? ['Good.', 'Good.'] : pick(['Oh. Thank you.', 'Oh, good. Thank you.']), { now: true }); } else if (!o.ban && Math.random() < 0.4) feel('smile', 0.2, 1); else if (o.ban) feel('side', 0.5, 1.4, { sweat: 1 }); }
   if (what === 'surge') { sound.surge(); S.shake = 6; feel('smile', 0.6, 1.6); say(bench.depth === 1 ? 'Ah. That’ll be the second layer.' : 'And that would be the third.', { now: true }); }
@@ -89,33 +103,79 @@ function tell(what, o, b, ...more) {
   if (what === 'lively') sound.land(o.kind === 'fish' ? 'wet' : 'cloth', 1, 300);
 }
 
+function mendBan() {
+  if (!S.bench || S.counter.done) return null;
+  return S.bench.things.find((o) => o.mend && !o.within && !S.bench.gone.has(o.id)) || null;
+}
+function canOffer(o) {
+  if (!o || S.mode !== 'work' || S.stamp || S.counter.done) return false;
+  if (S.counter.phase === 'trying' || S.counter.phase === 'pairing') return false;
+  const ban = mendBan();
+  if (!ban) return false;
+  if (S.counter.phase === 'holding') return o.id !== ban.id;
+  if (o.id === ban.id) return true;
+  return S.counter.tried && !o.ban;
+}
+function offerToTraveller(b, from) {
+  const o = b.thing, c = S.counter;
+  sound.offer();
+  S.bench.park(b);
+  if (o.mend) {
+    if (!c.tried) {
+      Object.assign(c, { phase: 'trying', ban: o, item: null, banFrom: from, age: 0, stage: 0 });
+      feel('flat', 0.7, 2.6);
+    } else {
+      Object.assign(c, { phase: 'holding', ban: o, item: null, banFrom: from, age: 0, stage: 0 });
+      feel('flat', 0.4, 2.2);
+    }
+    return;
+  }
+  const stayHold = c.phase === 'holding';
+  const ban = c.ban || mendBan();
+  let banFrom = c.banFrom || 'case';
+  if (!stayHold && ban) {
+    const bb = S.bench.bodies.get(ban.id);
+    if (bb) { banFrom = S.bench.side(bb); S.bench.park(bb); }
+  }
+  Object.assign(c, { phase: 'pairing', ban, item: o, itemFrom: from, banFrom, stayHold, age: 0, stage: 0 });
+  feel('flat', 0.6, 2.6);
+}
 function stampIt() {
-  const { bench, trip } = S, q = trip.person, kg = bench.weight; if (S.stamp || bench.held) return;
-  if (kg > LIMIT && !S.lean) { sound.refuse(); S.spin += 2.4; S.shake = 3; S.tried = true; if (q.last) { feel('flat', 1, 3); say(q.hello[1], { now: true }); } else { plate(`${(kg - LIMIT).toFixed(1)} kg too much. Something stays behind.`, 3.4); if (!S.says.length) speak(q.two ? ['You’re the heavy one.', 'You packed it.'] : q.dog ? '' : pick(HEAVY)); } return; }
+  const { bench, trip, counter } = S, q = trip.person, kg = bench.weight; if (S.stamp || bench.held) return;
+  if (counter.phase === 'trying' || counter.phase === 'pairing') return;
+  if (counter.phase === 'holding' && counter.ban) {
+    S.bench.unpark(counter.ban, L.hands[0], L.hands[1], 'case');
+    Object.assign(counter, { phase: 'idle', ban: null, item: null, age: 0, stage: 0 });
+    sound.refuse(); speak(q.two ? ['You forgot this.', 'You left this with us.'] : 'You left this in my hands.', { now: true });
+    return;
+  }
+  if (kg > LIMIT && !S.lean) { sound.refuse(); S.spin += 2.4; S.shake = 3; S.tried = true; if (q.last) { feel('flat', 1, 3); say(q.hello[1], { now: true }); } else { plate(`${fmtKg(kg - LIMIT)} kg too much. Something stays behind.`, 3.4); if (!S.says.length) speak(q.two ? ['You’re the heavy one.', 'You packed it.'] : q.dog ? '' : pick(HEAVY)); } return; }
   S.sealedKg = kg; S.stamp = 0.001; S.bags[S.i] = [...bench.kept()]; if (S.lean && !q.last) S.looked = true;
   S.gone = bench.world.bodies.filter((b) => bench.side(b) === 'case').sort((a, b) => b.thing.heart - a.thing.heart).map((b) => ({ kind: b.thing.kind, hue: b.thing.hue, word: b.thing.word, open: bench.open.has(b.thing.id) }));
   if (q.belly && !bench.burped) S.gone = S.gone.slice(0, 8);
 }
 function leanOn() {
   const { bench, trip } = S; sound.tap(); S.spin += 0.8;
-  if (S.lean) { S.lean = 0; S.slip = null; return; } if (bench.weight <= LIMIT) return plate(fullCase(bench.weight) ? 'Snug as a glove. Mind the hidden things.' : 'Room for ' + (LIMIT - bench.weight).toFixed(1) + ' kg more.', 2);
+  if (S.lean) { S.lean = 0; S.slip = null; return; } if (bench.weight <= LIMIT) return plate(fullCase(bench.weight) ? 'Snug as a glove. Mind the hidden things.' : 'Room for ' + fmtKg(LIMIT - bench.weight) + ' kg more.', 2);
   if (trip.person.last) { S.lean = 1; return plate('You lean on the needle. Nobody is counting tonight.', 60); }
   if (S.looked) return plate('You’ve already looked the other way once tonight.', 2.6);
   if (!S.warned) { S.warned = true; return plate('Once a night, you may lean on the needle. Tap it again if this is the one.', 4); }
   S.lean = 1; plate('You lean on the needle and admire the ceiling.', 4);
 }
 function poke() {
-  const { bench, trip } = S, q = trip.person; if (!q.belly || bench.burped) { sound.tap(); feel(q.dog ? 'smile' : 'side', 0.5, 1); if (!S.says.length) speak(q.dog ? '(Wag.)' : q.two ? ['She did it.', 'She did it.'] : pick(['Do you mind?', 'I’m not in the suitcase.', 'Yes? Hello.'])); return; }
+  const { bench, trip, counter } = S, q = trip.person;
+  if (counter.phase === 'holding' && counter.ban) { sound.tap(); feel('side', 0.5, 2.2); speak(counter.ban.mend.first, { now: true, slow: true }); return; }
+  if (!q.belly || bench.burped) { sound.tap(); feel(q.dog ? 'smile' : 'side', 0.5, 1); if (!S.says.length) speak(q.dog ? '(Wag.)' : q.two ? ['She did it.', 'She did it.'] : pick(['Do you mind?', 'I’m not in the suitcase.', 'Yes? Hello.'])); return; }
   S.pokes++; sound.hic(); S.shake = 2; feel('o', 1, 0.7, { puff: 1 });
   if (S.pokes < 3) return say(['*Hic.* I said it’s HEARTBURN.', '*HIC.* Oh dear. Oh dear, oh dear.'][S.pokes - 1], { now: true });
   bench.burped = true; sound.burp(); S.shake = 8; const o = bench.things.find((i) => i.ban); bench.toss(o, L.head, L.headY + 50); feel('o', 1, 1.2, { puff: 2 }); say('…Well, that’s been down there since the hedge.', { now: true });
 }
 function pour() { S.heat = 0; S.ears++; S.pours = (S.pours || 0) + 1; sound.pour(); feel('smile', 0.4, 2); plate('Tea for two. There’s time for one more story.', 3.4); }
 function listen(b) {
-  const o = b.thing, first = !S.heard.has(o.id);
+  const o = b.thing, first = !o.mended && !S.heard.has(o.id);
   if (first && S.ears <= 0) { if (!S.slip || S.slip.until < S.clock) plate(S.heat > 0.6 ? 'No time for another story. Unless the kettle boils.' : 'No time for another story. There’s a queue.', 2.4); S.story = null; S.deaf = o.id; return; }
   if (first) { S.ears--; S.heard.add(o.id); }
-  S.story = { text: o.line, head: o.stranger ? 'PACKED BY ANOTHER OFFICER' : o.name.toUpperCase(), stranger: o.stranger, id: o.id, tag: o.tag, age: 0, long: 2 + o.line.length * 0.062 };
+  S.story = { text: o.line, head: o.stranger ? 'PACKED BY ANOTHER OFFICER' : o.mended ? 'SMALL LETTER · 40 G' : o.name.toUpperCase(), stranger: o.stranger, id: o.id, tag: o.tag, age: 0, long: 2 + o.line.length * 0.062 };
   sound.babble(o.line, o.stranger ? 220 : 180, true); el('status').textContent = o.name + '. ' + o.line; S.says = []; if (o.heart) feel('flat', 0.9, 4);
   if (o.stranger && o.tag) { S.reportTag = o.tag; S.reportUntil = S.t + 11; }
 }
@@ -268,6 +328,14 @@ canvas.addEventListener('pointerdown', (e) => {
   if (S.mode !== 'work' || S.stamp) return;
   const b = S.bench.down(...q);
   if (b) { finger = e.pointerId; canvas.setPointerCapture?.(e.pointerId); S.deaf = null; S.earT = 0; return; }
+  if (S.counter.phase === 'holding' && S.counter.ban && near(q, [L.hands[0] - 32, L.hands[1]], 110, 95)) {
+    const taken = S.counter.ban;
+    Object.assign(S.counter, { phase: 'idle', ban: null, item: null, age: 0, stage: 0 });
+    S.bench.unpark(taken, q[0], q[1], 'hand');
+    const lifted = S.bench.down(...q);
+    if (lifted) { finger = e.pointerId; canvas.setPointerCapture?.(e.pointerId); S.deaf = null; S.earT = 0; }
+    return;
+  }
   if (near(q, L.stamp, 78, 90) || near(q, L.pass, L.tall ? 150 : 112, 84)) return stampIt();
   if (near(q, L.dial, L.dialR + 24)) return leanOn();
   if (S.heat >= 1 && near(q, L.kettle, 96, 92)) return pour();
@@ -282,7 +350,11 @@ canvas.addEventListener('pointermove', (e) => {
 function up(e) {
   if (finger !== e.pointerId) return; finger = null;
   if (S.zipping) { if (S.zipping.moved < 8) S.autoZip = true; S.zipping = null; return; }
-  const b = S.bench?.held; if (!b) return; S.bench.drop(e.type !== 'pointercancel', S.ear > 0.5 && near(S.point, L.ear, 130, 170));
+  const b = S.bench?.held; if (!b) return;
+  if (e.type !== 'pointercancel' && canOffer(b.thing) && (near(S.point, L.hands, 145, 115) || near([b.x, b.y], L.hands, 130, 105))) {
+    return offerToTraveller(b, S.bench.from);
+  }
+  S.bench.drop(e.type !== 'pointercancel', S.ear > 0.5 && near(S.point, L.ear, 130, 170));
 }
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
 function unzip() { if (S.mode !== 'arrive') return; S.zip = 1; S.zipping = null; S.autoZip = false; finger = null; S.mode = 'work'; S.clock = 0; S.mood.until = 0; sound.clasp(); setTimeout(() => sound.lid(), 160); }
@@ -299,27 +371,31 @@ function tip() {
   if (S.slip && S.slip.until > S.clock && !S.bench?.held) return S.slip.text;
   if (S.mode === 'arrive') return S.clock > 1.2 ? 'Pull the zip across.' : '';
   if (S.mode !== 'work') return '';
-  const { bench, trip } = S, kg = bench.weight, held = bench.held, q = trip.person;
+  const { bench, trip, counter } = S, kg = bench.weight, held = bench.held, q = trip.person;
   if (q.last) return S.lean ? 'Stamp it.' : S.tried ? 'The scale says no. It’s only a scale. You could lean on the needle.' : S.heard.size ? 'Seven kilos, says the sign.' : S.lifted ? 'Hold it to your ear.' : 'It’s nearly empty.';
+  if (counter.phase === 'trying' || counter.phase === 'pairing') return '';
+  if (!held && counter.phase === 'holding') return 'Put something from the case in their hands alongside it, or take it back.';
   if (!held && S.mine === 'asked') return 'They’ve seen something of theirs on the mountain. Tap it if you want to fetch it.';
   if (!held && S.heat >= 1) return 'The kettle’s boiling. Pour the tea, and there’s time for one more story.';
   if (held) {
-    const withItem = Math.round((kg + bench.mass(held.thing)) * 10) / 10;
-    const hint = !S.heard.size && S.lifted === 1 && S.shifts < 2 ? 'Hold it to the ear to hear its story.'
+    const withItem = Math.round((kg + bench.mass(held.thing)) * 100) / 100;
+    const hint = canOffer(held.thing) && (held.thing.mend ? counter.quieted || counter.tried : counter.phase === 'holding' || counter.tried)
+      ? (S.handNear ? 'Let go to place it in their hands.' : held.thing.mend ? 'Slide up to their hands, or leave it in the tray.' : withItem > LIMIT ? 'Slide to their hands, or leave it in the tray.' : 'Slide to their hands, or pack it.')
+      : !S.heard.size && S.lifted === 1 && S.shifts < 2 ? 'Hold it to the ear to hear its story.'
       : withItem > LIMIT ? 'Too much? Use the left tray.' : 'It fits in the case.';
-    return `With this, ${withItem.toFixed(1)} kg. ` + hint;
+    return `With this, ${fmtKg(withItem)} kg. ` + hint;
   }
   if (kg <= LIMIT && !q.dog && !S.stamp && S.lifted && (S.tapped || S.shifts >= 2 || !bench.world.bodies.some(b => b.kind.opens))) {
     if (fullCase(kg)) return 'A snug fit. Check for hidden things, then stamp.';
-    return `${(LIMIT - kg).toFixed(1)} kg to spare. Pack a comfort or stamp the passport.`;
+    return `${fmtKg(LIMIT - kg)} kg to spare. Pack a comfort or stamp the passport.`;
   }
   if (S.shifts < 2) {
     if (!S.lifted) return S.i ? 'What goes through turns up on their postcard.' : 'Pick something up. Watch their face.';
     if (!S.tapped && bench.world.bodies.some((b) => b.kind.opens) && S.lifted > 1) return 'Tap socks, boots and tins. People hide grudges, arguments and other people’s secrets.';
-    if (kg > LIMIT) return `${(kg - LIMIT).toFixed(1)} kg over. Something has to stay behind.`;
+    if (kg > LIMIT) return `${fmtKg(kg - LIMIT)} kg over. Something has to stay behind.`;
     return 'Seven or under. Stamp the passport when you’re sure.';
   }
-  return kg > LIMIT ? `${(kg - LIMIT).toFixed(1)} kg over the limit.` : 'Ready when you are. No grudges, no arguments, no secrets.';
+  return kg > LIMIT ? `${fmtKg(kg - LIMIT)} kg over the limit.` : 'Ready when you are. No grudges, no arguments, no secrets.';
 }
 function update(dt) {
   S.t += dt; S.cardAge += dt;
@@ -331,7 +407,7 @@ function update(dt) {
   S.rain += ((S.mode === 'dawn' || S.mode === 'wall' || S.mode === 'pack' || S.mode === 'over' ? 0 : calm ? 0.25 : 1) - S.rain) * Math.min(1, dt * 0.7);
   const want = { dawn: 1, wall: 1, pack: 1, over: 1 }[S.mode] ?? (S.i > 0 ? S.i * 0.05 : 0); const was = Math.round(S.dawn * 20); S.dawn += clamp(want - S.dawn, -dt * 0.6, dt * 0.6); if (Math.round(S.dawn * 20) !== was) dirty = true;
   S.shake *= Math.exp(-dt * 11); S.zipV = (S.zipV || 0) * Math.exp(-dt * 12);
-  if (S.says[0]) { const s = S.says[0]; if (!s.age && !s.hush) { sound.babble(s.text, s.voice * (s.twin === 1 ? 0.88 : 1), s.text[0] === '('); el('status').textContent = s.text; } s.age += dt; if (s.age > s.long) S.says.shift(); }
+  if (S.says[0]) { const s = S.says[0]; if (!s.age && !s.hush) { sound.babble(s.text, s.voice * (s.twin === 1 ? 0.88 : 1), s.soft || s.text[0] === '('); el('status').textContent = s.text; } s.age += dt; if (s.age > s.long) S.says.shift(); }
   if (S.story) { S.story.age += dt; if (S.story.age > S.story.long) S.story = null; }
   el('report').hidden = !(S.reportUntil > S.t && S.mode === 'work' && !S.bench?.held);
   if (S.mode === 'waiting') { S.waited += dt; S.asked ||= link.send({ t: 'start', met: store.get('met') || [] }); if (S.waited > (S.asked ? 5 : 2)) begin('', plan({ met: store.get('met') || [], lost: S.heap.top })); }
@@ -351,7 +427,53 @@ function update(dt) {
     if (S.spoken < trip.person.hello.length && !S.says.length && S.clock < 9) speak(trip.person.hello[S.spoken++]);
     // The ear leans in when there's something to hear.
     S.ear = clamp(S.ear + (held ? dt : -dt) * 5);
-    if (held) { const at = [bench.world.hand.x, bench.world.hand.y], close = near(at, L.ear, 120, 150) || near([held.x, held.y], L.ear, 96, 120); S.close = close; S.earT = close ? (S.earT || 0) + dt : 0; if (S.earT > 0.22 && S.story?.id !== held.thing.id && S.deaf !== held.thing.id) { listen(held); S.deaf = held.thing.id; } if (!close && S.ears) S.deaf = null; } else S.close = false;
+    // Open hands at the counter when a traveller can try to put something right.
+    const c = S.counter;
+    if (held && held.thing.mend && !c.quieted && !c.done && (held.x < L.cx - 45 || bench.t - bench.press.t > 0.35)) {
+      c.quieted = true; c.quietAt = S.clock;
+      feel('flat', 0.6, 3); speak(held.thing.mend.quiet, { now: true, soft: true, slow: true });
+    }
+    const wantHands = !S.stamp && (c.phase !== 'idle' || (held && canOffer(held.thing)));
+    S.hand = clamp(S.hand + (wantHands ? dt : -dt) * 4.5);
+    S.spark = Math.max(0, S.spark - dt * 1.15);
+    if (held && canOffer(held.thing)) {
+      const at = [bench.world.hand.x, bench.world.hand.y];
+      S.handNear = near(at, L.hands, 145, 115) || near([held.x, held.y], L.hands, 130, 105);
+    } else S.handNear = false;
+    if (c.phase === 'trying' && c.ban) {
+      c.age += dt;
+      if (c.stage === 0 && c.age >= 0.45) {
+        c.stage = 1; feel('side', 0.7, 2.8, { sweat: 0.6 }); speak(c.ban.mend.first, { now: true, slow: true });
+      }
+      if (c.stage === 1 && c.age >= 1.55) {
+        c.tried = true;
+        bench.unpark(c.ban, L.hands[0], L.hands[1], 'case');
+        sound.land(KINDS[c.ban.kind].mat, c.ban.kg, 480);
+        Object.assign(c, { phase: 'idle', ban: null, item: null, age: 0, stage: 0 });
+      }
+    } else if (c.phase === 'pairing' && c.ban && c.item) {
+      c.age += dt;
+      const match = c.item.id === c.ban.mend.keyId;
+      if (c.stage === 0 && c.age >= 0.5) {
+        c.stage = 1;
+        if (match) { feel('smile', 0.8, 3.6); speak(c.ban.mend.solve, { now: true, slow: true }); }
+        else { const reply = c.ban.mend.wrong[c.item.name] || c.ban.mend.wrong[c.item.kind] || c.ban.mend.fallback; feel('side', 0.5, 2.8); speak(reply, { now: true, slow: true }); }
+      }
+      if (c.stage === 1 && c.age >= (match ? 1.55 : 1.35)) {
+        if (match) {
+          sound.unfold(); S.spark = 1;
+          bench.unpark(c.item, L.hands[0] + 42, L.hands[1], c.itemFrom || 'case');
+          bench.unfold(c.ban, L.hands[0] - 24, L.hands[1]);
+          feel('smile', 0.3, 3.2); plate('It unfolds into a small, perfectly legal letter. 40 grams.', 4.2);
+          Object.assign(c, { phase: 'idle', ban: null, item: null, done: true, age: 0, stage: 0 });
+        } else {
+          bench.unpark(c.item, L.hands[0] + 44, L.hands[1], c.itemFrom || 'case');
+          if (c.stayHold) Object.assign(c, { phase: 'holding', item: null, age: 0, stage: 0 });
+          else { bench.unpark(c.ban, L.hands[0] - 44, L.hands[1], c.banFrom || 'case'); Object.assign(c, { phase: 'idle', ban: null, item: null, age: 0, stage: 0 }); }
+        }
+      }
+    }
+    if (held) { const at = [bench.world.hand.x, bench.world.hand.y], close = near(at, L.ear, 120, 150) || near([held.x, held.y], L.ear, 96, 120); S.close = close; S.earT = close ? (S.earT || 0) + dt : 0; if (S.earT > 0.22 && S.story?.id !== held.thing.id && S.deaf !== held.thing.id) { listen(held); S.deaf = held.thing.id; } if (!close && (S.ears || held.thing.mended)) S.deaf = null; } else S.close = false;
     if (S.mine === 'waiting' && S.clock > 9 && !held && !S.says.length && !S.story) { S.mine = 'asked'; feel('o', 1, 3, { out: 1 }); say('Oh. That’s mine.', { now: true }); sound.breath(); }
     if (trip.person.belly && !bench.burped && !S.says.length && !S.stamp && Math.random() < dt * 0.3) { sound.hic(); feel('o', 0.6, 0.5, { puff: 1 }); S.shake = 1.5; }
     if (S.stamp) { const was4 = S.stamp; S.stamp += dt * 2.1; if (was4 < 1 && S.stamp >= 1) { sound.thunk(); S.shake = 13; S.ink = 1; S.slip = null; feel('smile', 0.3, 3); S.story = null; } if (S.stamp > 2) { S.open = clamp(2.9 - S.stamp, 0, 1); S.zip = S.open; if (was4 <= 2) { sound.closeCase(fullCase(S.sealedKg)); speak(trip.person.bye, { now: true }); } } if (S.stamp > (trip.person.last ? 5.4 : 4.4)) { S.mode = 'gate'; S.clock = 0; S.hurry = false; S.says = []; sound.gate(); } }
@@ -364,7 +486,8 @@ function mood(twin) {
   const { bench, trip } = S, held = bench?.held, now = S.mood.until > S.clock ? S.mood : {}, out = { ...B.CALM, mouth: now.mouth || 'flat', brow: now.brow || 0, sweat: now.sweat || 0, talk: S.says[0] && !S.says[0].hush && S.says[0].text[0] !== '(' && (S.says[0].twin == null || S.says[0].twin === twin) && S.says[0].age < S.says[0].long - 0.6 ? 1 : 0 };
   const from = [L.head, L.headY + lowness(trip.person)], look = (x, y) => { const dx = x - from[0], dy = y - from[1], d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 160); out.gx = dx / d * k; out.gy = dy / d * k; };
   // Watch their eyes: they follow what matters, and avoid what shouldn't be there.
-  if (held) { look(held.x, held.y); const o = held.thing, hides = bench.things.some((i) => i.within === o.id && i.ban); if (o.heart) { out.brow = 1; if (!now.mouth) out.mouth = 'flat'; } else if (o.ban || hides) { out.gx = -Math.sign(out.gx || 1); out.gy = -0.7; out.sweat = 1; out.brow = 0.4; out.mouth = 'side'; } else if (trip.person.two) out.brow = twin ? -0.5 : 0.1; } else if (now.out || (S.mine === 'asked' && !S.says.length)) look(...(S.mineAt || [0, 0])); else if (S.point) { look(...S.point); out.gx *= 0.6; out.gy *= 0.6; }
+  if (S.counter.phase !== 'idle') { look(...L.hands); }
+  else if (held) { look(held.x, held.y); const o = held.thing, hides = bench.things.some((i) => i.within === o.id && i.ban); if (o.heart) { out.brow = 1; if (!now.mouth) out.mouth = 'flat'; } else if (o.mend && S.counter.quieted) { out.sweat = S.counter.tried ? 0 : 0.6; out.brow = 0.6; if (!now.mouth) out.mouth = 'flat'; } else if (o.ban || hides) { out.gx = -Math.sign(out.gx || 1); out.gy = -0.7; out.sweat = 1; out.brow = 0.4; out.mouth = 'side'; } else if (trip.person.two) out.brow = twin ? -0.5 : 0.1; } else if (now.out || (S.mine === 'asked' && !S.says.length)) look(...(S.mineAt || [0, 0])); else if (S.point) { look(...S.point); out.gx *= 0.6; out.gy *= 0.6; }
   if (S.mode === 'gate') out.gx = 1; return out;
 }
 function backdrop() {
@@ -399,11 +522,12 @@ function draw() {
     B.desk(p, L, null, 0, 0, 0, false, S.t); B.kettle(p, L, 0, S.t);
   }
   B.trayFront(p, L, bench?.held && bench.held.x < L.tr + 20 ? 1 : 0);
+  if (there) B.hands(p, L, trip.person, { open: S.hand, warm: S.handNear, left: S.counter.ban, right: S.counter.item, phase: S.counter.phase, spark: S.spark }, S.t);
   B.ear(p, L, S.ear, S.ears, S.close && !!bench?.held, S.t); if (there) bench.draw(p, 'held', S.t);
   B.lampLight(p, L, S.t, S.dawn); const text = tip(); if (text !== S.tip && S.tipK > 0) S.tipK = Math.max(0, S.tipK - 0.14); if (S.tipK <= 0) S.tip = text; if (text === S.tip) S.tipK = Math.min(1, S.tipK + 0.1);
   if (S.mode === 'arrive' || S.mode === 'work') B.plate(p, L, S.tip, S.tipK);
   if (S.says[0] && !S.story) B.bubble(p, L, { ...S.says[0] }, S.says[0].twin);
-  if (S.story) { const b = bench?.held; B.story(p, L, S.story, () => b && bench.draw(p, 'held', S.t)); } else if (bench?.held) { const b = bench.held; B.label(p, L, b.x, b.t - 30 < 40 ? b.b + 34 : b.t - 30, `${b.thing.name}  ${bench.mass(b.thing).toFixed(1)} kg`, !!b.thing.ban); }
+  if (S.story) { const b = bench?.held; B.story(p, L, S.story, () => b && bench.draw(p, 'held', S.t)); } else if (bench?.held) { const b = bench.held; B.label(p, L, b.x, b.t - 30 < 40 ? b.b + 34 : b.t - 30, `${b.thing.name}  ${fmtMass(bench.mass(b.thing))}`, !!b.thing.ban); }
   if (S.gallery || later) {
     c.fillStyle = 'rgba(40,16,48,.50)';
     c.fillRect(-L.ox / L.scale, -L.oy / L.scale, L.w / L.scale, L.h / L.scale);

@@ -2,7 +2,7 @@
 // traveller's names for things, so even three identical shapes get a voice.
 import { PEOPLE } from './people.mjs';
 import { KINDS } from './kinds.mjs';
-import { verdict, weigh } from './shift.mjs';
+import { resolved, verdict, weigh } from './shift.mjs';
 
 const home = {
   finch: {
@@ -143,24 +143,26 @@ export function comfort(id, o) {
 // Only the drawing, weight and the staff-written postscript go on the wall.
 // A stranger's sentence and moderation tag stay at the desk.
 export function letter(trip, keep) {
-  const { id, person, things, mine } = trip;
-  const all = mine ? [...things, mine] : things;
+  const { id, person } = trip;
+  const { all, mended } = resolved(trip, keep);
   const { how, text } = verdict(trip, keep);
-  const items = all.filter(o => keep.has(o.id) && !o.ban && !(o.heart && how === 'good'));
+  const items = all.filter(o => keep.has(o.id) && !o.ban && !o.mended && !(o.heart && how === 'good'));
   const props = items.map(({ kind, hue, word, stranger }) => ({ kind, hue, word, stranger }));
   const lines = items.filter(o => !o.heart).map(o => comfort(id, o));
+  if (mended) lines.unshift(mended.mend.ps);
   const ps = lines.join(' ') || (how === 'good' ? light[id] || 'I travelled light. I had what I needed.' : '');
-  return { id, person, how, text, props, ps, kg: weigh(all, keep) };
+  return { id, person, how, text, props, ps, kg: weigh(all, keep), ...(mended ? { mended: true } : {}) };
 }
 
-export function snapshot({ id, how, text, props, ps, kg }) {
-  return { id, how, text, props, ps, kg };
+export function snapshot({ id, how, text, props, ps, kg, mended }) {
+  return mended ? { id, how, text, props, ps, kg, mended: true } : { id, how, text, props, ps, kg };
 }
 
 export function restore(pins) {
   if (!Array.isArray(pins)) return [];
   return pins.filter(v => v && Object.hasOwn(PEOPLE, v.id) && Number.isFinite(v.kg)
     && typeof v.text === 'string' && typeof v.ps === 'string'
+    && (v.mended == null || typeof v.mended === 'boolean')
     && Array.isArray(v.props) && v.props.length <= 24
     && v.props.every(o => o && Object.hasOwn(KINDS, o.kind) && typeof o.hue === 'string'))
     .map(v => ({ ...snapshot(v), person: PEOPLE[v.id] }));

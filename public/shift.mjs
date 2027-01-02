@@ -8,7 +8,9 @@ export const LIMIT = 7;
 export const FULL = LIMIT - 0.5;
 export const fullCase = kg => kg >= FULL && kg <= LIMIT;
 export const EARS = 3;
-const tidy = (kg) => Math.round(kg * 10) / 10;
+const tidy = (kg) => Math.round(kg * 100) / 100;
+export const fmtKg = (kg) => (Math.round(kg * 100) % 10 ? kg.toFixed(2) : kg.toFixed(1));
+export const fmtMass = (kg) => (kg > 0 && kg < 0.1 ? `${Math.round(kg * 1000)} g` : `${fmtKg(kg)} kg`);
 
 // Picks tonight's five: nobody twice in a while, one quick visitor at most, and the quiet one last.
 export function cast(met, roll = Math.random) {
@@ -43,12 +45,42 @@ export function deal(night) {
     for (const t of things) if (t.nest) t.within = things.find((o) => o.kind === t.nest).id;
     const kinds = Object.keys(p.bans);
     // The very first case always holds a grudge, in the socks, as the sign on the wall says.
-    const ban = kinds.length && (p.always || roll() < 0.8 || (id === 'finch')) ? roll.pick(kinds) : '';
+    const pickBan = () => {
+      const u = roll();
+      if (p.mend && kinds.length === 2 && kinds.includes(p.mend.ban)) return u < 0.65 ? p.mend.ban : kinds.find((k) => k !== p.mend.ban);
+      return kinds[Math.floor(u * kinds.length)];
+    };
+    const ban = kinds.length && (p.always || roll() < 0.8 || (id === 'finch')) ? pickBan() : '';
     if (ban) {
       const [line, after] = p.bans[ban], spots = things.filter((t) => KINDS[t.kind].opens && !things.some((o) => o.within === t.id));
       const spot = p.belly ? 'belly' : id === 'finch' ? things.find((t) => t.kind === 'socks').id : spots.length ? roll.pick(spots).id : '';
       const host = things.find((t) => t.id === spot);
       things.unshift({ id: slot + '.ban', kind: ban, name: KINDS[ban].label, kg: KINDS[ban].kg, line, react: '', hue: KINDS[ban].hue, heart: false, ban, after, wave: host?.wave || 0, word: '', within: spot });
+    }
+    // Each regular has one piece of forbidden baggage they can put right at the counter,
+    // unlocked by a different memory from shift to shift.
+    if (p.mend) {
+      const target = things.find((o) => o.ban === p.mend.ban);
+      if (target) {
+        const mroll = dice(((night.seed ^ ((slot + 1) * 2654435761)) >>> 0) || 1);
+        const choice = mroll.pick(p.mend.keys);
+        const keyThing = things.find((o) => o.name === choice.item || o.kind === choice.item);
+        if (keyThing) {
+          target.letterId = target.id + '.letter';
+          target.mend = {
+            keyId: keyThing.id,
+            keyName: keyThing.name,
+            quiet: p.mend.quiet,
+            first: choice.first,
+            solve: choice.solve,
+            note: choice.note,
+            wrong: p.mend.wrong || {},
+            fallback: p.mend.fallback || 'No, that’s not it.',
+            ps: p.mend.ps,
+            reader: p.mend.reader,
+          };
+        }
+      }
     }
     const guest = night.guests.find((g) => g.slot === slot);
     if (guest) things.splice(Math.min(3, things.length), 0, { id: slot + '.guest', kind: guest.kind, name: KINDS[guest.kind].label, kg: KINDS[guest.kind].kg, line: guest.line, react: '', hue: KINDS[guest.kind].hue, heart: false, ban: '', after: '', wave: 0, word: '', within: '', stranger: true, tag: guest.tag });
@@ -56,14 +88,39 @@ export function deal(night) {
     return { id, slot, person: p, things, mine };
   });
 }
+export function makeLetter(ban) {
+  return {
+    id: ban.letterId,
+    kind: 'letter',
+    name: 'Small letter',
+    kg: KINDS.letter.kg,
+    line: ban.mend.note,
+    react: 'Mind you don’t crease it.',
+    hue: KINDS.letter.hue,
+    heart: false,
+    ban: '',
+    after: '',
+    wave: 0,
+    word: '',
+    within: '',
+    mended: true,
+    fromBan: ban.id,
+  };
+}
+export function resolved(trip, keep) {
+  const all = trip.mine ? [...trip.things, trip.mine] : [...trip.things];
+  const mended = trip.things.find((o) => o.mend && keep.has(o.letterId));
+  if (mended) all.push(makeLetter(mended));
+  return { all, mended };
+}
 // Everything that travels: what is kept, and what is still hidden inside it.
 export const weigh = (things, keep) => tidy(things.filter((t) => keep.has(t.id) && t.within !== 'belly').reduce((sum, t) => sum + t.kg, 0));
 // fire, row, hush: something forbidden got through. good: they have what mattered. polite: they haven't.
 export function verdict(t, keep) {
   const has = (test) => t.things.find((o) => keep.has(o.id) && test(o)), bad = ['grudge', 'argument', 'secret'].map((b) => has((o) => o.ban === b)).find(Boolean);
-  if (bad) return { how: { grudge: 'fire', argument: 'row', secret: 'hush' }[bad.ban], text: bad.after };
-  const heart = !!has((o) => o.heart);
-  return { how: heart ? 'good' : 'polite', text: heart ? t.person.good : t.person.sad };
+  if (bad) return { how: { grudge: 'fire', argument: 'row', secret: 'hush' }[bad.ban], text: bad.after, mended: false };
+  const heart = !!has((o) => o.heart), mended = !!t.things.find((o) => o.mend && keep.has(o.letterId));
+  return { how: heart ? 'good' : 'polite', text: heart ? t.person.good : t.person.sad, mended };
 }
 // Reads what an officer did tonight, or says what is wrong with it.
 export function audit(night, bags) {
@@ -73,11 +130,12 @@ export function audit(night, bags) {
   return dealt.map((t, i) => {
     const list = bags[i];
     if (!Array.isArray(list) || list.length > 24 || list.some((x) => typeof x !== 'string')) throw Error('unreadable suitcase');
-    const all = t.mine ? [...t.things, t.mine] : t.things, keep = new Set(list);
+    const keep = new Set(list), { all, mended } = resolved(t, keep);
     for (const id of keep) if (!all.some((o) => o.id === id)) throw Error('that was never in there');
+    if (mended && keep.has(mended.id)) throw Error('already put right');
     const kg = weigh(all, keep);
     if (kg > LIMIT && !t.person.last && ++looks > 1) throw Error('too heavy');
-    return { ...verdict(t, keep), id: t.id, kg, over: kg > LIMIT, left: all.filter((o) => !keep.has(o.id) && o !== t.mine && !o.returned).map((o) => o.kind), stranger: t.things.filter((o) => o.stranger && o.tag).map((o) => ({ tag: o.tag, passed: keep.has(o.id) })), fetched: t.mine && keep.has(t.mine.id) ? t.mine.kind : '' };
+    return { ...verdict(t, keep), id: t.id, kg, over: kg > LIMIT, left: all.filter((o) => !keep.has(o.id) && o !== t.mine && !o.returned && o !== mended && !o.mended).map((o) => o.kind), stranger: t.things.filter((o) => o.stranger && o.tag).map((o) => ({ tag: o.tag, passed: keep.has(o.id) })), fetched: t.mine && keep.has(t.mine.id) ? t.mine.kind : '' };
   });
 }
 export { SHELF };

@@ -114,6 +114,13 @@ add('cards', 'Pack of cards', 0.1, 70, 78, 'paper', CREAM, (p, h) => { for (cons
 add('map', 'Hand-drawn map', 0.3, 122, 62, 'paper', '#e8d3a0', (p, h) => { p.d('M-58 -24 L-20 -30 L20 -22 L58 -28 L58 24 L20 30 L-20 22 L-58 28 Z', h); p.line('M-20 -30 L-20 22 M20 -22 L20 30', dark(h, 0.25), 3); p.line('M-46 12 Q-30 -12 -8 2 Q8 14 24 -4', '#5a86a8', 4); p.line('M34 -12 L46 2 M46 -12 L34 2', RED, 5); });
 add('list', 'A list of names', 12.6, 96, 126, 'paper', PAPER, (p, h) => { p.d('M-42 -58 L30 -58 L44 -44 L44 58 L-42 58 Z', h); p.d('M30 -58 L30 -44 L44 -44 Z', dark(h, 0.15), 3); for (let y = -38; y < 40; y += 11) p.line(`M-32 ${y} Q${-10 + Math.abs(y * 7) % 13} ${y - 5} ${14 + Math.abs(y * 5) % 17} ${y}`, '#4a5a90', 3.5); p.line('M-32 48 L32 48', '#b5a888', 2); });
 add('cassette', 'Answering-machine tape', 11.4, 102, 68, 'hollow', '#4a4560', (p, h) => { p.box(-49, -32, 98, 64, 8, h); p.box(-40, -24, 80, 34, 4, PAPER, 3); p.line('M-32 -17 L30 -17', '#c05a50', 4); p.box(-28, -10, 56, 18, 8, '#2b2440', 3); p.oval(-16, -1, 6, 6, CREAM, 2); p.oval(16, -1, 6, 6, CREAM, 2); p.d('M-26 32 L-20 18 L20 18 L26 32 Z', dark(h, 0.3), 3); });
+add('letter', 'Small letter', 0.04, 76, 52, 'paper', '#fbf3dc', (p, h) => {
+  p.box(-36, -24, 72, 48, 5, h);
+  p.line('M-34 22 L-8 2 M34 22 L8 2', '#d6c49e', 3);
+  p.d('M-35 -23 L0 7 L35 -23 Z', light(h, 0.35), 3);
+  p.oval(0, 6, 8.5, 8.5, '#d9954a', 2.5);
+  p.oval(-2, 4, 2.5, 2.5, '#ffe7a8', 0);
+});
 
 // ---------- alive, or nearly ----------
 add('rabbit', 'Rabbit', 1.8, 96, 112, 'cloth', '#f4efe4', (p, h, o) => { const t = o.t || 0, ear = Math.sin(t * 3) * 0.06, lid = t % 3 < 0.12 ? 0.6 : 4.4; for (const s of [-1, 1]) p.at(s * 10 + 6, -30, s * 0.18 + ear, () => { p.oval(0, -12, 9, 26, h); p.oval(0, -10, 4, 17, '#f0b0b0', 0); }); p.oval(-44, 24, 11, 11, '#ffffff'); p.oval(-4, 28, 42, 27, h); p.oval(8, -6, 27, 24, h); p.oval(1, -10, 3.4, lid, INK, 0); p.oval(19, -10, 3.4, lid, INK, 0); p.oval(11, 0, 4, 3, '#e08a8a', 2); p.oval(18, 50, 14, 6, h, 3); p.oval(-16, 50, 16, 6, h, 3); }, { lively: 'hop' });

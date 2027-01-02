@@ -2,14 +2,14 @@
 import { Body, World, touch } from './physics.mjs';
 import { KINDS } from './kinds.mjs';
 import { dice, clamp } from './ink.mjs';
-import { weigh } from './shift.mjs';
+import { makeLetter, weigh } from './shift.mjs';
 
 const GRIP = { cloth: 0.95, paper: 0.7, rubber: 0.9, glass: 0.35, metal: 0.45, bell: 0.45, wet: 0.2, bouncy: 0.7, stone: 0.7 };
 const STEP = 1 / 120;
 
 export class Bench {
   constructor(trip, L, tell = () => {}) {
-    Object.assign(this, { trip, L, tell, t: 0, late: 0, depth: 0, gone: new Set(), open: new Set(), bodies: new Map(), coming: [], burped: false, held: null, surged: 0 });
+    Object.assign(this, { trip, L, tell, t: 0, late: 0, depth: 0, gone: new Set(), parked: new Set(), open: new Set(), bodies: new Map(), coming: [], burped: false, held: null, surged: 0 });
     this.things = [...trip.things]; this.roll = dice(trip.slot * 977 + trip.things.length * 31 + 5);
     this.world = new World({ ignore: (A, B) => this.pass(A, B), onhit: (A, B, v, x) => this.hit(A, B, v, x) });
     this.walls();
@@ -36,7 +36,7 @@ export class Bench {
     Object.assign(b, { thing: o, kind: k, vx: v[0], vy: v[1], squash: 0, sag: 0, shaken: 0 }); this.bodies.set(o.id, b); this.world.add(b); return b;
   }
   // A thing weighs what it weighs, plus whatever is hiding in it. That is often how you find out.
-  mass(o) { return Math.round((o.kg + this.things.filter((i) => i.within === o.id).reduce((s, i) => s + i.kg, 0)) * 10) / 10; }
+  mass(o) { return Math.round((o.kg + this.things.filter((i) => i.within === o.id).reduce((s, i) => s + i.kg, 0)) * 100) / 100; }
   side(b) { return (b.home ? b.home[0] : b.x) < (this.L.tr + this.L.cl) / 2 ? 'tray' : 'case'; }
   // Everything that would travel if the case were closed now.
   kept() {
@@ -44,7 +44,7 @@ export class Bench {
     for (const o of this.things) {
       if (o.within === 'belly') { keep.add(o.id); continue; }
       const top = o.within ? this.things.find((h) => h.id === o.within) : o, b = this.bodies.get(top.id);
-      if (this.gone.has(top.id)) continue;
+      if (this.gone.has(top.id) || this.parked.has(top.id)) continue;
       if (b ? !b.held && this.side(b) === 'case' : top.wave > this.depth || this.coming.some((c) => c.o === top)) keep.add(o.id);
     }
     return keep;
@@ -87,6 +87,31 @@ export class Bench {
   }
   // Something arrives from outside: from the mountain, or from somebody's stomach.
   toss(o, x, y) { if (!this.things.includes(o)) this.things.push(o); o.within = ''; const k = KINDS[o.kind], b = this.spawn(o, x, y); b.home = [this.L.cx + (this.roll() - 0.5) * 160, this.L.rim - k.h / 2 + 30]; return b; }
+  // Hand something across the counter to the traveller, return it, or unfold a ban into a legal letter.
+  park(b) {
+    if (!b) return null;
+    if (this.held === b) { this.world.release(); this.held = null; }
+    this.world.remove(b); this.bodies.delete(b.thing.id); this.parked.add(b.thing.id);
+    return b.thing;
+  }
+  unpark(o, x, y, side = 'case') {
+    this.parked.delete(o.id);
+    const { L } = this, b = this.spawn(o, x, y);
+    if (side === 'hand') return b;
+    const tx = side === 'tray' ? (L.tl + L.tr) / 2 : L.cx + (this.roll() - 0.5) * 140;
+    b.home = [tx, L.rim + 22]; b.ghost = 0.25;
+    return b;
+  }
+  unfold(ban, x, y) {
+    this.parked.delete(ban.id);
+    const i = this.things.indexOf(ban);
+    if (i >= 0) this.things.splice(i, 1);
+    const letter = makeLetter(ban);
+    this.things.push(letter);
+    const b = this.spawn(letter, x, y, (this.roll() - 0.5) * 0.2);
+    b.home = [this.L.cx, this.L.rim + 28]; b.ghost = 0.25;
+    return { letter, body: b };
+  }
   hit(A, B, v, x) {
     const soft = (b) => b.kind?.mat === 'cloth'; for (const b of [A, B]) if (b.kind) b.squash = Math.min(0.2, v / 3600 * (soft(b) ? 1.5 : 0.35));
     if (!this.quiet) this.tell('hit', A.thing, A, B, v, x);
@@ -115,7 +140,7 @@ export class Bench {
     while (this.coming.length && this.coming[0].at <= this.t) { const { o } = this.coming.shift(), k = KINDS[o.kind], m = Math.hypot(k.w, k.h) / 2, b = this.spawn(o, clamp(L.cl + (L.cr - L.cl) * this.roll(), L.cl + m, L.cr - m), L.floor + 90, (this.roll() - 0.5) * 0.6); b.home = [b.x, L.rim + 50]; this.tell('rise', o, b); }
     // A full tray empties through the hatch onto the mountain.
     const pile = this.world.bodies.filter((b) => !b.held && !b.home && this.side(b) === 'tray');
-    if (pile.length > 3 && Math.min(...pile.map((b) => b.t)) < L.rim - 60 && pile.every((b) => b.still > 0.3)) { const b = pile.filter((o) => !o.thing.heart && !this.things.some(i => i.heart && i.within === o.thing.id)).sort((p, q) => q.b - p.b)[0]; if (b) { this.world.remove(b); this.bodies.delete(b.thing.id); this.gone.add(b.thing.id); this.tell('hatch', b.thing, b); } }
+    if (pile.length > 3 && Math.min(...pile.map((b) => b.t)) < L.rim - 60 && pile.every((b) => b.still > 0.3)) { const keyId = this.things.find((i) => i.mend)?.mend.keyId; const b = pile.filter((o) => !o.thing.heart && !o.thing.mended && o.thing.id !== keyId && !this.things.some((i) => (i.heart || i.id === keyId) && i.within === o.thing.id)).sort((p, q) => q.b - p.b)[0]; if (b) { this.world.remove(b); this.bodies.delete(b.thing.id); this.gone.add(b.thing.id); this.tell('hatch', b.thing, b); } }
   }
   draw(p, side, t) {
     const tie = (b) => { const { c } = p; if (b.thing.stranger) { c.save(); c.rotate(-b.a + 0.25); p.line('M0 0 L16 24', '#d8c39a', 3); p.d('M6 24 L28 20 L34 50 L12 54 Z', '#a8e0d8', 3); c.restore(); } };

@@ -93,6 +93,15 @@ export class Sound {
     notes.forEach((f, i) => this.tone(f, { at: 0.18 + i * (how === 'polite' ? 0.5 : 0.13), long: how === 'good' ? 1.3 : 0.7, vol: 0.09, type: how === 'row' ? 'square' : 'triangle' })); if (how === 'fire') this.sizzle();
   }
   tap() { if (this.on) this.tone(700, { to: 500, long: 0.04, vol: 0.06, type: 'triangle' }); }
+  offer() { if (!this.on) return; this.hiss({ f: 900, to: 520, long: 0.14, vol: 0.07, type: 'lowpass' }); this.tone(330, { to: 420, long: 0.11, vol: 0.06, type: 'triangle' }); }
+  unfold() {
+    if (!this.on) return;
+    this.hiss({ f: 2200, to: 1100, long: 0.16, vol: 0.12 });
+    this.hiss({ at: 0.12, f: 2800, to: 1400, long: 0.14, vol: 0.09 });
+    for (const [f, at] of [[392, 0.08], [493.9, 0.2], [587.3, 0.32], [784, 0.46]]) {
+      this.tone(f, { at, long: 1.1, vol: 0.08, type: 'triangle', rise: 0.02 });
+    }
+  }
 
   // Called every frame with what is going on.
   room(dt, { rain = 1, zip = 0, heat = 0, tick = false, hum = false, near = false, music = false } = {}) {

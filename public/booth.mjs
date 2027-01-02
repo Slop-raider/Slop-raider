@@ -1,7 +1,7 @@
 // The booth, the fog, the mountain and the gate. Draws what it is told; decides nothing.
 import { Pen, INK, light, dark, mix, fade, clamp, ease, wrap, dice } from './ink.mjs';
 import { KINDS } from './kinds.mjs';
-import { FULL } from './shift.mjs';
+import { FULL, fmtKg } from './shift.mjs';
 import { traveller, back, bust, CALM } from './faces.mjs';
 export const SERIF = 'Georgia, "Times New Roman", serif', SANS = '"Trebuchet MS", "Nunito", sans-serif';
 const CREAM = '#fff3d6', BRASS = '#d9a441', WOOD = '#8a5638', PLUM = '#3b2438';
@@ -18,7 +18,7 @@ export function layout(w, h) {
     L.H = 800; L.W = clamp(800 * w / h, 1120, 2000); L.cx = L.W / 2; L.floor = 606;
     const c = L.cx; Object.assign(L, { tl: c - 552, tr: c - 292, cl: c - 240, cr: c + 240, kettle: [c - 448, 694], dial: [c, 688], dialR: 58, pass: [c + 384, 658], stamp: [Math.min(c + 530, L.W - 54), 590], plate: [c, 779], plateW: 940, head: c, win: [Math.max(18, c - 640), 34, Math.min(L.W - 18, c + 640), 572], peak: [c - 372, 572], gate: [c + 400, 572], lamp: c + 300 });
   }
-  L.rim = L.floor - 225; L.headY = L.rim - 190; L.ear = [L.W - 62, L.rim - 128];
+  L.rim = L.floor - 225; L.headY = L.rim - 190; L.ear = [L.W - 62, L.rim - 128]; L.hands = [L.head, L.rim - 68];
   L.scale = Math.min(w / L.W, h / L.H); L.ox = (w - L.W * L.scale) / 2; L.oy = (h - L.H * L.scale) / 2;
   L.fs = (px, css = 13) => Math.max(px, css / L.scale); if (!tall && L.scale < 0.72) L.plateW = Math.min(L.W - 60, 1260);
   return L;
@@ -106,7 +106,7 @@ export function trayFront(p, L, k) { const { tl, tr, floor } = L; p.box(tl - 14,
 // ---------- instruments ----------
 export const needleAngle = (kg) => (kg <= 7 ? -2.05 + kg / 7 * 2.45 : 0.4 + 1.6 * (1 - Math.exp(-(kg - 7) / 9)));
 export function dial(p, L, needle, kg, lean, glow, t, warmth = 0) {
-  const [x, y] = L.dial, r = L.dialR, { c } = p, over = kg > 7.04;
+  const [x, y] = L.dial, r = L.dialR, { c } = p, over = kg > 7.001;
   if (warmth) {
     const halo = c.createRadialGradient(x, y, r * 0.85, x, y, r * 1.94);
     halo.addColorStop(0, fade('#fff2a1', warmth));
@@ -124,7 +124,7 @@ export function dial(p, L, needle, kg, lean, glow, t, warmth = 0) {
   c.beginPath(); c.arc(x, y, r * 0.84, 0.4 - Math.PI / 2, 2 - Math.PI / 2); c.strokeStyle = '#d8584a'; c.lineWidth = r * 0.2; c.lineCap = 'butt'; c.stroke(); c.lineCap = 'round';
   for (let k = 0; k <= 7; k++) { const a = needleAngle(k); p.line(`M${x + Math.sin(a) * r * 0.9} ${y - Math.cos(a) * r * 0.9} L${x + Math.sin(a) * r * 0.74} ${y - Math.cos(a) * r * 0.74}`, INK, k === 7 ? 6 : 3); }
   const s = needleAngle(7); p.text('7', x + Math.sin(s) * r * 0.55, y - Math.cos(s) * r * 0.55, r * 0.3);
-  p.text(kg.toFixed(1), x, y + r * 0.52, r * 0.36, over ? '#b8342c' : INK, { face: SANS }); p.text('KG', x, y + r * 0.8, r * 0.17, '#7a6a66', { face: SANS });
+  p.text(fmtKg(kg), x, y + r * 0.52, r * 0.36, over ? '#b8342c' : INK, { face: SANS }); p.text('KG', x, y + r * 0.8, r * 0.17, '#7a6a66', { face: SANS });
   p.at(x, y, needle, () => {
     p.d(`M-5 12 L0 ${-r * 0.82} L5 12 Z`, mix(INK, '#a4421e', warmth), 0);
     if (warmth) p.line(`M0 0 L0 ${-r * 0.82}`, fade('#fffccc', warmth), 3);
@@ -165,6 +165,59 @@ export function ear(p, L, k, left, warm, t) {
     p.d('M28 -74 Q-58 -106 -66 -20 Q-66 34 -38 52 Q-22 62 -20 84 Q-8 112 20 98 Q34 86 30 54 Z', '#e8b694'); p.d('M14 -48 Q-34 -62 -40 -14 Q-40 10 -24 26 Q-10 40 -4 58 M8 -16 Q-16 -18 -14 6 Q-10 22 8 22', null, 5);
   });
   for (let i = 0; i < Math.max(3, left); i++) p.oval(x - 42 + i * 26 + (1 - q) * 190, y + 140, 9, 9, i < left ? '#ffe08a' : '#4a3a4c', 3);
+}
+// Open hands offered across the counter so a traveller can try to put something right.
+export function hands(p, L, person, h, t) {
+  if (!person || person.dog || (h.open < 0.01 && h.spark < 0.01)) return;
+  const [x, y] = L.hands, { c } = p, q = ease(h.open);
+  if (h.open >= 0.01) {
+    const oy = (1 - q) * 58, bob = Math.sin(t * 3.2) * 2.5, busy = h.phase === 'trying' || h.phase === 'pairing';
+    const spread = busy ? 44 : 58;
+    const leftLook = person.look, rightLook = person.two ? person.other : person.look;
+    c.save(); c.globalAlpha = q;
+    if (h.warm || h.phase === 'holding' || busy) {
+      const a = h.warm ? 0.42 + Math.sin(t * 6) * 0.1 : busy ? 0.28 : 0.2;
+      const g = c.createRadialGradient(x, y + oy - 4, 16, x, y + oy - 4, h.warm ? 132 : 110);
+      g.addColorStop(0, `rgba(255,234,168,${a})`); g.addColorStop(1, 'rgba(255,234,168,0)');
+      c.fillStyle = g; c.fillRect(x - 140, y + oy - 140, 280, 220);
+    }
+    const palm = (side, look, hasItem) => {
+      const sx = x + side * spread, sy = y + oy + bob * (hasItem ? 0.5 : 1);
+      p.at(sx, sy, side * (hasItem ? -0.06 : -0.14), () => {
+        // cuff & wrist reaching over the sill
+        p.d(`M${side * 8} 34 L${side * 30} 44 L${side * 36} 14 L${side * 12} 6 Z`, look.top, 3.5);
+        p.line(`M${side * 14} 10 L${side * 32} 18`, light(look.top, 0.35), 3);
+        // open cupped palm
+        p.d(`M${-side * 32} -2 Q${-side * 36} 22 ${-side * 6} 26 Q${side * 22} 28 ${side * 26} 6 Q${side * 24} -12 ${side * 4} -10 Q${-side * 16} -12 ${-side * 32} -2 Z`, look.skin, 3.5);
+        // curled fingertips along the outer edge and a thumb tucked inside
+        p.line(`M${-side * 24} 6 Q${-side * 12} 16 ${side * 8} 15`, dark(look.skin, 0.28), 3);
+        p.d(`M${side * 12} -6 Q${side * 22} -20 ${side * 6} -22 Q${-side * 4} -18 ${side * 4} -8`, look.skin, 3);
+      });
+    };
+    const drawHeld = (thing, dx, dy, tilt) => {
+      if (!thing) return;
+      const kd = KINDS[thing.kind], sc = Math.min(0.84, 92 / kd.w, 70 / kd.h);
+      p.at(x + dx, y + oy + dy + bob * 0.6, tilt, () => kd.draw(p, thing.hue, { t, open: false, word: thing.word }), sc);
+    };
+    palm(-1, leftLook, !!h.left);
+    palm(1, rightLook, !!h.right || (h.phase === 'trying' && !!h.left));
+    if (h.phase === 'trying') {
+      drawHeld(h.left, 0, -14, Math.sin(t * 4) * 0.05);
+    } else {
+      drawHeld(h.left, -spread * 0.72, -16, -0.06);
+      drawHeld(h.right, spread * 0.72, -16, 0.06 + Math.sin(t * 5) * 0.07);
+    }
+    c.restore();
+  }
+  if (h.spark > 0.01) {
+    const u = 1 - h.spark;
+    c.save(); c.globalAlpha = h.spark;
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + u * 0.4, dist = 24 + u * 96, sx = x + Math.cos(a) * dist, sy = y - 10 + Math.sin(a) * dist * 0.65;
+      p.at(sx, sy, a, () => p.d('M0 -11 Q2 -2 9 0 Q2 2 0 11 Q-2 2 -9 0 Q-2 -2 0 -11 Z', i % 2 ? '#fff4af' : '#fbf3dc', 0), (0.65 + (i % 3) * 0.2) * h.spark);
+    }
+    c.restore();
+  }
 }
 
 // ---------- words ----------

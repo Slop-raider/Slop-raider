@@ -1,6 +1,7 @@
 // Postcards from the other side. If things went well you see the thing in use; if not, a very nice view.
 import { INK, light, wrap, ease } from './ink.mjs';
 import { KINDS } from './kinds.mjs';
+import { fmtKg } from './shift.mjs';
 import { bust, dogBust, CALM } from './faces.mjs';
 import { SERIF, SANS } from './booth.mjs';
 const CREAM = '#fff3d6', HAPPY = { ...CALM, mouth: 'smile', brow: 0.3 };
@@ -28,20 +29,44 @@ const PLACES = {
 const chair = (p, x, y) => p.at(x, y, 0, () => { p.box(-44, -96, 88, 92, 10, '#a8683c'); p.box(-30, -80, 60, 60, 6, '#8a5232', 3); p.line('M-44 -10 L-44 90 M44 -10 L44 90', '#a8683c', 11, 3); });
 const put = (p, kind, hue, x, y, k = 1, a = 0, t = 0, more = {}) => p.at(x, y, a, () => KINDS[kind].draw(p, hue || KINDS[kind].hue, { t, ...more }), k);
 const table = (p, y, color) => { p.box(-10, y, W + 20, 120, 6, color); p.line(`M0 ${y + 12} L${W} ${y + 12}`, light(color, 0.35), 5); };
+function openLetter(p, x, y, k = 1, a = 0) {
+  p.at(x, y, a, () => {
+    p.d('M-34 -18 L0 -12 L0 26 L-32 22 Z', '#fbf3dc', 3);
+    p.d('M34 -18 L0 -12 L0 26 L32 22 Z', '#fff7e2', 3);
+    for (const ly of [-4, 4, 12]) {
+      p.line(`M-25 ${ly - 2} L-7 ${ly}`, '#8a7a70', 2.2);
+      p.line(`M7 ${ly} L25 ${ly - 2}`, '#8a7a70', 2.2);
+    }
+    p.oval(18, 16, 4.5, 4.5, '#d9954a', 1.5);
+  }, k);
+}
 
 function reunion(p, trip, t) {
-  const { person, how } = trip, s = person.scene, good = how === 'good', { c } = p, heart = person.things.find((o) => o[5]?.heart), hue = heart[5].hue, kind = heart[0], me = (x, y, k = 0.62, m = good ? HAPPY : CALM) => p.at(x, y, 0, () => (person.dog ? dogBust(p, m, t) : bust(p, person.look, m, t)), k), them = (x, y, k = 0.62, m = HAPPY) => s.who && p.at(x, y, 0, () => bust(p, s.who, m, t + 2), k);
-  const toward = good ? { ...HAPPY, gx: 0.9 } : { ...CALM, gx: 0.8 }, reply = { ...HAPPY, gx: -0.9 };
+  const { person, how, mended } = trip, s = person.scene, good = how === 'good', heart = person.things.find((o) => o[5]?.heart), hue = heart[5].hue, kind = heart[0], me = (x, y, k = 0.62, m = good ? HAPPY : CALM) => p.at(x, y, 0, () => (person.dog ? dogBust(p, m, t) : bust(p, person.look, m, t)), k), them = (x, y, k = 0.62, m = HAPPY) => s.who && p.at(x, y, 0, () => bust(p, s.who, m, t + 2), k);
+  const toward = good ? { ...HAPPY, gx: 0.9 } : { ...CALM, gx: 0.8 }, reply = { ...HAPPY, gx: -0.9 }, reading = { ...HAPPY, gx: -0.35, gy: 0.7 };
+  const reader = mended && (how === 'good' || how === 'polite') ? person.mend?.reader : null;
   PLACES[s.at](p);
-  if (person.two) { const a = { ...CALM, mouth: good ? 'smile' : 'flat', gx: good ? 0.9 : -0.9 }, b = { ...a, gx: -a.gx }; if (good) { p.at(216, 196, 0, () => bust(p, person.look, a, t), 0.6); p.at(404, 196, 0, () => bust(p, person.other, b, t), 0.6); put(p, kind, hue, 310, 268, 1, 0, t, { held: 1 }); for (const [x, y] of [[150, 90], [310, 60], [460, 110]]) p.text('♪', x, y + Math.sin(t * 2 + x) * 6, 40, '#a8323c'); } else { p.at(90, 196, 0, () => bust(p, person.look, a, t), 0.56); p.at(530, 196, 0, () => bust(p, person.other, b, t), 0.56); p.box(296, 20, 28, 300, 4, '#c8a078'); } return; }
+  if (person.two) { const a = { ...CALM, mouth: good || reader ? 'smile' : 'flat', gx: good || reader ? 0.9 : -0.9 }, b = { ...a, gx: -a.gx }; if (good) { p.at(216, 196, 0, () => bust(p, person.look, reader ? { ...a, gy: 0.3 } : a, t), 0.6); p.at(404, 196, 0, () => bust(p, person.other, reader ? { ...b, gy: 0.3 } : b, t), 0.6); if (reader) openLetter(p, 310, 192, 0.86, -0.02); put(p, kind, hue, 310, 268, 1, 0, t, { held: 1 }); for (const [x, y] of [[150, 90], [310, 60], [460, 110]]) p.text('♪', x, y + Math.sin(t * 2 + x) * 6, 40, '#a8323c'); } else { p.at(90, 196, 0, () => bust(p, person.look, a, t), 0.56); p.at(530, 196, 0, () => bust(p, person.other, b, t), 0.56); p.box(296, 20, 28, 300, 4, '#c8a078'); if (reader) openLetter(p, 310, 152, 0.95, 0.04); } return; }
   if (s.crowd) { const roll = [['#8e5a3e', 'curls', '#2f2630', '#c8705a'], ['#f0c8ac', 'bald', '#d8d4dc', '#6a7a9c'], ['#dca680', 'long', '#a8532f', '#6f9a62'], ['#f2cdb4', 'bun', '#e8e4ec', '#a98bc4'], ['#b9794f', 'short', '#3a2c34', '#e0b04a'], ['#e8b48c', 'side', '#9a8a7a', '#4f86a8'], ['#7c4e38', 'bob', '#2f2630', '#d0506a'], ['#eab896', 'tufts', '#e9e6ee', '#8a6a3c']]; if (good) roll.forEach(([skin, hair, tint, top], i) => p.at(50 + i * 75, 130 + (i % 2) * 34, 0, () => bust(p, { skin, hair, tint, top, old: i % 3 === 1 ? 1 : 0 }, { ...HAPPY, gx: i < 4 ? 0.8 : -0.8 }, t + i), 0.44)); else { chair(p, 430, 250); } me(good ? 310 : 210, 218, 0.58); if (good) put(p, kind, hue, 398, 288, 0.62, 0.12); return; }
   if (s.at === 'field') { me(190, 196, 0.74, good ? { ...HAPPY, gx: 1, gy: -1 } : CALM); if (good) { them(474, 214, 0.62, reply); const u = (t * 0.5) % 1; put(p, 'ball', 0, 250 + u * 190, 120 - Math.sin(u * Math.PI) * 70, 0.7, t * 6); } return; }
   if (s.at === 'window') { me(140, 180); p.box(218, 204, 190, 96, 6, good ? '#f4ead0' : '#f4ead0'); for (let x = 240; x < 400; x += 26) p.line(`M${x} 214 L${x} 290`, '#c8bca0', 5); if (good) { put(p, kind, hue, 312, 190, 0.78, 0.05); for (let i = 0; i < 3; i++) p.line(`M${280 + i * 30} ${140 - (t * 14 + i * 9) % 26} Q${290 + i * 30} ${128 - (t * 14 + i * 9) % 26} ${280 + i * 30} ${116 - (t * 14 + i * 9) % 26}`, 'rgba(255,255,255,.7)', 4); chair(p, 500, 250); } return; }
   if (s.at === 'phone') { me(160, 190, 0.66, toward); if (good) { them(470, 190, 0.66, reply); p.line(`M214 236 Q270 ${300 + Math.sin(t) * 6} 310 262 Q350 224 410 236`, '#3a3344', 6); put(p, 'telephone', 0, 216, 262, 0.55, -0.1); put(p, 'telephone', 0, 412, 262, 0.55, 0.1); put(p, kind, hue, 312, 64, 0.8, -0.06); } else { p.at(470, 268, 0, () => KINDS.telephone.draw(p, '#a83a48', {}), 0.9); } return; }
   const seat = s.at === 'bench' || s.at === 'table' || s.at === 'desk' || s.at === 'kitchen' ? 190 : 196;
-  if (!good) { if (s.at !== 'bench' && s.at !== 'harbour') chair(p, 460, 236); } else them(460, seat, 0.64, reply);
-  me(160, seat, 0.64, toward);
-  if (s.at === 'table' || s.at === 'kitchen' || s.at === 'desk') { table(p, 268, s.at === 'desk' ? '#8a6a5c' : '#b8764a'); if (s.extra === 'cups' || !good) for (const x of good ? [214, 406] : [214]) { put(p, 'mug', CREAM, x, 262, 0.7, 0, 0, { word: ' ' }); for (let i = 0; i < 2; i++) p.line(`M${x - 8 + i * 12} ${226 - (t * 16 + i * 9) % 22} Q${x + i * 12} ${216 - (t * 16 + i * 9) % 22} ${x - 8 + i * 12} ${206 - (t * 16 + i * 9) % 22}`, 'rgba(255,255,255,.75)', 4); } if (good) put(p, kind, hue, 312, kind === 'plant' ? 212 : kind === 'pan' ? 240 : kind === 'spoon' ? 250 : 244, kind === 'plant' ? 0.9 : kind === 'pan' ? 1 : 1.1, 0, t); } else if (s.at === 'fence') { for (let x = 14; x < W; x += 52) p.d(`M${x} 330 L${x} 232 L${x + 18} 212 L${x + 36} 232 L${x + 36} 330 Z`, '#f2e6c8', 3.5); if (good) { put(p, kind, hue, 312, 186, 1); p.d('M262 138 Q312 108 362 138 Q312 126 262 138 Z', '#f0d070', 3.5); } } else if (good) put(p, kind, hue, 312, kind === 'hive' ? 242 : 256, s.at === 'harbour' ? 0.9 : 1, s.at === 'harbour' ? Math.sin(t * 5) * 0.16 : 0, t);
+  const guestReader = reader && typeof reader === 'object';
+  const dobbsShift = guestReader && good && kind === 'plant';
+  if (guestReader && good) {
+    const rx = dobbsShift ? 356 : 312, ry = dobbsShift ? 168 : 164;
+    p.at(rx, ry, 0, () => bust(p, reader, reading, t + 1), 0.53);
+  }
+  if (!good) {
+    if (guestReader) p.at(460, seat, 0, () => bust(p, reader, reading, t + 1), 0.62);
+    else if (reader === 'who') them(460, seat, 0.64, reading);
+    else if (s.at !== 'bench' && s.at !== 'harbour') chair(p, 460, 236);
+  } else them(dobbsShift ? 498 : 460, seat, 0.64, reader === 'who' ? reading : reply);
+  me(dobbsShift ? 128 : 160, seat, 0.64, toward);
+  if (s.at === 'table' || s.at === 'kitchen' || s.at === 'desk') { table(p, 268, s.at === 'desk' ? '#8a6a5c' : '#b8764a'); if (s.extra === 'cups' || !good) for (const x of good ? [214, 406] : [214]) { put(p, 'mug', CREAM, x, 262, 0.7, 0, 0, { word: ' ' }); for (let i = 0; i < 2; i++) p.line(`M${x - 8 + i * 12} ${226 - (t * 16 + i * 9) % 22} Q${x + i * 12} ${216 - (t * 16 + i * 9) % 22} ${x - 8 + i * 12} ${206 - (t * 16 + i * 9) % 22}`, 'rgba(255,255,255,.75)', 4); } if (good) put(p, kind, hue, dobbsShift ? 236 : 312, kind === 'plant' ? 212 : kind === 'pan' ? 240 : kind === 'spoon' ? 250 : 244, kind === 'plant' ? 0.9 : kind === 'pan' ? 1 : 1.1, 0, t); } else if (s.at === 'fence') { for (let x = 14; x < W; x += 52) p.d(`M${x} 330 L${x} 232 L${x + 18} 212 L${x + 36} 232 L${x + 36} 330 Z`, '#f2e6c8', 3.5); if (good) { put(p, kind, hue, 312, 186, 1); p.d('M262 138 Q312 108 362 138 Q312 126 262 138 Z', '#f0d070', 3.5); } } else if (good) put(p, kind, hue, 312, kind === 'hive' ? 242 : 256, s.at === 'harbour' ? 0.9 : 1, s.at === 'harbour' ? Math.sin(t * 5) * 0.16 : 0, t);
+  if (guestReader) openLetter(p, good ? (dobbsShift ? 356 : 312) : 444, good ? 212 : seat + 56, good ? 0.85 : 0.92, -0.05);
+  else if (reader === 'who') openLetter(p, 444, seat + 56, 0.92, -0.06);
 }
 
 function flames(p, w, h, t, k) {
@@ -119,7 +144,7 @@ function postage(p, x, y, v) {
     p.oval(0, 0, 36, 36, 'rgba(255,244,215,.88)', 0);
     p.c.strokeStyle = ink; p.c.lineWidth = 3; p.c.stroke();
     p.text('PASSED', 0, -17, 10, ink, { face: SANS });
-    p.text(v.kg.toFixed(1), 0, 0, 21, ink, { face: SANS });
+    p.text(fmtKg(v.kg), 0, 0, 21, ink, { face: SANS });
     p.text('KG', 0, 19, 11, ink, { face: SANS });
   });
 }
