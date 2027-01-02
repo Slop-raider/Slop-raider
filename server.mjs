@@ -1,17 +1,17 @@
-// HTTP and WebSocket front door for Don't You Dare. See PLATFORM.md for the contract.
+// HTTP and WebSocket front door for What Elephant? See PLATFORM.md for the contract.
 import http from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { accept } from './socket.mjs';
 import { keeper, load, storePath } from './storage.mjs';
-import { Kitchen } from './kitchen.mjs';
+import { Hotel } from './hotel.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 8092);
 const platformUrl = process.env.SLOP_PLATFORM_URL || 'http://127.0.0.1:8091';
 const tokenFile = process.env.SLOP_INTERNAL_TOKEN_FILE || '/etc/slop-game/internal.token';
-const GOAL = 'Reach age 13 (3 pencil marks) → Vote · Finish all 5 matches → Idea';
+const GOAL = 'Get Mabel through 2 nights → Vote · Check out on Friday → Idea';
 const MAX_CONNECTIONS = 400;
 const MAX_PER_IP = 32;
 const LONGEST_MESSAGE = 8192;
@@ -76,11 +76,11 @@ function report(id, kind, body) {
 const clients = new Set();
 let keep = null;
 const file = storePath();
-const kitchen = load(file, (saved) => new Kitchen(saved, () => keep?.changed(), report));
+const hotel = load(file, (saved) => new Hotel(saved, () => keep?.changed(), report));
 try {
-  keep = keeper(file, () => kitchen.pack());
+  keep = keeper(file, () => hotel.pack());
 } catch (err) {
-  console.warn('Kitchen in memory only:', err.message);
+  console.warn('Hotel in memory only:', err.message);
 }
 
 async function authenticate(c) {
@@ -95,7 +95,7 @@ async function authenticate(c) {
     c.send({ t: 'auth', auth: c.claims, progress });
     c.id = auth.player_id;
     c.name = plainName(auth.name);
-    c.send(kitchen.table());
+    c.send(hotel.book(c));
   } catch (err) {
     console.warn('Ballot desk unavailable, playing as guest:', err.message);
     c.send({ t: 'guest' });
@@ -113,10 +113,10 @@ function onMessage(c, m) {
     c.greeted = true;
     c.claims = m.auth && typeof m.auth === 'object' ? m.auth : {};
     c.name = plainName(typeof c.claims.name === 'string' ? c.claims.name : '');
-    c.send(kitchen.table());
+    c.send(hotel.book(c));
     authenticate(c);
   } else if (c.greeted) {
-    kitchen.hear(c, m);
+    hotel.hear(c, m);
   }
 }
 
@@ -183,7 +183,7 @@ server.on('upgrade', (req, stream, head) => {
     }
     const c = {
       ip,
-      mark: ip ? createHash('sha256').update('dont you dare ' + ip).digest('base64url').slice(0, 12) : '',
+      mark: ip ? createHash('sha256').update('what elephant ' + ip).digest('base64url').slice(0, 12) : '',
       id: '',
       name: 'GUEST',
       claims: {},
@@ -219,7 +219,7 @@ setInterval(() => {
 process.on('unhandledRejection', (err) => console.error('Unhandled:', err));
 
 server.listen(port, host, () => {
-  console.log("Don't You Dare listening on", host + ':' + server.address().port, '| kept in', file || 'memory only');
+  console.log('What Elephant? listening on', host + ':' + server.address().port, '| kept in', file || 'memory only');
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, () => { keep?.flush(); process.exit(0); });
   }

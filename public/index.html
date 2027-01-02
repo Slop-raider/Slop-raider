@@ -2,178 +2,140 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Don’t You Dare</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>What Elephant?</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#4a301e;color:#332115;font:600 15px/1.45 "Trebuchet MS","Nunito",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#2b1526;color:#33223c;font:500 16px/1.4 Georgia,"Times New Roman",serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
 canvas#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;display:block;outline:none}
 [hidden]{display:none!important}
 button{font:inherit;cursor:pointer;border:0;color:inherit}
-button:focus-visible{outline:3px solid #ffe08a;outline-offset:2px}
+button:focus-visible{outline:3px solid #ffe27a;outline-offset:3px}
+.btn{min-height:48px;border-radius:10px;padding:8px 20px;background:#8c2f42;color:#fff3dc;font-size:17px;font-weight:700;border:2px solid #e3b767;box-shadow:0 3px 0 #4b1a2a}
+.btn:hover{background:#a63c50}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #4b1a2a}
+.btn.plain{background:#fbf3df;color:#33223c}
+.btn.plain:hover{background:#fff}
+.btn.big{font-size:20px;min-height:56px}
 
-#sound{position:fixed;top:10px;right:10px;z-index:8;min-height:36px;border-radius:18px;padding:0 14px;background:rgba(54,34,20,.82);color:#fff2d4;font-size:13px}
-#sound:hover{background:rgba(82,52,30,.96)}
+#sound{position:fixed;top:10px;right:10px;z-index:8;width:44px;height:44px;border-radius:50%;background:rgba(58,28,48,.9);border:2px solid #e3b767;color:#ffe9b8;display:grid;place-items:center;padding:0}
+#sound svg{width:22px;height:22px}
+#sound.off .waves{display:none}
+#sound:not(.off) .cross{display:none}
 
-.btn{min-height:46px;border-radius:12px;padding:8px 20px;background:#a83f31;color:#fff6e0;font-size:16px;font-weight:700;border:2.5px solid #3c2214;box-shadow:0 4px 0 #3c2214;transition:transform .06s}
-.btn:hover{background:#be4c3d}
-.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #3c2214}
-.btn.quiet{background:#efe0be;color:#352216}
-.btn.quiet:hover{background:#f8eccf}
-.btn.warm{background:#4b765f;color:#fff7e4}
-.btn.warm:hover{background:#598b70}
+#title{position:fixed;z-index:6;left:max(24px,5vw);top:50%;transform:translateY(-50%);width:min(440px,42vw);text-align:center;background:#fbf3df;border:4px solid #3d2c45;outline:3px solid #e3b767;outline-offset:-12px;border-radius:10px;padding:34px 34px 30px;box-shadow:0 16px 40px rgba(30,8,26,.5)}
+#title .hook{width:2px;height:60vh;background:#3d2c45;position:absolute;bottom:100%;left:50%}
+#title .over{margin:0;color:#8c2f42;font-weight:700;font-size:15px}
+#title h1{margin:6px 0 10px;font-size:clamp(42px,5vw,66px);line-height:.98;color:#3d2c45;letter-spacing:-.02em}
+#title p.about{margin:0 auto 22px;font-size:17px;max-width:20em;color:#5a4256}
+#title .go{display:grid;gap:10px}
+#title small{display:block;margin-top:16px;color:#7a6070;font-size:14px}
+#wall-open{background:none;text-decoration:underline;text-underline-offset:3px;padding:10px;color:#6b3348}
 
-#title{max-height:96vh;overflow:auto;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;width:min(92vw,470px);background:rgba(252,244,225,.95);border:3.5px solid #4a2e1a;border-radius:16px;padding:24px 26px;text-align:center;box-shadow:0 18px 46px rgba(32,16,6,.52)}
-#title h1{margin:0;font:700 clamp(32px,6.8vw,48px)/1.05 Georgia,"Times New Roman",serif;color:#8c2e22}
-#title .sub{margin:10px auto 18px;font:italic 500 16px/1.45 Georgia,serif;color:#513926;max-width:28em}
-#title .choices{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-#title .choices .btn{flex:1 1 170px}
-#title .small-row{margin-top:12px;display:flex;justify-content:center;gap:10px}
-#title .link-btn{background:transparent;color:#7a583b;text-decoration:underline;font-size:13px;padding:4px 8px}
+#hint{position:fixed;z-index:4;left:50%;transform:translateX(-50%);bottom:max(84px,calc(env(safe-area-inset-bottom) + 84px));max-width:min(92vw,600px);background:rgba(58,28,48,.93);color:#fff3dc;border-radius:22px;padding:9px 20px;font-size:16px;text-align:center;pointer-events:none}
+#bar{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center;width:min(96vw,620px)}
+#bar .btn{flex:0 1 auto;min-width:120px;touch-action:none;user-select:none;-webkit-user-select:none}
+#breath.on{background:#3f7f8c}
+#breath:disabled{opacity:.55}
+#prompt{position:fixed;z-index:6;left:50%;bottom:max(84px,calc(env(safe-area-inset-bottom) + 84px));transform:translateX(-50%);min-height:76px;min-width:220px;padding:12px 34px;border-radius:38px;background:#ffe27a;color:#3d2c45;font-size:32px;font-weight:700;font-style:italic;border:4px solid #3d2c45;box-shadow:0 5px 0 #3d2c45}
+#prompt:active{transform:translate(-50%,4px);box-shadow:0 1px 0 #3d2c45}
+#choices{position:fixed;z-index:6;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom));width:min(96vw,980px);display:flex;gap:10px}
+#choices .btn{flex:1 1 0;min-height:64px;font-size:18px;line-height:1.2;background:#fbf3df;color:#33223c;border-color:#3d2c45;box-shadow:0 4px 0 #3d2c45}
+#choices .btn:hover{background:#ffe9a8}
+#toast{position:fixed;z-index:7;left:50%;top:104px;transform:translateX(-50%);max-width:92vw;background:#ffe27a;border:3px solid #3d2c45;border-radius:8px;padding:8px 18px;font-weight:700;text-align:center}
 
-.prompt-card{position:fixed;left:50%;bottom:max(14px,2.4vh);transform:translateX(-50%);z-index:7;width:min(94vw,520px);background:#fcf4e1;border:3px solid #4a2e1a;border-radius:14px;padding:16px 18px;box-shadow:0 12px 34px rgba(28,14,5,.48)}
-.prompt-card h3{margin:0 0 6px;font:700 20px/1.2 Georgia,serif;color:#8c2e22}
-.prompt-card p{margin:0 0 12px;color:#422c1d;font-size:15px}
-.prompt-card .row{display:flex;gap:10px;flex-wrap:wrap}
-.prompt-card .row .btn{flex:1 1 160px;min-height:42px;font-size:15px}
+.modal{position:fixed;inset:0;z-index:9;background:rgba(43,16,36,.72);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.middle{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:22px 14px}
+#card .sheet{width:min(560px,94vw)}
+#slip{display:block;width:100%}
+#tonight{width:min(560px,94vw);background:#3d2c45;border:2px solid #e3b767;border-radius:10px;color:#fff3dc;padding:20px 24px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+#tonight div{flex:1 1 240px}
+#tonight h2{margin:0 0 4px;font-size:25px;line-height:1.1;color:#ffe9b8}
+#tonight p{margin:0;font-size:16px}
+#final .middle{justify-content:flex-start}
+#bill{width:min(620px,96vw);display:block}
+#billimg{width:min(620px,96vw);display:block}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#copy-note{color:#fff3dc;min-height:1.4em;margin:0;text-align:center}
+#wall .middle{justify-content:flex-start}
+#wall h2{color:#ffe9b8;margin:14px 0 0;font-size:32px}
+#wall p{color:#f0d9c8;margin:0;text-align:center}
+#frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px;width:min(1000px,94vw)}
+#frames canvas{width:100%;display:block}
+#frames figure{margin:0}
+#frames figcaption{color:#f0d9c8;text-align:center;font-size:15px;margin-top:4px}
 
-.modal{position:fixed;inset:0;z-index:9;background:rgba(36,20,10,.66);display:flex;align-items:center;justify-content:center;padding:14px}
-.sheet{width:min(95vw,520px);max-height:94vh;overflow:auto;background:#fbf2dc;border:3.5px solid #4a2e1a;border-radius:16px;padding:18px 20px;box-shadow:0 20px 52px rgba(20,10,4,.62);text-align:center}
-.sheet h2{margin:0 0 4px;font:700 24px/1.15 Georgia,serif;color:#8c2e22}
-.sheet .sub{margin:0 0 12px;font:italic 500 15px/1.4 Georgia,serif;color:#5c422e}
-.sheet .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:12px}
-.sheet .row .btn{flex:1 1 150px;min-height:44px;font-size:15px}
-#poster-wrap{display:flex;justify-content:center;margin:8px 0}
-#poster-canvas{width:min(100%,300px);height:auto;border-radius:8px;border:2px solid #8a6c4c;box-shadow:0 8px 22px rgba(42,24,10,.28)}
-#reward-line{margin:8px 0 0;font-weight:700;color:#2f6853;font-size:14px;min-height:1.2em}
-#copy-note{margin:6px 0 0;font-size:13px;color:#7a583b;min-height:1.2em}
-#gallery-list{display:grid;gap:10px;text-align:left;margin:10px 0}
-.gal-item{background:#f3e6ca;border:2px solid #8b6d4c;border-radius:10px;padding:10px 12px;cursor:pointer;text-align:left;width:100%}
-.gal-item:hover{background:#f8eed8}
-.gal-item b{display:block;font-family:Georgia,serif;color:#533525}
-.gal-item small{color:#785d46}
-
-#sit-chair{display:block;width:100%;margin-top:12px;background:#f2c95d;color:#3c2214;line-height:1.2;padding:9px 16px}
-#sit-chair:hover{background:#f8d675}
-#sit-chair small{display:block;font-size:12.5px;font-weight:600;color:#6b4a20}
-#open-note{background:#fffbea;color:#5a3b24;min-height:36px;padding:5px 14px;border:1.5px solid #c9ae7e;border-radius:3px;font:600 14px/1.3 "Segoe Print","Bradley Hand","Comic Sans MS",cursive;transform:rotate(-1.2deg);box-shadow:0 3px 7px rgba(60,34,14,.25)}
-#open-note.fresh{background:#fff2b0;border-color:#c04a38}
-
-#look-bar{position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;display:flex;gap:10px;width:min(94vw,430px)}
-#look-up{flex:1 1 auto;min-height:50px;background:#f2c95d;color:#3c2214}
-#look-up:hover{background:#f8d675}
-#look-up:disabled{background:#8d7558;color:#e6d5b8;box-shadow:0 2px 0 #3c2214;cursor:default}
-#leave-chair{flex:0 0 auto;min-height:50px;font-size:14px;padding:8px 14px}
-#seat-rows{list-style:none;margin:10px 0;padding:0;display:grid;gap:6px;text-align:left}
-#seat-rows li{display:flex;justify-content:space-between;gap:12px;padding:7px 11px;border-radius:8px;background:#f3e6ca;font-size:14.5px}
-#seat-rows li b{white-space:nowrap}
-#seat-rows .caught b{color:#2f6853}
-#seat-rows .past b{color:#a83f31}
-#seat-rows .wrong b,#seat-rows .spent b{color:#7a583b}
-.note-paper{background:#fffbea;border:0;border-radius:3px;transform:rotate(-.8deg);width:min(92vw,410px);padding:38px 26px 22px;position:relative;background-image:linear-gradient(transparent 49.7%,rgba(140,110,70,.16) 50%,transparent 50.6%)}
-.note-paper::before{content:"";position:absolute;top:10px;left:50%;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f08a78,#c04a38 60%,#8c2e22);box-shadow:0 3px 5px rgba(40,20,8,.35)}
-#note-text{margin:6px 0 10px;text-align:left;font:600 21px/1.5 "Segoe Print","Bradley Hand","Comic Sans MS",cursive;color:#3f3a6b}
-#note-star{margin:0;color:#8a5c00;font-size:14px;min-height:1.2em}
-#share-line{margin:6px 0 0;font-size:13.5px;color:#7a583b}
-
-#status{position:fixed;left:-9999px}
-@media (max-height:540px){
-  #title{padding:14px 18px}
-  #title .sub{margin:6px auto 10px;font-size:14px}
-  .sheet{padding:12px 14px}
-  #poster-canvas{width:min(100%,210px)}
+@media (max-width:760px),(max-aspect-ratio:1/1){
+  #title{left:50%;top:14px;transform:translateX(-50%);width:min(430px,94vw);padding:24px 24px 18px}
+  #title .hook{display:none}
+  #title h1{font-size:42px;margin:2px 0 6px}
+  #title p.about{margin-bottom:14px;font-size:16px}
+  #title small{margin-top:8px}
+  #choices{flex-direction:column}
+  #choices .btn{min-height:54px;flex:none}
+}
+@media (max-height:480px){
+  #title{padding:20px 24px 14px;top:50%;left:20px;transform:translateY(-50%);width:min(360px,46vw)}
+  #title h1{font-size:34px}
+  #title p.about,#title small{display:none}
+  #title .go{grid-template-columns:1fr}
+  .btn,.btn.big{min-height:42px;font-size:15px}
+  #hint{bottom:64px;font-size:14px;padding:5px 14px}
+  #choices{flex-direction:row}
+  #choices .btn{min-height:46px;font-size:15px;padding:4px 10px}
+  #prompt{bottom:62px;min-height:54px;font-size:24px}
 }
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" aria-label="A cozy kitchen checkers table. Drag your wooden pieces to move them, watch your granddaughter's eyes across the board, and lose without her noticing."></canvas>
-<div id="status" role="status" aria-live="polite"></div>
-<button id="sound" type="button">Sound on</button>
+<canvas id="c" tabindex="0" aria-label="A small, fancy hotel room with an elephant in it"></canvas>
+
+<button id="sound" aria-label="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path class="waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/><path class="cross" d="M17 9l5 6M22 9l-5 6"/></svg></button>
 
 <section id="title">
-  <h1>Don’t You Dare</h1>
-  <p class="sub">She’s six, her tongue is out, and her whole left side is wide open. You could win in two moves. Your job is to lose — and make it look real.</p>
-  <div class="choices">
-    <button id="play-grandpa" class="btn" type="button">Sit down as Grandpa</button>
-    <button id="play-grandma" class="btn warm" type="button">Sit down as Grandma</button>
+  <span class="hook"></span>
+  <p class="over">The Grand Hotel, room 402. No pets.</p>
+  <h1>What Elephant?</h1>
+  <p class="about">Hide Mabel. Open the door. Keep a straight face for five nights.</p>
+  <div class="go">
+    <button id="resume" class="btn big" hidden>Go back up</button>
+    <button id="checkin" class="btn big">Check in</button>
   </div>
-  <button id="sit-chair" class="btn" type="button" hidden>Sit in her chair<small>Catch a grandparent letting you win</small></button>
-  <div class="small-row">
-    <button id="open-note" type="button" hidden>A note on the fridge</button>
-    <button id="open-gallery" class="link-btn" type="button" hidden>Saved door frames</button>
-  </div>
+  <button id="wall-open" hidden>Guests who got out</button>
+  <small id="stat"></small>
 </section>
 
-<section id="prompt" class="prompt-card" hidden aria-live="polite">
-  <h3 id="prompt-title"></h3>
-  <p id="prompt-text"></p>
-  <div class="row">
-    <button id="prompt-a" class="btn" type="button"></button>
-    <button id="prompt-b" class="btn quiet" type="button" hidden></button>
-  </div>
-</section>
-
-<div id="door-modal" class="modal" hidden>
-  <section class="sheet" aria-labelledby="door-heading">
-    <h2 id="door-heading">A Pencil Mark on the Door Frame</h2>
-    <p id="door-sub" class="sub"></p>
-    <div id="poster-wrap">
-      <canvas id="poster-canvas" width="420" height="740"></canvas>
-    </div>
-    <p id="share-line" hidden></p>
-    <p id="reward-line"></p>
-    <p id="copy-note"></p>
-    <div class="row">
-      <button id="door-next" class="btn" type="button">A few years later →</button>
-      <button id="door-chair" class="btn quiet" type="button" hidden>Sit in her chair</button>
-      <button id="door-save" class="btn warm" type="button" hidden>Save Door Frame PNG</button>
-      <button id="door-copy" class="btn quiet" type="button" hidden>Copy Summary</button>
-      <button id="door-again" class="btn" type="button" hidden>Play Again</button>
-      <button id="door-close" class="btn quiet" type="button" hidden>Back to Table</button>
-    </div>
-  </section>
+<div id="toast" role="status" hidden></div>
+<div id="hint" role="status" hidden></div>
+<div id="bar" hidden>
+  <button id="ready" class="btn" hidden>Let them in</button>
+  <button id="open" class="btn big" hidden>Open the door</button>
+  <button id="leave" class="btn big" hidden>Check out</button>
+  <button id="push" class="btn big" hidden>Push!</button>
+  <button id="cough" class="btn plain" hidden>Cough</button>
+  <button id="breath" class="btn plain" hidden>Hold breath</button>
 </div>
+<button id="prompt" hidden>Ding!</button>
+<div id="choices" role="group" aria-label="What do you say?" hidden></div>
 
-<div id="gallery-modal" class="modal" hidden>
-  <section class="sheet" aria-labelledby="gal-heading">
-    <h2 id="gal-heading">Saved Door Frames</h2>
-    <p class="sub">No two childhoods are quite alike.</p>
-    <div id="gallery-list"></div>
-    <div class="row">
-      <button id="gal-close" class="btn quiet" type="button">Close</button>
-    </div>
-  </section>
-</div>
+<section id="card" class="modal" hidden><div class="middle">
+  <div class="sheet"><canvas id="slip" aria-label="What was added to your bill tonight"></canvas></div>
+  <div id="tonight"><div><h2 id="next-title">Tuesday</h2><p id="next-note"></p></div><button id="next" class="btn big">Go on</button></div>
+</div></section>
 
-<div id="look-bar" hidden>
-  <button id="look-up" class="btn" type="button" disabled>Look up</button>
-  <button id="leave-chair" class="btn quiet" type="button">Get down</button>
-</div>
+<section id="final" class="modal" hidden><div class="middle">
+  <canvas id="bill" aria-label="Your itemised bill, with a photograph of Mabel"></canvas>
+  <img id="billimg" alt="Your itemised bill, with a photograph of Mabel" hidden>
+  <div class="row"><button id="share" class="btn big">Show a friend</button><button id="save" class="btn plain big">Save the bill</button><button id="again" class="btn plain big">Book again</button></div>
+  <p id="copy-note" role="status"></p>
+</div></section>
 
-<div id="seat-modal" class="modal" hidden>
-  <section class="sheet" aria-labelledby="seat-heading">
-    <h2 id="seat-heading">You won!</h2>
-    <p id="seat-sub" class="sub"></p>
-    <ul id="seat-rows"></ul>
-    <p id="seat-ask" class="sub"></p>
-    <div class="row">
-      <button id="seat-tell" class="btn" type="button"></button>
-      <button id="seat-keep" class="btn warm" type="button"></button>
-    </div>
-  </section>
-</div>
-
-<div id="note-modal" class="modal" hidden>
-  <section class="sheet note-paper" aria-labelledby="note-text">
-    <p id="note-text"></p>
-    <p id="note-star"></p>
-    <div class="row">
-      <button id="note-show" class="btn" type="button">See it from her side</button>
-      <button id="note-next" class="btn quiet" type="button" hidden>Next note</button>
-      <button id="note-close" class="btn quiet" type="button">Put it back</button>
-    </div>
-  </section>
-</div>
+<section id="wall" class="modal" hidden><div class="middle">
+  <h2>Guests who got out</h2>
+  <p id="wall-note">The hotel keeps a photograph of everyone who leaves with an aunt that size.</p>
+  <div id="frames"></div>
+  <button id="wall-close" class="btn big">Back to reception</button>
+</div></section>
 
 <script type="module" src="./app.mjs"></script>
 </body>
